@@ -1,0 +1,6 @@
+.cache/
+recordings/
+__pycache__/
+*.pyc
+*_depth.npy
+logs/nix_recorder_build.log

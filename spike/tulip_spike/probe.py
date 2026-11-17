@@ -1,0 +1,135 @@
+"""A test probe module: what a keyboard teleop publishes, plus taps for evidence.
+
+It publishes the two streams `KeyboardTeleopModule` publishes (`ee_twist_command`,
+`gripper_command`), so a jog here goes through the same wiring as a key press, and it
+listens to the camera, the simulator's true body poses and the coordinator's joint state
+so a driver script can read them back over RPC.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+import threading
+import time
+from typing import Any
+
+import numpy as np
+from reactivex.disposable import Disposable
+
+from dimos.core.core import rpc
+from dimos.core.module import Module
+from dimos.core.stream import In, Out
+from dimos.msgs.geometry_msgs.TwistStamped import TwistStamped
+from dimos.msgs.sensor_msgs.Image import Image
+from dimos.msgs.sensor_msgs.JointState import JointState
+from dimos.msgs.std_msgs.Float32 import Float32
+from dimos.msgs.tf2_msgs.TFMessage import TFMessage
+
+
+class BenchProbe(Module):
+    ee_twist_command: Out[TwistStamped]
+    gripper_command: Out[Float32]
+
+    color_image: In[Image]
+    depth_image: In[Image]
+    body_poses: In[TFMessage]
+    coordinator_joint_state: In[JointState]
+    coordinator_joint_command: In[JointState]
+
+    def __init__(self, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self._lock = threading.Lock()
+        self._color: Image | None = None
+        self._depth: Image | None = None
+        self._bodies: dict[str, list[float]] = {}
+        self._joints: dict[str, float] = {}
+        self._counts = {"color_image": 0, "depth_image": 0, "joint_state": 0, "joint_command": 0}
+
+    @rpc
+    def start(self) -> None:
+        super().start()
+        for port, handler in (
+            (self.color_image, self._on_color),
+            (self.depth_image, self._on_depth),
+            (self.body_poses, self._on_bodies),
+            (self.coordinator_joint_state, self._on_joints),
+            (self.coordinator_joint_command, self._on_command),
+        ):
+            self.register_disposable(Disposable(port.subscribe(handler)))
+
+    def _on_color(self, image: Image) -> None:
+        with self._lock:
+            self._color = image
+            self._counts["color_image"] += 1
+
+    def _on_depth(self, image: Image) -> None:
+        with self._lock:
+            self._depth = image
+            self._counts["depth_image"] += 1
+
+    def _on_bodies(self, message: TFMessage) -> None:
+        with self._lock:
+            for transform in message.transforms:
+                t, q = transform.translation, transform.rotation
+                self._bodies[transform.child_frame_id] = [t.x, t.y, t.z, q.x, q.y, q.z, q.w]
+
+    def _on_joints(self, state: JointState) -> None:
+        with self._lock:
+            self._joints.update(zip(state.name, state.position, strict=False))
+            self._counts["joint_state"] += 1
+
+    def _on_command(self, _command: JointState) -> None:
+        with self._lock:
+            self._counts["joint_command"] += 1
+
+    @rpc
+    def truth(self) -> dict[str, list[float]]:
+        """The simulator's true body poses: name -> [x, y, z, qx, qy, qz, qw] in the world."""
+        with self._lock:
+            return {name: list(pose) for name, pose in self._bodies.items()}
+
+    @rpc
+    def joints(self) -> dict[str, float]:
+        """The coordinator's latest joint positions."""
+        with self._lock:
+            return dict(self._joints)
+
+    @rpc
+    def counts(self) -> dict[str, int]:
+        """Messages seen so far on each tapped stream."""
+        with self._lock:
+            return dict(self._counts)
+
+    @rpc
+    def save_frame(self, prefix: str) -> dict[str, Any]:
+        """Write the latest colour picture to <prefix>.png and depth (metres) to <prefix>_depth.npy."""
+        import cv2
+
+        with self._lock:
+            color, depth = self._color, self._depth
+        if color is None:
+            return {"saved": False}
+        Path(prefix).parent.mkdir(parents=True, exist_ok=True)
+        cv2.imwrite(f"{prefix}.png", cv2.cvtColor(np.asarray(color.data), cv2.COLOR_RGB2BGR))
+        result: dict[str, Any] = {"saved": True, "ts": color.ts, "shape": list(color.data.shape)}
+        if depth is not None:
+            np.save(f"{prefix}_depth.npy", np.asarray(depth.data, dtype=np.float32))
+            result["depth_range_m"] = [float(np.nanmin(depth.data)), float(np.nanmax(depth.data))]
+        return result
+
+    @rpc
+    def jog(self, linear: list[float], angular: list[float], seconds: float) -> int:
+        """Publish one end-effector twist (m/s, rad/s) at 50 Hz for `seconds`, then a zero twist."""
+        sent = 0
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            self.ee_twist_command.publish(TwistStamped(linear=list(linear), angular=list(angular)))
+            sent += 1
+            time.sleep(0.02)
+        self.ee_twist_command.publish(TwistStamped(linear=[0.0] * 3, angular=[0.0] * 3))
+        return sent
+
+    @rpc
+    def gripper(self, opening: float) -> None:
+        """Publish a normalized gripper opening: 1.0 open, 0.0 closed."""
+        self.gripper_command.publish(Float32(data=float(opening)))
