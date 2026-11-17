@@ -63,3 +63,14 @@ def wait_for(predicate, timeout: float, what: str, interval: float = 0.2):
             return value
         time.sleep(interval)
     raise TimeoutError(f"timed out after {timeout} s waiting for {what}")
+
+
+def tcp_pose(manipulation) -> tuple[list[float], list[float]]:
+    """The planning tip's pose from ManipulationModule: ([x, y, z], [roll, pitch, yaw] in degrees)."""
+    from scipy.spatial.transform import Rotation
+
+    state = next(iter(manipulation.get_state().groups.values()))
+    pose = state.end_effector_pose
+    q = pose.orientation
+    euler = Rotation.from_quat([q.x, q.y, q.z, q.w]).as_euler("xyz", degrees=True)
+    return [pose.position.x, pose.position.y, pose.position.z], [float(v) for v in euler]
