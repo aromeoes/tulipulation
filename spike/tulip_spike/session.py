@@ -5,8 +5,14 @@ reads at import time.
 
 - SIMULATION=mujoco: nothing here ever addresses hardware (the coordinator's only hardware
   is the `sim_mujoco` adapter).
-- ZENOH_DOMAIN: this run's streams and RPC live under their own zenoh prefix, so a DimOS
-  Desktop or another run on this machine cannot hear its commands or feed it data.
+- ZENOH_SCOUT_ADDR: a private multicast group for zenoh discovery, so this run's processes
+  find each other and no other DimOS on this machine. This is what isolates the run.
+  ZENOH_DOMAIN alone does not: it prefixes the streams only, and RPC keys stay
+  `dimos/rpc/<Module>/<method>` for everybody. Two runs that can see each other each execute
+  the other's RPCs for modules with the same name (start, stop, move_to_joints, ...). That
+  happened once on 2026-11-17 (README, "RPC isolation"). ZENOH_DOMAIN is kept as well.
+- ROBOT_IP / ROBOT_IPS / ZENOH_CONNECT cleared, ZENOH_SCOUTING off: nothing is dialled and
+  discovery stays on the loopback interface.
 - DIMOS_RUN_LOG_DIR: DimOS's per-process run logs go to spike/logs/dimos (ignored by git).
 """
 
@@ -21,6 +27,15 @@ import time
 SPIKE_DIR = Path(__file__).resolve().parents[1]
 os.environ["SIMULATION"] = "mujoco"
 os.environ.setdefault("ZENOH_DOMAIN", f"tulipspike-{os.getpid()}")
+# One group per run: 239.255.x.y is administratively scoped (never routed off the host's
+# network), and the group is on the loopback interface only (ZENOH_SCOUTING off).
+os.environ.setdefault(
+    "ZENOH_SCOUT_ADDR",
+    f"239.255.{os.getpid() // 250 % 250 + 1}.{os.getpid() % 250 + 1}:{20000 + os.getpid() % 20000}",
+)
+os.environ["ZENOH_SCOUTING"] = "false"
+for _name in ("ROBOT_IP", "ROBOT_IPS", "ZENOH_CONNECT"):
+    os.environ[_name] = ""
 os.environ.setdefault("MUJOCO_GL", "egl")
 os.environ["VIEWER"] = "none"
 # DimOS's own JSONL run logs: here, not in the DimOS checkout's logs/ folder.

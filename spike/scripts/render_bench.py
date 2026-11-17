@@ -43,7 +43,7 @@ if args.arm != "none":
 for _ in range(1000):  # 2 s
     mujoco.mj_step(model, data)
 print(f"bodies {model.nbody}  joints {model.njnt}  actuators {model.nu}  cameras {model.ncam}")
-for name in bench.OBJECTS:
+for name in bench.tracked():
     body = data.body(name)
     print(f"{name:7s} pos {np.round(body.xpos, 4)}  speed {np.linalg.norm(body.cvel[3:]):.4f} m/s")
 

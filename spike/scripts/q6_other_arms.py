@@ -19,8 +19,8 @@ from tulip_spike import session  # noqa: E402  (sets the environment before dimo
 
 import numpy as np  # noqa: E402
 
-PROMPTS = ["rubber duck", "mug", "bottle", "black box"]
-CENTRES = {"rubber duck": ("duck", [0.0, 0.003, 0.0425]), "mug": ("mug", [0.0, -0.022, 0.0475]),
+PROMPTS = ["rubber duck", "blue block", "bottle", "black box"]
+CENTRES = {"rubber duck": ("duck", [0.0, 0.003, 0.0425]), "blue block": ("block", [0.0, 0.0, 0.0225]),
            "bottle": ("bottle", [0.0, 0.0, 0.10]), "black box": ("bin", [0.0, 0.0, 0.03])}
 
 
@@ -31,7 +31,7 @@ def main() -> None:
     parser.add_argument("--prompt", default="rubber duck")
     parser.add_argument("--at", default="", help="move the picked object to x,y first")
     parser.add_argument("--pregrasp", type=float, default=0.10)
-    parser.add_argument("--place", default="0.27,0.0,0.14")
+    parser.add_argument("--place", default="0.17,0.0,0.14")
     parser.add_argument("--grasp", default="stock", help="stock or top")
     parser.add_argument("--joints", default="", help="start pose instead of the arm's scan pose")
     parser.add_argument("--tag", default="")
@@ -39,20 +39,25 @@ def main() -> None:
                         help="command this gripper opening (0..1) before the planner moves")
     parser.add_argument("--depth-search", type=float, default=0.0,
                         help="PickAndPlaceModule.grasp_depth_search, metres (stock: 0)")
+    parser.add_argument("--unfixed", action="store_true",
+                        help="OpenYAM only: DimOS's planning model without the spike's fix")
     args = parser.parse_args()
 
     from dimos.manipulation.manipulation_module import ManipulationModule
     from dimos.manipulation.manipulation_skills import ManipulationSkills
     from dimos.manipulation.pick_and_place_module import PickAndPlaceModule
+    from tulip_spike import bench
     from tulip_spike.arms import BENCHES
     from tulip_spike.probe import BenchProbe
 
-    positions = {args.pick: tuple(float(v) for v in args.at.split(","))} if args.at else None
+    layout = {**bench.LAYOUT, args.pick: tuple(float(v) for v in args.at.split(","))} if args.at else None
     images = session.SPIKE_DIR / "images"
+    extra = {"fixed": False} if args.unfixed else {}
     blueprint = BENCHES[args.arm](
-        positions=positions, pregrasp_offset=args.pregrasp, grasp_depth_search=args.depth_search,
+        layout=layout, pregrasp_offset=args.pregrasp, grasp_depth_search=args.depth_search,
         grasp=args.grasp,
         scan_joints=[float(v) for v in args.joints.split(",")] if args.joints else None,
+        **extra,
     )
     with session.running(blueprint) as coordinator:
         probe = coordinator.get_instance(BenchProbe)
@@ -85,6 +90,17 @@ def main() -> None:
             print(f"move_to_joints(joint1 +0.4): {getattr(value, 'message', value)}; joint1 now {probe.joints()[arm_names[0]]:+.4f}")
             value = skills.move_to_joints(",".join(f"{v:.5f}" for v in start))
             print(f"move_to_joints(back): {getattr(value, 'message', value)}; joint1 now {probe.joints()[arm_names[0]]:+.4f}")
+            # A pose goal (IK + joint-space plan) and a straight Cartesian line, then back.
+            xyz, rpy = session.tcp_pose(manipulation)
+            goal = [xyz[0] + 0.05, xyz[1] + 0.05, xyz[2] - 0.03]
+            value = skills.move_to_pose(*goal)
+            reached, _ = session.tcp_pose(manipulation)
+            print(f"move_to_pose({np.round(goal, 3).tolist()}): {getattr(value, 'message', value)}; tcp now {np.round(reached, 3).tolist()}, error {np.linalg.norm(np.array(reached) - goal) * 1000:.1f} mm")
+            value = manipulation.move_linear(dz=0.05, check_collision=True)
+            after, _ = session.tcp_pose(manipulation)
+            print(f"move_linear(dz=+0.05): {value}; tcp moved {np.round((np.array(after) - reached) * 100, 2).tolist()} cm")
+            value = skills.move_to_joints(",".join(f"{v:.5f}" for v in start))
+            print(f"move_to_joints(back): {getattr(value, 'message', value)}")
             for label, linear, angular in (("linear +z 3 cm/s", [0, 0, 0.03], [0, 0, 0]), ("linear +y 3 cm/s", [0, 0.03, 0], [0, 0, 0]), ("angular +z 0.3 rad/s", [0, 0, 0], [0, 0, 0.3])):
                 before, rpy_before = session.tcp_pose(manipulation)
                 probe.jog([float(v) for v in linear], [float(v) for v in angular], 2.0)
@@ -144,7 +160,7 @@ def main() -> None:
         print(f"place_at{tuple(place)}: {result.message}")
         time.sleep(2.0)
         end = probe.truth()[args.pick]
-        inside = 0.192 < end[0] < 0.348 and -0.10 < end[1] < 0.10 and end[2] < 0.06
+        inside = bench.in_bin(end)
         print(f"{args.pick} ends at {np.round(end[:3], 3).tolist()}: {'INSIDE the bin' if inside else 'NOT in the bin'}")
         probe.save_frame(str(images / f"q6_{args.arm}_after_place"))
         print(f"RESULT: pick ok, place {'ok' if inside else 'FAILED'}")
