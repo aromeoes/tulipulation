@@ -1,0 +1,216 @@
+22:26:48.640 [inf][dination/module_coordinator.py] Building the blueprint
+22:26:48.641 [war][ce/system_configurator/base.py] System configuration changes are recommended/required:
+
+22:26:48.641 [war][ce/system_configurator/base.py] Zenoh shared memory: locked-memory limit is 8MB, below the 64MB its SHM pool needs. Without it zenoh logs 'Unable to create POSIX shm segment: OS error 12' and falls back to a slower same-host transport.
+- This run: sudo prlimit --pid=4163472 --memlock=67108864:67108864
+- Future logins: write /etc/security/limits.d/99-dimos-memlock.conf for user tule (needs a re-login to take effect)
+22:26:48.641 [inf][dination/module_coordinator.py] Starting the modules
+22:26:48.665 [inf][ation/worker_manager_python.py] Worker pool started. n_workers=6
+22:26:48.928 [inf][/coordination/python_worker.py] Deployed module. module=CenteredGraspModule module_id=5 worker_id=5
+22:26:48.941 [inf][/coordination/python_worker.py] Deployed module. module=ManipulationSkills module_id=3 worker_id=4
+22:26:49.102 [inf][/coordination/python_worker.py] Deployed module. module=PickAndPlaceModule module_id=4 worker_id=0
+22:26:49.136 [inf][ulation/manipulation_module.py] ManipulationModule initialized
+22:26:49.136 [inf][/coordination/python_worker.py] Deployed module. module=ManipulationModule module_id=2 worker_id=3
+22:26:49.595 [inf][dimos/control/coordinator.py  ] ControlCoordinator initialized at 100.0Hz
+22:26:49.596 [inf][/coordination/python_worker.py] Deployed module. module=ArmTwistCoordinator module_id=0 worker_id=1
+22:26:49.639 [inf][/coordination/python_worker.py] Deployed module. module=BenchProbe module_id=7 worker_id=2
+22:26:49.640 [inf][/coordination/python_worker.py] Deployed module. module=MujocoSimModule module_id=1 worker_id=2
+22:26:50.798 [inf][/coordination/python_worker.py] Deployed module. module=ObjectSceneRegistrationModule module_id=6 worker_id=1
+22:26:51.036 [inf][n/engines/mujoco_sim_module.py] MujocoSimModule: gripper detected ctrl_range=(0.0, 0.0285) idx=6 joint_range=(0.0, 0.0285)
+22:26:51.036 [inf][ation/engines/mujoco_engine.py] connect() cls=MujocoEngine
+22:26:51.036 [inf][ation/engines/mujoco_engine.py] sim loop started cls=MujocoEngine
+22:26:51.046 [inf][n/engines/mujoco_sim_module.py] MujocoSimModule started address= camera=wrist_camera dof=6 robot_mjcf=/home/tule/dimos/dim-playground/tulipulation/spike/scene/arms/b601.xml scene_xml=/home/tule/dimos/dim-playground/tulipulation/spike/scene/bench.xml shm_key=904b26ac2d14
+22:26:51.469 [inf][n/engines/mujoco_sim_module.py] MujocoSimModule first frame published depth_shape=(480, 640) rgb_shape=(480, 640, 3)
+22:26:51.557 [inf][re/manipulators/sim/adapter.py] ShmMujocoAdapter connected dof=7 gripper_dof=1 gripper_range=(0.0, 0.0285)
+22:26:51.557 [inf][dimos/control/coordinator.py  ] Added hardware arm with joints: ['arm/joint1', 'arm/joint2', 'arm/joint3', 'arm/joint4', 'arm/joint5', 'arm/joint6', 'arm/finger_left']
+22:26:52.835 [inf][dimos/control/coordinator.py  ] Added task eef_twist_arm
+22:26:52.836 [inf][ectory_task/trajectory_task.py] JointTrajectoryTask joint_trajectory initialized for joints: ('arm/joint1', 'arm/joint2', 'arm/joint3', 'arm/joint4', 'arm/joint5', 'arm/joint6')
+22:26:52.836 [inf][dimos/control/coordinator.py  ] Added task joint_trajectory
+22:26:52.837 [inf][dimos/control/coordinator.py  ] Added task b601_dm_gripper
+22:26:52.838 [inf][dimos/control/coordinator.py  ] Added task operator_hold
+22:26:52.839 [inf][dimos/control/tick_loop.py    ] TickLoop started at 100.0Hz
+22:26:52.839 [inf][dimos/control/coordinator.py  ] Subscribed to stream for card-bound tasks stream=ee_twist_command
+22:26:52.840 [inf][dimos/control/coordinator.py  ] Subscribed to stream for card-bound tasks stream=joint_command
+22:26:52.840 [inf][dimos/control/coordinator.py  ] Subscribed to stream for card-bound tasks stream=gripper_command
+22:26:52.840 [inf][dimos/control/coordinator.py  ] ControlCoordinator started at 100.0Hz
+22:26:53.004 [inf][nning/monitor/world_monitor.py] World finalized
+22:26:53.004 [inf][itor/world_obstacle_monitor.py] World obstacle monitor started
+22:26:53.004 [inf][nning/monitor/world_monitor.py] Obstacle monitor started
+22:26:53.005 [inf][ulation/manipulation_module.py] TF publishing thread started
+22:26:53.005 [inf][ulation/manipulation_module.py] Subscribed to coordinator_joint_state port
+22:26:53.005 [inf][ulation/manipulation_module.py] ManipulationModule started
+22:26:53.668 [inf][n/detection/detectors/yoloe.py] YOLO-E detector loaded model=yoloe-11s-seg.pt prompt_mode=prompt device=cuda conf=0.05
+22:26:53.677 [inf][dination/module_coordinator.py] Blueprint started build_s=0.003 deploy_s=2.135 slowest_starts={'objectsceneregistrationmodule': 2.799, 'manipulationmodule': 2.136, 'ControlCoordinator': 1.972, 'mujocosimmodule': 0.176, 'benchprobe': 0.001} start_s=2.802 wire_s=0.066
+[session] blueprint up in 5.0 s, pid 4163472
+frame {'saved': True, 'ts': 1794954415.6309848, 'shape': [480, 640, 3], 'depth_range_m': [0.07127013802528381, 1.9563813209533691]}
+view upright joints [0.0, -0.5, -1.25, 1.5, 0.3, 1.5708] confidence 0.07
+Ultralytics 8.4.14 🚀 Python-3.12.15 torch-2.7.1+cu128 CUDA:0 (NVIDIA GeForce RTX 5070 Laptop GPU, 7747MiB)
+YOLOe-11s-seg summary (fused): 137 layers, 13,693,398 parameters, 1,857,958 gradients, 33.9 GFLOPs
+22:26:58.329 [inf][ption/experimental/objectDB.py] Created new pending object 3a4af123979d462d9a2c6e33bb9c0b22 (bottle)
+22:26:58.329 [inf][ption/experimental/objectDB.py] Promoted object 3a4af123979d462d9a2c6e33bb9c0b22 (bottle) to permanent with 1 detections
+22:26:58.329 [inf][ption/experimental/objectDB.py] Created new pending object e4eecadd86ec4405ab9d6fc637e57899 (rubber duck)
+22:26:58.329 [inf][ption/experimental/objectDB.py] Promoted object e4eecadd86ec4405ab9d6fc637e57899 (rubber duck) to permanent with 1 detections
+22:26:58.330 [inf][ption/experimental/objectDB.py] Created new pending object 127ecac793d74a52b480f5f05a5b2171 (block)
+22:26:58.330 [inf][ption/experimental/objectDB.py] Promoted object 127ecac793d74a52b480f5f05a5b2171 (block) to permanent with 1 detections
+22:26:58.330 [inf][ption/experimental/objectDB.py] Created new pending object 830f86e58ddd475fac76c74a131419c2 (block)
+22:26:58.330 [inf][ption/experimental/objectDB.py] Promoted object 830f86e58ddd475fac76c74a131419c2 (block) to permanent with 1 detections
+22:26:58.330 [inf][ption/experimental/objectDB.py] Created new pending object b4afaa3a0f0549cd9a51c295e2e7960c (bin)
+22:26:58.330 [inf][ption/experimental/objectDB.py] Promoted object b4afaa3a0f0549cd9a51c295e2e7960c (bin) to permanent with 1 detections
+22:26:58.330 [inf][ption/experimental/objectDB.py] Created new pending object d4993812d0af401a80fb5dd4eb83225d (block)
+22:26:58.330 [inf][ption/experimental/objectDB.py] Promoted object d4993812d0af401a80fb5dd4eb83225d (block) to permanent with 1 detections
+22:26:58.330 [inf][ption/experimental/objectDB.py] ObjectDB: {'input': 7, 'created': 6, 'updated': 0, 'promoted': 6, 'matched_track': 0, 'matched_distance': 1, 'pending': 0, 'permanent': 6}
+22:26:58.341 [inf][dimos/agents/annotation.py    ] SKILL scan_objects duration_ms=2638.9 message=Detected 6 object(s)
+
+prompts ['rubber duck', 'block', 'bottle', 'bin']: Detected 6 object(s) in 2.6 s
+  detected {"id": "3a4af123979d462d9a2c6e33bb9c0b22", "name": "bottle", "score": 0.4244733154773712, "center": [0.318, -0.147, 0.103], "size": [0.195, 0.065, 0.048]}
+  detected {"id": "e4eecadd86ec4405ab9d6fc637e57899", "name": "rubber duck", "score": 0.8359508514404297, "center": [0.325, 0.152, 0.043], "size": [0.089, 0.07, 0.042]}
+  detected {"id": "127ecac793d74a52b480f5f05a5b2171", "name": "block", "score": 0.5532845854759216, "center": [0.355, -0.003, 0.025], "size": [0.063, 0.065, 0.052]}
+  detected {"id": "830f86e58ddd475fac76c74a131419c2", "name": "block", "score": 0.10700421035289764, "center": [1.039, 0.14, -0.267], "size": [2.672, 1.854, 0.299]}
+  detected {"id": "b4afaa3a0f0549cd9a51c295e2e7960c", "name": "bin", "score": 0.10002847760915756, "center": [0.137, -0.029, 0.141], "size": [0.37, 0.231, 0.148]}
+  detected {"id": "d4993812d0af401a80fb5dd4eb83225d", "name": "block", "score": 0.197644904255867, "center": [0.172, -0.211, 0.002], "size": [0.086, 0.078, 0.001]}
+  duck    label 'rubber duck' score 0.84  estimated [0.325, 0.152, 0.043]  true [0.33, 0.153, 0.042]  error xy 0.5 cm, 3D 0.5 cm  size [0.089, 0.07, 0.042]  (1 match(es))
+  block   label 'block' score 0.55  estimated [0.355, -0.003, 0.025]  true [0.36, 0.0, 0.022]  error xy 0.6 cm, 3D 0.7 cm  size [0.063, 0.065, 0.052]  (3 match(es))
+  bottle  label 'bottle' score 0.42  estimated [0.318, -0.147, 0.103]  true [0.33, -0.15, 0.1]  error xy 1.2 cm, 3D 1.2 cm  size [0.195, 0.065, 0.048]  (1 match(es))
+  bin     label 'bin' score 0.10  estimated [0.137, -0.029, 0.141]  true [0.17, 0.0, 0.03]  error xy 4.4 cm, 3D 11.9 cm  size [0.37, 0.231, 0.148]  (1 match(es))
+Ultralytics 8.4.14 🚀 Python-3.12.15 torch-2.7.1+cu128 CUDA:0 (NVIDIA GeForce RTX 5070 Laptop GPU, 7747MiB)
+22:26:59.592 [inf][ption/experimental/objectDB.py] Created new pending object 5d9ff15ae55e45f99fc2ea53cbabe2b8 (blue block)
+22:26:59.592 [inf][ption/experimental/objectDB.py] Promoted object 5d9ff15ae55e45f99fc2ea53cbabe2b8 (blue block) to permanent with 1 detections
+22:26:59.592 [inf][ption/experimental/objectDB.py] ObjectDB: {'input': 10, 'created': 1, 'updated': 6, 'promoted': 1, 'matched_track': 0, 'matched_distance': 9, 'pending': 0, 'permanent': 7}
+22:26:59.604 [inf][dimos/agents/annotation.py    ] SKILL scan_objects duration_ms=753.3 message=Detected 7 object(s)
+
+prompts ['yellow rubber duck', 'blue block', 'green bottle', 'black box']: Detected 7 object(s) in 0.8 s
+  detected {"id": "5d9ff15ae55e45f99fc2ea53cbabe2b8", "name": "blue block", "score": 0.07890753448009491, "center": [0.903, 0.459, 0.117], "size": [1.969, 0.417, 0.246]}
+  detected {"id": "127ecac793d74a52b480f5f05a5b2171", "name": "blue block", "score": 0.11382011324167252, "center": [0.358, 0.001, 0.045], "size": [0.045, 0.033, 0.001]}
+  detected {"id": "3a4af123979d462d9a2c6e33bb9c0b22", "name": "green bottle", "score": 0.6538719534873962, "center": [0.318, -0.148, 0.103], "size": [0.195, 0.065, 0.047]}
+  detected {"id": "e4eecadd86ec4405ab9d6fc637e57899", "name": "yellow rubber duck", "score": 0.7893117070198059, "center": [0.325, 0.152, 0.043], "size": [0.089, 0.07, 0.042]}
+  detected {"id": "830f86e58ddd475fac76c74a131419c2", "name": "blue block", "score": 0.09377128630876541, "center": [1.039, 0.14, -0.267], "size": [2.672, 1.854, 0.299]}
+  detected {"id": "b4afaa3a0f0549cd9a51c295e2e7960c", "name": "black box", "score": 0.2138991355895996, "center": [0.137, -0.029, 0.141], "size": [0.37, 0.231, 0.148]}
+  detected {"id": "d4993812d0af401a80fb5dd4eb83225d", "name": "blue block", "score": 0.19671466946601868, "center": [0.172, -0.211, 0.002], "size": [0.086, 0.078, 0.001]}
+  duck    label 'yellow rubber duck' score 0.79  estimated [0.325, 0.152, 0.043]  true [0.33, 0.153, 0.042]  error xy 0.5 cm, 3D 0.5 cm  size [0.089, 0.07, 0.042]  (1 match(es))
+  block   label 'blue block' score 0.11  estimated [0.358, 0.001, 0.045]  true [0.36, 0.0, 0.022]  error xy 0.2 cm, 3D 2.3 cm  size [0.045, 0.033, 0.001]  (4 match(es))
+  bottle  label 'green bottle' score 0.65  estimated [0.318, -0.148, 0.103]  true [0.33, -0.15, 0.1]  error xy 1.2 cm, 3D 1.3 cm  size [0.195, 0.065, 0.047]  (1 match(es))
+  bin     label 'black box' score 0.21  estimated [0.137, -0.029, 0.141]  true [0.17, 0.0, 0.03]  error xy 4.4 cm, 3D 11.9 cm  size [0.37, 0.231, 0.148]  (1 match(es))
+Ultralytics 8.4.14 🚀 Python-3.12.15 torch-2.7.1+cu128 CUDA:0 (NVIDIA GeForce RTX 5070 Laptop GPU, 7747MiB)
+22:27:00.663 [inf][dimos/agents/annotation.py    ] SKILL scan_objects duration_ms=549.1 message=Detected 7 object(s)
+
+prompts ['duck', 'cube', 'bottle', 'tray']: Detected 7 object(s) in 0.6 s
+  detected {"id": "5d9ff15ae55e45f99fc2ea53cbabe2b8", "name": "duck", "score": 0.08579245954751968, "center": [0.903, 0.459, 0.117], "size": [1.969, 0.417, 0.246]}
+  detected {"id": "3a4af123979d462d9a2c6e33bb9c0b22", "name": "bottle", "score": 0.42761877179145813, "center": [0.318, -0.148, 0.103], "size": [0.195, 0.065, 0.047]}
+  detected {"id": "e4eecadd86ec4405ab9d6fc637e57899", "name": "duck", "score": 0.7558055520057678, "center": [0.325, 0.152, 0.043], "size": [0.089, 0.07, 0.042]}
+  detected {"id": "127ecac793d74a52b480f5f05a5b2171", "name": "cube", "score": 0.5868388414382935, "center": [0.355, -0.003, 0.025], "size": [0.063, 0.065, 0.052]}
+  detected {"id": "830f86e58ddd475fac76c74a131419c2", "name": "cube", "score": 0.07180848717689514, "center": [1.065, 0.153, -0.278], "size": [2.652, 1.891, 0.3]}
+  detected {"id": "b4afaa3a0f0549cd9a51c295e2e7960c", "name": "cube", "score": 0.08470125496387482, "center": [0.137, -0.029, 0.141], "size": [0.37, 0.231, 0.148]}
+  detected {"id": "d4993812d0af401a80fb5dd4eb83225d", "name": "cube", "score": 0.09437305480241776, "center": [0.172, -0.211, 0.002], "size": [0.086, 0.078, 0.001]}
+  duck    label 'duck' score 0.76  estimated [0.325, 0.152, 0.043]  true [0.33, 0.153, 0.042]  error xy 0.5 cm, 3D 0.5 cm  size [0.089, 0.07, 0.042]  (2 match(es))
+  block   label 'cube' score 0.59  estimated [0.355, -0.003, 0.025]  true [0.36, 0.0, 0.022]  error xy 0.6 cm, 3D 0.7 cm  size [0.063, 0.065, 0.052]  (4 match(es))
+  bottle  label 'bottle' score 0.43  estimated [0.318, -0.148, 0.103]  true [0.33, -0.15, 0.1]  error xy 1.2 cm, 3D 1.3 cm  size [0.195, 0.065, 0.047]  (1 match(es))
+  bin     NOT DETECTED
+Ultralytics 8.4.14 🚀 Python-3.12.15 torch-2.7.1+cu128 CUDA:0 (NVIDIA GeForce RTX 5070 Laptop GPU, 7747MiB)
+22:27:01.678 [inf][dimos/agents/annotation.py    ] SKILL scan_objects duration_ms=505.7 message=Detected 5 object(s)
+
+prompts ['toy', 'blue cube', 'plastic bottle', 'container']: Detected 5 object(s) in 0.5 s
+  detected {"id": "127ecac793d74a52b480f5f05a5b2171", "name": "blue cube", "score": 0.0703015923500061, "center": [0.358, 0.001, 0.045], "size": [0.045, 0.033, 0.001]}
+  detected {"id": "3a4af123979d462d9a2c6e33bb9c0b22", "name": "plastic bottle", "score": 0.39936912059783936, "center": [0.318, -0.148, 0.103], "size": [0.195, 0.065, 0.048]}
+  detected {"id": "e4eecadd86ec4405ab9d6fc637e57899", "name": "toy", "score": 0.22925953567028046, "center": [0.325, 0.152, 0.043], "size": [0.089, 0.07, 0.042]}
+  detected {"id": "b4afaa3a0f0549cd9a51c295e2e7960c", "name": "blue cube", "score": 0.13762296736240387, "center": [0.137, -0.029, 0.141], "size": [0.37, 0.231, 0.148]}
+  detected {"id": "d4993812d0af401a80fb5dd4eb83225d", "name": "blue cube", "score": 0.08856605738401413, "center": [0.172, -0.211, 0.002], "size": [0.086, 0.078, 0.001]}
+  duck    label 'toy' score 0.23  estimated [0.325, 0.152, 0.043]  true [0.33, 0.153, 0.042]  error xy 0.5 cm, 3D 0.5 cm  size [0.089, 0.07, 0.042]  (1 match(es))
+  block   label 'blue cube' score 0.07  estimated [0.358, 0.001, 0.045]  true [0.36, 0.0, 0.022]  error xy 0.2 cm, 3D 2.3 cm  size [0.045, 0.033, 0.001]  (3 match(es))
+  bottle  label 'plastic bottle' score 0.40  estimated [0.318, -0.148, 0.103]  true [0.33, -0.15, 0.1]  error xy 1.2 cm, 3D 1.2 cm  size [0.195, 0.065, 0.048]  (1 match(es))
+  bin     NOT DETECTED
+Ultralytics 8.4.14 🚀 Python-3.12.15 torch-2.7.1+cu128 CUDA:0 (NVIDIA GeForce RTX 5070 Laptop GPU, 7747MiB)
+22:27:02.746 [inf][dimos/agents/annotation.py    ] SKILL scan_objects duration_ms=558.6 message=Detected 6 object(s)
+
+prompts ['rubber duck', 'wooden block', 'bottle', 'black box']: Detected 6 object(s) in 0.6 s
+  detected {"id": "3a4af123979d462d9a2c6e33bb9c0b22", "name": "bottle", "score": 0.42518872022628784, "center": [0.318, -0.147, 0.103], "size": [0.195, 0.065, 0.048]}
+  detected {"id": "e4eecadd86ec4405ab9d6fc637e57899", "name": "rubber duck", "score": 0.8359671831130981, "center": [0.325, 0.152, 0.043], "size": [0.089, 0.07, 0.042]}
+  detected {"id": "127ecac793d74a52b480f5f05a5b2171", "name": "wooden block", "score": 0.26907050609588623, "center": [0.354, -0.003, 0.025], "size": [0.064, 0.068, 0.052]}
+  detected {"id": "830f86e58ddd475fac76c74a131419c2", "name": "wooden block", "score": 0.08201499283313751, "center": [1.039, 0.14, -0.267], "size": [2.672, 1.854, 0.299]}
+  detected {"id": "b4afaa3a0f0549cd9a51c295e2e7960c", "name": "black box", "score": 0.21393485367298126, "center": [0.137, -0.029, 0.141], "size": [0.37, 0.231, 0.148]}
+  detected {"id": "d4993812d0af401a80fb5dd4eb83225d", "name": "black box", "score": 0.10840671509504318, "center": [0.172, -0.211, 0.002], "size": [0.086, 0.078, 0.001]}
+  duck    label 'rubber duck' score 0.84  estimated [0.325, 0.152, 0.043]  true [0.33, 0.153, 0.042]  error xy 0.5 cm, 3D 0.5 cm  size [0.089, 0.07, 0.042]  (1 match(es))
+  block   label 'wooden block' score 0.27  estimated [0.354, -0.003, 0.025]  true [0.36, 0.0, 0.022]  error xy 0.7 cm, 3D 0.7 cm  size [0.064, 0.068, 0.052]  (2 match(es))
+  bottle  label 'bottle' score 0.43  estimated [0.318, -0.147, 0.103]  true [0.33, -0.15, 0.1]  error xy 1.2 cm, 3D 1.2 cm  size [0.195, 0.065, 0.048]  (1 match(es))
+  bin     label 'black box' score 0.21  estimated [0.137, -0.029, 0.141]  true [0.17, 0.0, 0.03]  error xy 4.4 cm, 3D 11.9 cm  size [0.37, 0.231, 0.148]  (2 match(es))
+[session] stopping
+22:27:03.255 [inf][ation/worker_manager_python.py] Shutting down all workers...
+22:27:03.256 [inf][/coordination/python_worker.py] Worker stopping module... module=CenteredGraspModule module_id=5 worker_id=5
+22:27:03.256 [inf][/coordination/python_worker.py] Worker stopping module... module=ManipulationSkills module_id=3 worker_id=4
+22:27:03.256 [inf][/coordination/python_worker.py] Worker stopping module... module=ManipulationModule module_id=2 worker_id=3
+22:27:03.257 [inf][ulation/manipulation_module.py] Stopping ManipulationModule
+22:27:03.257 [inf][/coordination/python_worker.py] Worker stopping module... module=BenchProbe module_id=7 worker_id=2
+22:27:03.258 [inf][/coordination/python_worker.py] Worker stopping module... module=ObjectSceneRegistrationModule module_id=6 worker_id=1
+22:27:03.258 [inf][/coordination/python_worker.py] Worker stopping module... module=PickAndPlaceModule module_id=4 worker_id=0
+22:27:03.258 [inf][/coordination/python_worker.py] Worker module stopped. module=CenteredGraspModule module_id=5 worker_id=5
+22:27:03.259 [inf][/coordination/python_worker.py] Worker module stopped. module=ManipulationSkills module_id=3 worker_id=4
+22:27:03.260 [inf][/coordination/python_worker.py] Worker module stopped. module=PickAndPlaceModule module_id=4 worker_id=0
+22:27:03.260 [inf][/coordination/python_worker.py] Worker module stopped. module=BenchProbe module_id=7 worker_id=2
+22:27:03.261 [inf][/coordination/python_worker.py] Worker stopping module... module=MujocoSimModule module_id=1 worker_id=2
+22:27:03.269 [inf][ation/engines/mujoco_engine.py] disconnect() cls=MujocoEngine
+22:27:03.292 [inf][ation/engines/mujoco_engine.py] sim loop stopped cls=MujocoEngine
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_904b26ac2d14_pos'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_904b26ac2d14_vel'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_904b26ac2d14_eff'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_904b26ac2d14_pos_t'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_904b26ac2d14_vel_t'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_904b26ac2d14_grp'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_904b26ac2d14_imu'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_904b26ac2d14_kp_t'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_904b26ac2d14_kd_t'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_904b26ac2d14_tau_t'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_904b26ac2d14_seq'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_904b26ac2d14_ctl'
+22:27:03.304 [inf][/coordination/python_worker.py] Worker module stopped. module=MujocoSimModule module_id=1 worker_id=2
+22:27:03.439 [err][re/manipulators/sim/adapter.py] MuJoCo joint state stopped updating shm_key=904b26ac2d14
+22:27:03.440 [inf][itor/world_obstacle_monitor.py] World obstacle monitor stopped
+22:27:03.440 [inf][nning/monitor/world_monitor.py] All monitors stopped
+22:27:03.441 [war][ulation/manipulation_module.py] Skipping incomplete model state missing_joints=['arm/joint1', 'arm/joint2', 'arm/joint3', 'arm/joint4', 'arm/joint5', 'arm/joint6']
+22:27:03.442 [war][ulation/manipulation_module.py] Skipping incomplete model state missing_joints=['arm/joint1', 'arm/joint2', 'arm/joint3', 'arm/joint4', 'arm/joint5', 'arm/joint6']
+22:27:03.445 [inf][/coordination/python_worker.py] Worker module stopped. module=ManipulationModule module_id=2 worker_id=3
+22:27:03.448 [inf][ption/experimental/objectDB.py] ObjectDB cleared
+22:27:03.448 [inf][l/object_scene_registration.py] ObjectSceneRegistrationModule stopped
+22:27:03.453 [inf][/coordination/python_worker.py] Worker module stopped. module=ObjectSceneRegistrationModule module_id=6 worker_id=1
+22:27:03.453 [inf][/coordination/python_worker.py] Worker stopping module... module=ArmTwistCoordinator module_id=0 worker_id=1
+22:27:03.453 [inf][dimos/control/coordinator.py  ] Stopping ControlCoordinator...
+22:27:03.460 [inf][dimos/control/tick_loop.py    ] TickLoop stopped
+22:27:03.460 [inf][dimos/control/coordinator.py  ] Disconnected hardware arm
+22:27:03.462 [inf][dimos/control/coordinator.py  ] ControlCoordinator stopped
+22:27:03.462 [inf][/coordination/python_worker.py] Worker module stopped. module=ArmTwistCoordinator module_id=0 worker_id=1
+22:27:03.595 [inf][ation/worker_manager_python.py] All workers shut down
+[session] stopped

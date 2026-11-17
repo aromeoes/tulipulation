@@ -8,9 +8,13 @@ the DimOS run load the same model.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 SPIKE_DIR = Path(__file__).resolve().parents[1]
+# DimOS writes a run log wherever it is imported from (its checkout's logs/ by default), and
+# the helpers below import it: keep those logs in the spike, also for the plain MuJoCo scripts.
+os.environ.setdefault("DIMOS_RUN_LOG_DIR", str(SPIKE_DIR / "logs" / "dimos"))
 SCENE_DIR = SPIKE_DIR / "scene"
 BENCH_XML = SCENE_DIR / "bench.xml"
 B601_XML = SCENE_DIR / "arms" / "b601.xml"
@@ -20,7 +24,17 @@ XARM7_XML = SCENE_DIR / "arms" / "xarm7.xml"
 CAMERA_NAME = "wrist_camera"
 CAMERA_OPTICAL_FRAME = f"{CAMERA_NAME}_color_optical_frame"
 #: Bodies whose true pose the simulator reports on `body_poses`.
-OBJECTS = ("duck", "mug", "bottle", "bin")
+OBJECTS = ("duck", "block", "bottle", "bin")
+#: Centre of the bin on the table (scene/bench.xml) and the x and y ranges of its inside.
+BIN_CENTRE = (0.17, 0.0)
+BIN_INNER = ((BIN_CENTRE[0] - 0.078, BIN_CENTRE[0] + 0.078), (BIN_CENTRE[1] - 0.100, BIN_CENTRE[1] + 0.100))
+
+
+def in_bin(position) -> bool:
+    """True if a body origin (x, y, z) is inside the bin, below the top of its walls."""
+    (x0, x1), (y0, y1) = BIN_INNER
+    return x0 < position[0] < x1 and y0 < position[1] < y1 and position[2] < 0.06
+
 TAG_SIZE_M = 0.06
 _TAG_CELLS, _MARGIN_CELLS = 8, 1  # tag36h11 is 8 cells across; one white cell around it
 

@@ -19,8 +19,8 @@ from tulip_spike import session  # noqa: E402  (sets the environment before dimo
 
 import numpy as np  # noqa: E402
 
-PROMPTS = ["rubber duck", "mug", "bottle", "black box"]
-CENTRES = {"rubber duck": ("duck", [0.0, 0.003, 0.0425]), "mug": ("mug", [0.0, -0.022, 0.0475]),
+PROMPTS = ["rubber duck", "blue block", "bottle", "black box"]
+CENTRES = {"rubber duck": ("duck", [0.0, 0.003, 0.0425]), "blue block": ("block", [0.0, 0.0, 0.0225]),
            "bottle": ("bottle", [0.0, 0.0, 0.10]), "black box": ("bin", [0.0, 0.0, 0.03])}
 
 
@@ -31,7 +31,7 @@ def main() -> None:
     parser.add_argument("--prompt", default="rubber duck")
     parser.add_argument("--at", default="", help="move the picked object to x,y first")
     parser.add_argument("--pregrasp", type=float, default=0.10)
-    parser.add_argument("--place", default="0.27,0.0,0.14")
+    parser.add_argument("--place", default="0.17,0.0,0.14")
     parser.add_argument("--grasp", default="stock", help="stock or top")
     parser.add_argument("--joints", default="", help="start pose instead of the arm's scan pose")
     parser.add_argument("--tag", default="")
@@ -44,6 +44,7 @@ def main() -> None:
     from dimos.manipulation.manipulation_module import ManipulationModule
     from dimos.manipulation.manipulation_skills import ManipulationSkills
     from dimos.manipulation.pick_and_place_module import PickAndPlaceModule
+    from tulip_spike import bench
     from tulip_spike.arms import BENCHES
     from tulip_spike.probe import BenchProbe
 
@@ -144,7 +145,7 @@ def main() -> None:
         print(f"place_at{tuple(place)}: {result.message}")
         time.sleep(2.0)
         end = probe.truth()[args.pick]
-        inside = 0.192 < end[0] < 0.348 and -0.10 < end[1] < 0.10 and end[2] < 0.06
+        inside = bench.in_bin(end)
         print(f"{args.pick} ends at {np.round(end[:3], 3).tolist()}: {'INSIDE the bin' if inside else 'NOT in the bin'}")
         probe.save_frame(str(images / f"q6_{args.arm}_after_place"))
         print(f"RESULT: pick ok, place {'ok' if inside else 'FAILED'}")

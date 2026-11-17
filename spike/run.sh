@@ -9,4 +9,5 @@ script="$1"; shift
 name="$(basename "$script" .py)${LOG_TAG:+_$LOG_TAG}"
 mkdir -p "$SPIKE/logs"
 cd "$DIMOS"  # DimOS resolves data/ and native module paths from its checkout
+export DIMOS_RUN_LOG_DIR="${DIMOS_RUN_LOG_DIR:-$SPIKE/logs/dimos}"
 MUJOCO_GL=egl PYTHONUNBUFFERED=1 exec "$DIMOS/.venv/bin/python" "$SPIKE/$script" "$@" 2>&1 | tee "$SPIKE/logs/$name.log"

@@ -1,7 +1,7 @@
 """Question 2: can pick_object pick an object up and place_at put it in the bin?
 
     ./run.sh scripts/q2_pick_place.py [--object duck] [--prompt "rubber duck"] [--grasp centered|stock]
-                                      [--place 0.27,0.0,0.12]
+                                      [--place 0.17,0.0,0.12]
 
 Scans, picks the named object with the stock skills, checks against the simulator's true
 pose whether it left the table, places it over the bin, and checks where it ended up.
@@ -17,7 +17,6 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tulip_spike import session  # noqa: E402  (sets the environment before dimos loads)
 
-BIN_INNER = ((0.192, 0.348), (-0.100, 0.100))  # x and y ranges of the bin's inside
 
 
 def fmt(pose: list[float]) -> str:
@@ -29,7 +28,7 @@ def main() -> None:
     parser.add_argument("--object", default="duck")
     parser.add_argument("--prompt", default="rubber duck")
     parser.add_argument("--grasp", default="centered")
-    parser.add_argument("--place", default="0.27,0.0,0.12")
+    parser.add_argument("--place", default="0.17,0.0,0.12")
     parser.add_argument("--tag", default="")
     parser.add_argument("--at", default="", help="move the object to x,y before starting")
     parser.add_argument("--pregrasp", type=float, default=0.10)
@@ -37,6 +36,7 @@ def main() -> None:
     place = [float(v) for v in args.place.split(",")]
 
     from dimos.manipulation.pick_and_place_module import PickAndPlaceModule
+    from tulip_spike import bench
     from tulip_spike.blueprint import b601_bench
     from tulip_spike.probe import BenchProbe
 
@@ -91,7 +91,7 @@ def main() -> None:
         print(f"place_at{tuple(place)} ({time.time() - started:.1f} s): {result.message} {result.metadata}")
         time.sleep(2.0)  # let it drop and settle
         end = probe.truth()[args.object]
-        inside = BIN_INNER[0][0] < end[0] < BIN_INNER[0][1] and BIN_INNER[1][0] < end[1] < BIN_INNER[1][1] and end[2] < 0.06
+        inside = bench.in_bin(end)
         print(f"{args.object} ends at {fmt(end)}: {'INSIDE the bin' if inside else 'NOT in the bin'}")
         probe.save_frame(str(images / f"{name}_after_place"))
         print(f"RESULT: pick ok, place {'ok' if inside else 'FAILED'}")
