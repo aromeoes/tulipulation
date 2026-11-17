@@ -1,0 +1,161 @@
+arm b601 grasp stock layout {'block': (0.36, 0.0), 'marker': (0.3, 0.15, 90.0), 'can': (0.3, -0.15)} prompts ['blue block', 'orange marker', 'red can']
+22:39:16.536 [inf][dination/module_coordinator.py] Building the blueprint
+22:39:16.537 [war][ce/system_configurator/base.py] System configuration changes are recommended/required:
+
+22:39:16.537 [war][ce/system_configurator/base.py] Zenoh shared memory: locked-memory limit is 8MB, below the 64MB its SHM pool needs. Without it zenoh logs 'Unable to create POSIX shm segment: OS error 12' and falls back to a slower same-host transport.
+- This run: sudo prlimit --pid=4179001 --memlock=67108864:67108864
+- Future logins: write /etc/security/limits.d/99-dimos-memlock.conf for user tule (needs a re-login to take effect)
+22:39:16.538 [inf][dination/module_coordinator.py] Starting the modules
+22:39:16.562 [inf][ation/worker_manager_python.py] Worker pool started. n_workers=6
+22:39:16.840 [inf][/coordination/python_worker.py] Deployed module. module=HeuristicGraspModule module_id=5 worker_id=5
+22:39:16.843 [inf][/coordination/python_worker.py] Deployed module. module=ManipulationSkills module_id=3 worker_id=4
+22:39:16.997 [inf][dimos/control/coordinator.py  ] ControlCoordinator initialized at 100.0Hz
+22:39:17.046 [inf][/coordination/python_worker.py] Deployed module. module=MujocoSimModule module_id=1 worker_id=2
+22:39:17.046 [inf][/coordination/python_worker.py] Deployed module. module=BenchProbe module_id=7 worker_id=2
+22:39:17.512 [inf][/coordination/python_worker.py] Deployed module. module=PickAndPlaceModule module_id=4 worker_id=0
+22:39:17.526 [inf][ulation/manipulation_module.py] ManipulationModule initialized
+22:39:17.527 [inf][/coordination/python_worker.py] Deployed module. module=ManipulationModule module_id=2 worker_id=3
+22:39:18.409 [inf][/coordination/python_worker.py] Deployed module. module=ArmTwistCoordinator module_id=0 worker_id=1
+22:39:18.410 [inf][/coordination/python_worker.py] Deployed module. module=ObjectSceneRegistrationModule module_id=6 worker_id=1
+22:39:18.664 [inf][n/engines/mujoco_sim_module.py] MujocoSimModule: gripper detected ctrl_range=(0.0, 0.0285) idx=6 joint_range=(0.0, 0.0285)
+22:39:18.665 [inf][ation/engines/mujoco_engine.py] connect() cls=MujocoEngine
+22:39:18.665 [inf][ation/engines/mujoco_engine.py] sim loop started cls=MujocoEngine
+22:39:18.677 [inf][n/engines/mujoco_sim_module.py] MujocoSimModule started address= camera=wrist_camera dof=6 robot_mjcf=/home/tule/dimos/dim-playground/tulipulation/spike/scene/arms/b601.xml scene_xml=/home/tule/dimos/dim-playground/tulipulation/spike/scene/bench.variant.xml shm_key=904b26ac2d14
+22:39:18.678 [inf][re/manipulators/sim/adapter.py] ShmMujocoAdapter connected dof=7 gripper_dof=1 gripper_range=(0.0, 0.0285)
+22:39:18.678 [inf][dimos/control/coordinator.py  ] Added hardware arm with joints: ['arm/joint1', 'arm/joint2', 'arm/joint3', 'arm/joint4', 'arm/joint5', 'arm/joint6', 'arm/finger_left']
+22:39:19.358 [inf][n/engines/mujoco_sim_module.py] MujocoSimModule first frame published depth_shape=(480, 640) rgb_shape=(480, 640, 3)
+22:39:19.364 [inf][ation/worker_manager_python.py] Shutting down all workers...
+22:39:19.365 [inf][/coordination/python_worker.py] Worker stopping module... module=HeuristicGraspModule module_id=5 worker_id=5
+22:39:19.365 [inf][/coordination/python_worker.py] Worker stopping module... module=ManipulationSkills module_id=3 worker_id=4
+22:39:19.366 [inf][/coordination/python_worker.py] Worker stopping module... module=BenchProbe module_id=7 worker_id=2
+22:39:19.366 [inf][/coordination/python_worker.py] Worker stopping module... module=PickAndPlaceModule module_id=4 worker_id=0
+22:39:19.366 [inf][/coordination/python_worker.py] Worker stopping module... module=ManipulationModule module_id=2 worker_id=3
+22:39:19.366 [inf][/coordination/python_worker.py] Worker module stopped. module=HeuristicGraspModule module_id=5 worker_id=5
+22:39:19.367 [inf][ulation/manipulation_module.py] Stopping ManipulationModule
+22:39:19.367 [inf][/coordination/python_worker.py] Worker module stopped. module=ManipulationSkills module_id=3 worker_id=4
+22:39:19.368 [inf][/coordination/python_worker.py] Worker module stopped. module=PickAndPlaceModule module_id=4 worker_id=0
+22:39:19.369 [inf][/coordination/python_worker.py] Worker module stopped. module=BenchProbe module_id=7 worker_id=2
+22:39:19.369 [inf][/coordination/python_worker.py] Worker stopping module... module=MujocoSimModule module_id=1 worker_id=2
+22:39:19.370 [inf][/coordination/python_worker.py] Worker stopping module... module=ObjectSceneRegistrationModule module_id=6 worker_id=1
+22:39:19.370 [war][dimos/control/coordinator.py  ] Task joint_trajectory not found
+22:39:19.425 [inf][ation/engines/mujoco_engine.py] disconnect() cls=MujocoEngine
+22:39:19.444 [inf][ation/engines/mujoco_engine.py] sim loop stopped cls=MujocoEngine
+22:39:19.457 [inf][/coordination/python_worker.py] Worker module stopped. module=MujocoSimModule module_id=1 worker_id=2
+22:39:19.517 [war][dimos/control/coordinator.py  ] Task joint_trajectory not found
+22:39:20.744 [inf][dimos/control/coordinator.py  ] Added task eef_twist_arm
+22:39:20.745 [inf][ectory_task/trajectory_task.py] JointTrajectoryTask joint_trajectory initialized for joints: ('arm/joint1', 'arm/joint2', 'arm/joint3', 'arm/joint4', 'arm/joint5', 'arm/joint6')
+22:39:20.745 [inf][dimos/control/coordinator.py  ] Added task joint_trajectory
+22:39:20.747 [inf][dimos/control/coordinator.py  ] Added task b601_dm_gripper
+22:39:20.750 [inf][dimos/control/coordinator.py  ] Added task operator_hold
+22:39:20.751 [inf][dimos/control/tick_loop.py    ] TickLoop started at 100.0Hz
+22:39:20.753 [inf][dimos/control/coordinator.py  ] Subscribed to stream for card-bound tasks stream=ee_twist_command
+22:39:20.755 [inf][dimos/control/coordinator.py  ] Subscribed to stream for card-bound tasks stream=joint_command
+22:39:20.756 [inf][dimos/control/coordinator.py  ] Subscribed to stream for card-bound tasks stream=gripper_command
+22:39:20.756 [inf][dimos/control/coordinator.py  ] ControlCoordinator started at 100.0Hz
+22:39:20.896 [inf][ption/experimental/objectDB.py] ObjectDB cleared
+22:39:20.896 [inf][l/object_scene_registration.py] ObjectSceneRegistrationModule stopped
+22:39:21.156 [inf][nning/monitor/world_monitor.py] World finalized
+22:39:21.156 [inf][itor/world_obstacle_monitor.py] World obstacle monitor started
+22:39:21.157 [inf][nning/monitor/world_monitor.py] Obstacle monitor started
+22:39:21.157 [inf][ulation/manipulation_module.py] TF publishing thread started
+22:39:21.157 [inf][ulation/manipulation_module.py] Subscribed to coordinator_joint_state port
+22:39:21.157 [inf][ulation/manipulation_module.py] ManipulationModule started
+22:39:21.164 [inf][/coordination/python_worker.py] Worker module stopped. module=ManipulationModule module_id=2 worker_id=3
+22:39:22.505 [inf][n/detection/detectors/yoloe.py] YOLO-E detector loaded model=yoloe-11s-seg.pt prompt_mode=prompt device=cuda conf=0.05
+22:39:22.514 [inf][/coordination/python_worker.py] Worker module stopped. module=ObjectSceneRegistrationModule module_id=6 worker_id=1
+22:39:22.515 [inf][/coordination/python_worker.py] Worker stopping module... module=ArmTwistCoordinator module_id=0 worker_id=1
+22:39:22.515 [inf][dimos/control/coordinator.py  ] Stopping ControlCoordinator...
+22:39:22.520 [inf][dimos/control/tick_loop.py    ] TickLoop stopped
+22:39:22.520 [inf][dimos/control/coordinator.py  ] Disconnected hardware arm
+22:39:22.523 [inf][dimos/control/coordinator.py  ] ControlCoordinator stopped
+22:39:22.524 [inf][/coordination/python_worker.py] Worker module stopped. module=ArmTwistCoordinator module_id=0 worker_id=1
+22:39:22.679 [inf][ation/worker_manager_python.py] All workers shut down
+  + Exception Group Traceback (most recent call last):
+  |   File "/home/tule/dimos/dim-playground/tulipulation/spike/scripts/pick_trial.py", line 134, in <module>
+  |     main()
+  |   File "/home/tule/dimos/dim-playground/tulipulation/spike/scripts/pick_trial.py", line 54, in main
+  |     with session.running(bench_for(args.arm, layout=layout, grasp=args.grasp)) as coordinator:
+  |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |   File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/contextlib.py", line 137, in __enter__
+  |     return next(self.gen)
+  |            ^^^^^^^^^^^^^^
+  |   File "/home/tule/dimos/dim-playground/tulipulation/spike/tulip_spike/session.py", line 50, in running
+  |     coordinator = ModuleCoordinator.build(blueprint)
+  |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |   File "/home/tule/dimos/seeed-arm-web/dimos/dimos/core/coordination/module_coordinator.py", line 472, in build
+  |     start_durations = coordinator.start_all_modules()
+  |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |   File "/home/tule/dimos/seeed-arm-web/dimos/dimos/core/coordination/module_coordinator.py", line 316, in start_all_modules
+  |     safe_thread_map(modules, start)
+  |   File "/home/tule/dimos/seeed-arm-web/dimos/dimos/utils/safe_thread_map.py", line 84, in safe_thread_map
+  |     raise ExceptionGroup("safe_thread_map failed", errors)
+  | ExceptionGroup: safe_thread_map failed (1 sub-exception)
+  +-+---------------- 1 ----------------
+    | dimos.protocol.rpc.rpc_utils.RemoteError: [Remote builtins.RuntimeError] PytorchStreamReader failed reading zip archive: failed finding central directory
+
+Remote traceback:
+Traceback (most recent call last):
+  File "/home/tule/dimos/dim-playground/desktop-home/dimos/dimos/protocol/rpc/zenohrpc.py", line 166, in _execute_rpc
+    response = f(*args[0], **args[1])
+               ^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/tule/dimos/dim-playground/desktop-home/dimos/dimos/protocol/rpc/spec.py", line 116, in override_f
+    return getattr(module, fname)(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/tule/dimos/dim-playground/desktop-home/dimos/dimos/perception/experimental/object_scene_registration.py", line 153, in start
+    self._segmenter = self._create_segmenter()
+                      ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/tule/dimos/dim-playground/desktop-home/dimos/dimos/perception/experimental/object_scene_registration.py", line 169, in _create_segmenter
+    return YoloeBoxSegmenter(confidence=self._segmentation_confidence)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/tule/dimos/dim-playground/desktop-home/dimos/dimos/models/segmentation/yoloe.py", line 93, in __init__
+    self._detector = detector or _YoloeVisualPromptSegmentationDetector(
+                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/tule/dimos/dim-playground/desktop-home/dimos/dimos/perception/detection/detectors/yoloe.py", line 80, in __init__
+    self.set_prompts(text=["nothing"])
+  File "/home/tule/dimos/dim-playground/desktop-home/dimos/dimos/perception/detection/detectors/yoloe.py", line 115, in set_prompts
+    self.model.set_classes(text, self.model.get_text_pe(text))  # type: ignore[no-untyped-call]
+                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/tule/dimos/dim-playground/desktop-home/dimos/.venv/lib/python3.12/site-packages/ultralytics/models/yolo/model.py", line 257, in get_text_pe
+    return self.model.get_text_pe(texts)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/tule/dimos/dim-playground/desktop-home/dimos/.venv/lib/python3.12/site-packages/torch/utils/_contextlib.py", line 116, in decorate_context
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/home/tule/dimos/dim-playground/desktop-home/dimos/.venv/lib/python3.12/site-packages/ultralytics/nn/tasks.py", line 1040, in get_text_pe
+    else build_text_model(getattr(self, "text_model", "mobileclip:blt"), device=device)
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/tule/dimos/dim-playground/desktop-home/dimos/.venv/lib/python3.12/site-packages/ultralytics/nn/text_model.py", line 355, in build_text_model
+    return MobileCLIPTS(device)
+           ^^^^^^^^^^^^^^^^^^^^
+  File "/home/tule/dimos/dim-playground/desktop-home/dimos/.venv/lib/python3.12/site-packages/ultralytics/nn/text_model.py", line 291, in __init__
+    self.encoder = torch.jit.load(attempt_download_asset(weight), map_location=device)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/tule/dimos/dim-playground/desktop-home/dimos/.venv/lib/python3.12/site-packages/torch/jit/_serialization.py", line 168, in load
+    cpp_module = torch._C.import_ir_module(
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^
+RuntimeError: PytorchStreamReader failed reading zip archive: failed finding central directory
+
+    | 
+    | The above exception was the direct cause of the following exception:
+    | 
+    | Traceback (most recent call last):
+    |   File "/home/tule/dimos/seeed-arm-web/dimos/dimos/utils/safe_thread_map.py", line 68, in safe_thread_map
+    |     outcomes[idx] = fut.result()
+    |                     ^^^^^^^^^^^^
+    |   File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/concurrent/futures/_base.py", line 449, in result
+    |     return self.__get_result()
+    |            ^^^^^^^^^^^^^^^^^^^
+    |   File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/concurrent/futures/_base.py", line 401, in __get_result
+    |     raise self._exception
+    |   File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/concurrent/futures/thread.py", line 59, in run
+    |     result = self.fn(*self.args, **self.kwargs)
+    |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/home/tule/dimos/seeed-arm-web/dimos/dimos/core/coordination/module_coordinator.py", line 313, in start
+    |     module.start()
+    |   File "/home/tule/dimos/seeed-arm-web/dimos/dimos/core/rpc_client.py", line 94, in __call__
+    |     result, unsub_fn = self._rpc.call_sync(f"{self._remote_name}/{self._name}", (args, kwargs))
+    |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/home/tule/dimos/seeed-arm-web/dimos/dimos/protocol/rpc/spec.py", line 88, in call_sync
+    |     raise result
+    | RuntimeError: PytorchStreamReader failed reading zip archive: failed finding central directory
+    +------------------------------------

@@ -44,7 +44,7 @@ def _assemble(
     tip_frame: str,
     scan_joints: list[float],
     grasp: Blueprint,
-    positions: dict[str, tuple[float, float]] | None,
+    layout: dict[str, tuple[float, ...]] | None,
     pregrasp_offset: float,
     grasp_depth_search: float,
 ) -> Blueprint:
@@ -73,7 +73,7 @@ def _assemble(
             instance_name="ControlCoordinator", hardware=[hardware], tasks=tasks
         ),
         MujocoSimModule.blueprint(
-            scene_xml=str(bench.bench_xml(positions)),
+            scene_xml=str(bench.bench_xml(layout)),
             robot_mjcf=str(robot_mjcf),
             robot_meshdir=str(meshdir),
             spawn_z=bench.MOUNT_Z[arm],
@@ -82,7 +82,7 @@ def _assemble(
             camera_name=bench.CAMERA_NAME,
             base_frame_id="world",
             reset_joint_positions=list(scan_joints),
-            tracked_bodies=list(bench.OBJECTS),
+            tracked_bodies=bench.tracked(layout),
         ),
         ManipulationModule.blueprint(
             gripper_tasks={"manipulator": gripper_task.name},
@@ -115,7 +115,7 @@ def _assemble(
 
 def xarm7_bench(
     *,
-    positions: dict[str, tuple[float, float]] | None = None,
+    layout: dict[str, tuple[float, ...]] | None = None,
     pregrasp_offset: float = 0.10,
     grasp_depth_search: float = 0.0,
     grasp: str = "stock",
@@ -145,12 +145,17 @@ def xarm7_bench(
         "link_tcp",
         scan,
         (TopGraspModule if grasp == "top" else HeuristicGraspModule).blueprint(**XARM_HEURISTIC_AIM),
-        positions,
+        layout,
         pregrasp_offset,
         grasp_depth_search,
     )
 
 
+#: Where the OpenYAM gripper's parts sit along its approach from the `tcp` frame (arm_tcp,
+#: 13 cm in front of link 6), measured on the vendor meshes (scripts/build_openyam_arm.py):
+#: the pads run from 3 cm behind the tip frame to 2.1 cm past it, the carriage's front face
+#: is 5 cm behind it. DimOS has no such numbers for the OpenYAM (it has them for the xArm).
+OPENYAM_AIM = {"pad_behind_tcp": 0.005, "fingertip_reach": 0.021, "palm_behind_tcp": 0.05}
 #: The OpenYAM hand's collision meshes that overlap at every pose. They are siblings (the hand
 #: and both fingers hang off arm_link_6), so the planner's adjacent-link rule does not cover them.
 OPENYAM_HAND_EXCLUSIONS = [
@@ -203,7 +208,7 @@ def openyam_model(scan_joints: list[float], *, fixed: bool | str = True):
 
 def openyam_bench(
     *,
-    positions: dict[str, tuple[float, float]] | None = None,
+    layout: dict[str, tuple[float, ...]] | None = None,
     pregrasp_offset: float = 0.10,
     grasp_depth_search: float = 0.0,
     grasp: str = "stock",
@@ -231,11 +236,21 @@ def openyam_bench(
         ),
         "tcp",
         scan,
-        (TopGraspModule if grasp == "top" else HeuristicGraspModule).blueprint(),
-        positions,
+        (TopGraspModule if grasp == "top" else HeuristicGraspModule).blueprint(**OPENYAM_AIM),
+        layout,
         pregrasp_offset,
         grasp_depth_search,
     )
 
 
 BENCHES = {"xarm7": xarm7_bench, "openyam": openyam_bench}
+
+
+def bench_for(arm: str, **options) -> Blueprint:
+    """The bench with any of the three arms; options as the arm's own function takes them."""
+    if arm == "b601":
+        from tulip_spike.blueprint import b601_bench
+
+        options.pop("grasp_depth_search", None)
+        return b601_bench(**options)
+    return BENCHES[arm](**options)

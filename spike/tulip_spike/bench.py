@@ -23,8 +23,24 @@ XARM7_XML = SCENE_DIR / "arms" / "xarm7.xml"
 
 CAMERA_NAME = "wrist_camera"
 CAMERA_OPTICAL_FRAME = f"{CAMERA_NAME}_color_optical_frame"
-#: Bodies whose true pose the simulator reports on `body_poses`.
-OBJECTS = ("duck", "block", "bottle", "bin")
+#: Every object bench.xml knows: the detector prompt for it and the centre of its bounding
+#: box relative to its body origin (the origin is on the table, under the object).
+CATALOG = {
+    "duck": {"prompt": "rubber duck", "centre": (0.0, 0.003, 0.0425)},
+    "block": {"prompt": "blue block", "centre": (0.0, 0.0, 0.0225)},
+    "bottle": {"prompt": "bottle", "centre": (0.0, 0.0, 0.10)},
+    "marker": {"prompt": "orange marker", "centre": (0.0, 0.0, 0.016)},
+    "can": {"prompt": "red can", "centre": (0.0, 0.0, 0.0397)},
+    "can_full": {"prompt": "red can", "centre": (0.0, 0.0, 0.061)},
+    "box": {"prompt": "brown box", "centre": (0.0, 0.0, 0.015)},
+}
+#: The objects on the table and where: name -> (x, y) or (x, y, yaw in degrees about z).
+#: Bodies in bench.xml that are not named here are left out of the scene.
+LAYOUT: dict[str, tuple[float, ...]] = {
+    "duck": (0.33, 0.15),
+    "block": (0.36, 0.0),
+    "bottle": (0.33, -0.15),
+}
 #: Centre of the bin on the table (scene/bench.xml) and the x and y ranges of its inside.
 BIN_CENTRE = (0.17, 0.0)
 BIN_INNER = ((BIN_CENTRE[0] - 0.078, BIN_CENTRE[0] + 0.078), (BIN_CENTRE[1] - 0.100, BIN_CENTRE[1] + 0.100))
@@ -34,6 +50,21 @@ def in_bin(position) -> bool:
     """True if a body origin (x, y, z) is inside the bin, below the top of its walls."""
     (x0, x1), (y0, y1) = BIN_INNER
     return x0 < position[0] < x1 and y0 < position[1] < y1 and position[2] < 0.06
+
+
+def tracked(layout: dict[str, tuple[float, ...]] | None = None) -> list[str]:
+    """Bodies whose true pose the simulator reports on `body_poses`."""
+    return [*(layout or LAYOUT), "bin"]
+
+
+def parse_layout(text: str) -> dict[str, tuple[float, ...]]:
+    """ "block@0.36,0 marker@0.30,0.15,90" -> {"block": (0.36, 0.0), "marker": (0.30, 0.15, 90.0)}."""
+    layout = {}
+    for item in text.split():
+        name, _, numbers = item.partition("@")
+        layout[name] = tuple(float(v) for v in numbers.split(",")) if numbers else LAYOUT[name]
+    return layout
+
 
 TAG_SIZE_M = 0.06
 _TAG_CELLS, _MARGIN_CELLS = 8, 1  # tag36h11 is 8 cells across; one white cell around it
@@ -54,21 +85,34 @@ def build_tag() -> Path:
     return tag_png
 
 
-def bench_xml(positions: dict[str, tuple[float, float]] | None = None) -> Path:
-    """The bench file, or a copy with some objects moved: {"duck": (x, y)}.
+def bench_xml(layout: dict[str, tuple[float, ...]] | None = None) -> Path:
+    """Write the scene for a layout (default LAYOUT) and return its path.
 
-    The copy is written beside bench.xml (its asset paths are relative) as bench.variant.xml.
+    The file is written beside bench.xml (its asset paths are relative) as bench.variant.xml:
+    bench.xml with the free objects that are not in the layout removed and the others moved.
     """
-    build_tag()
-    if not positions:
-        return BENCH_XML
+    import math
     import xml.etree.ElementTree as ET
 
+    build_tag()
+    layout = dict(LAYOUT if layout is None else layout)
     tree = ET.parse(BENCH_XML)
-    for body in tree.getroot().iter("body"):
-        if body.get("name") in positions:
-            x, y = positions[body.get("name")]
-            body.set("pos", f"{x:g} {y:g} {body.get('pos').split()[2]}")
+    world = tree.getroot().find("worldbody")
+    for body in list(world.findall("body")):
+        name = body.get("name")
+        if body.find("freejoint") is None:
+            continue
+        if name not in layout:
+            world.remove(body)
+            continue
+        x, y, *yaw = layout[name]
+        body.set("pos", f"{x:g} {y:g} {body.get('pos').split()[2]}")
+        if yaw:
+            half = math.radians(yaw[0]) / 2
+            body.set("quat", f"{math.cos(half):.7f} 0 0 {math.sin(half):.7f}")
+    unknown = set(layout) - {body.get("name") for body in world.findall("body")}
+    if unknown:
+        raise ValueError(f"not in bench.xml: {sorted(unknown)}")
     variant = SCENE_DIR / "bench.variant.xml"
     tree.write(variant)
     return variant
@@ -119,7 +163,7 @@ def compose(
     import mujoco
 
     build_tag()
-    scene = mujoco.MjSpec.from_file(str(BENCH_XML))
+    scene = mujoco.MjSpec.from_file(str(bench_xml()))
     if robot_mjcf is not None:
         robot = mujoco.MjSpec.from_file(str(robot_mjcf))
         if robot_meshdir is not None:

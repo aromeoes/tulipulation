@@ -42,8 +42,8 @@ def main() -> None:
 
     images = session.SPIKE_DIR / "images"
     name = f"q2_{args.object}{args.tag}"
-    positions = {args.object: tuple(float(v) for v in args.at.split(","))} if args.at else None
-    blueprint = b601_bench(grasp=args.grasp, positions=positions, pregrasp_offset=args.pregrasp)
+    layout = {**bench.LAYOUT, args.object: tuple(float(v) for v in args.at.split(","))} if args.at else None
+    blueprint = b601_bench(grasp=args.grasp, layout=layout, pregrasp_offset=args.pregrasp)
     print(f"object {args.object} prompt {args.prompt!r} grasp {args.grasp} pregrasp {args.pregrasp} at {args.at or 'bench position'}")
     with session.running(blueprint) as coordinator:
         probe = coordinator.get_instance(BenchProbe)

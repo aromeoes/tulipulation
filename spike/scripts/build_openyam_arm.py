@@ -11,7 +11,8 @@ inertias only. MujocoSimModule needs more, so this adds, as seeed-arm-web did fo
 - finger joints running the other way (0.0108 closed .. 0.0595 open): MujocoSimModule treats
   a gripper joint as running opposite to its command;
 - collisions only between the hand / fingers and the scene (the arm's collision meshes
-  overlap each other).
+  overlap each other);
+- box collision shapes for the fingers in place of their meshes (see below).
 
 It drops the vendor's skybox, light and headlight (the bench has its own).
 """
@@ -73,6 +74,32 @@ for name, sign in (("hand_right_finger", 1.0), ("hand_left_finger", -1.0)):
     body.set("pos", f"{x:.7g} {y + sign * (low + high):.7g} {z:.7g}")
     joint.set("axis", f"0 {-sign:g} 0")
     joint.set("damping", "20")
+
+# Finger collision: MuJoCo collides with a mesh's convex hull, and a finger is an L (a carriage
+# across the hand, then the pad pointing forward). Its hull fills the inside of the L, so the
+# open jaw was a 10 cm gap only at the very tips and a wedge behind them that pushed objects
+# out as it closed. Replace each finger's collision mesh with boxes, one per slice along the
+# approach axis, each the bounds of the mesh's vertices in that slice.
+import numpy as np  # noqa: E402
+import trimesh  # noqa: E402
+
+SLICES = [-0.011, 0.015, 0.035, 0.055, 0.070, 0.086]  # finger frame x, metres
+for name in ("hand_right_finger", "hand_left_finger"):
+    body = next(b for b in base.iter("body") if b.get("name") == name)
+    mesh_geom = next(g for g in body.findall("geom") if g.get("group") == "3")
+    body.remove(mesh_geom)
+    # Points on the surface of the visual mesh (the vendor collision mesh is itself a hull).
+    mesh = trimesh.load(bench.openyam_package() / "meshes" / f"{name}.obj", force="mesh")
+    vertices = np.asarray(trimesh.sample.sample_surface_even(mesh, 40000, seed=0)[0])
+    for index, (low, high) in enumerate(zip(SLICES, SLICES[1:], strict=False)):
+        part = vertices[(vertices[:, 0] >= low) & (vertices[:, 0] <= high)]
+        lo, hi = part.min(axis=0), part.max(axis=0)
+        lo[0], hi[0] = low, high
+        ET.SubElement(
+            body, "geom", name=f"{name}_box{index}", type="box", group="3",
+            pos=" ".join(f"{v:.5f}" for v in (lo + hi) / 2), size=" ".join(f"{v:.5f}" for v in (hi - lo) / 2),
+            contype="0", conaffinity="1", friction="2.0 0.05 0.01", condim="4", rgba="0.1 0.1 0.1 1",
+        )
 
 link6 = next(b for b in base.iter("body") if b.get("name") == "arm_link_6")
 # Above the hand (its +z; the hand is 2.9 cm and the fingers 3.4 cm thick), looking along the

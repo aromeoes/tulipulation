@@ -25,6 +25,15 @@
     <material name="bench_duck_mat" texture="bench_duck_tex" specular="0.2" shininess="0.3"/>
     <material name="bench_block_mat" rgba="0.13 0.33 0.78 1" specular="0.3" shininess="0.5"/>
     <material name="bench_bottle_mat" rgba="0.10 0.45 0.25 1" specular="0.3" shininess="0.5"/>
+    <!-- DimOS's simulation objects (data/xarm_grasp_sim/assets/manip), its colours. The can is
+         6.6 cm across there: 0.65 makes it 4.3 cm across and 7.9 cm tall, inside the B601's jaw. -->
+    <mesh name="bench_marker" file="marker.obj"/>
+    <mesh name="bench_can" file="can.obj" scale="0.65 0.65 0.65"/>
+    <mesh name="bench_can_full" file="can.obj"/>
+    <mesh name="bench_box" file="box.obj" scale="0.4 0.4 0.4"/>
+    <material name="bench_marker_mat" rgba="0.85 0.33 0.10 1" specular="0.3" shininess="0.5"/>
+    <material name="bench_can_mat" rgba="0.75 0.12 0.12 1" specular="0.4" shininess="0.6"/>
+    <material name="bench_box_mat" rgba="0.505 0.341 0.153 1"/>
     <material name="bench_bin_mat" rgba="0.22 0.24 0.27 1"/>
     <texture name="bench_floor_tex" type="2d" builtin="checker" rgb1="0.55 0.50 0.44" rgb2="0.50 0.45 0.40" width="512" height="512"/>
     <material name="bench_floor_mat" texture="bench_floor_tex" texrepeat="6 6" texuniform="true"/>
@@ -89,6 +98,33 @@
       <freejoint name="bottle_free"/>
       <geom class="bench_visual" mesh="bench_bottle" material="bench_bottle_mat"/>
       <geom class="bench_collision" type="cylinder" size="0.034 0.10" pos="0 0 0.10" mass="0.45"/>
+    </body>
+
+    <!-- Candidates from DimOS's own simulation scene. Which objects are on the table, and
+         where, is tulip_spike/bench.py LAYOUT: bodies not in the layout are left out. -->
+    <!-- Marker: 14 cm long, 3.2 cm square section, lying along world y. -->
+    <body name="marker" pos="0.30 0.15 0" quat="0.7071068 0 0 0.7071068">
+      <freejoint name="marker_free"/>
+      <geom class="bench_visual" mesh="bench_marker" material="bench_marker_mat"/>
+      <geom class="bench_collision" type="box" size="0.07 0.016 0.016" pos="0 0 0.016" mass="0.02"/>
+    </body>
+    <!-- Small can: 4.3 cm across, 7.9 cm tall. -->
+    <body name="can" pos="0.30 -0.15 0">
+      <freejoint name="can_free"/>
+      <geom class="bench_visual" mesh="bench_can" material="bench_can_mat"/>
+      <geom class="bench_collision" type="cylinder" size="0.02145 0.03965" pos="0 0 0.03965" mass="0.10"/>
+    </body>
+    <!-- DimOS's can at full size: 6.6 cm across, 12.2 cm tall (too wide for the B601). -->
+    <body name="can_full" pos="0.30 -0.15 0">
+      <freejoint name="can_full_free"/>
+      <geom class="bench_visual" mesh="bench_can_full" material="bench_can_mat"/>
+      <geom class="bench_collision" type="cylinder" size="0.033 0.061" pos="0 0 0.061" mass="0.35"/>
+    </body>
+    <!-- Small box: 5.6 x 4.0 x 3.0 cm, long side along world y. -->
+    <body name="box" pos="0.30 -0.15 0" quat="0.7071068 0 0 0.7071068">
+      <freejoint name="box_free"/>
+      <geom class="bench_visual" mesh="bench_box" material="bench_box_mat"/>
+      <geom class="bench_collision" type="box" size="0.028 0.020 0.015" pos="0 0 0.015" mass="0.05"/>
     </body>
 
     <!-- Open bin fixed to the table: inside 15.6 cm (x) by 20 cm (y), walls 6 cm high and

@@ -50,11 +50,11 @@ def main() -> None:
     from tulip_spike.arms import BENCHES
     from tulip_spike.probe import BenchProbe
 
-    positions = {args.pick: tuple(float(v) for v in args.at.split(","))} if args.at else None
+    layout = {**bench.LAYOUT, args.pick: tuple(float(v) for v in args.at.split(","))} if args.at else None
     images = session.SPIKE_DIR / "images"
     extra = {"fixed": False} if args.unfixed else {}
     blueprint = BENCHES[args.arm](
-        positions=positions, pregrasp_offset=args.pregrasp, grasp_depth_search=args.depth_search,
+        layout=layout, pregrasp_offset=args.pregrasp, grasp_depth_search=args.depth_search,
         grasp=args.grasp,
         scan_joints=[float(v) for v in args.joints.split(",")] if args.joints else None,
         **extra,

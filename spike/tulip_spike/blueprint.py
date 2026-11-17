@@ -65,7 +65,7 @@ def b601_bench(
     task: str = "Put the duck in the bin",
     hold: bool = True,
     viser: bool = False,
-    positions: dict[str, tuple[float, float]] | None = None,
+    layout: dict[str, tuple[float, ...]] | None = None,
     pregrasp_offset: float = 0.10,
     camera_fps: int = 15,
 ) -> Blueprint:
@@ -81,7 +81,7 @@ def b601_bench(
         task: The task text the episode monitor stamps on every episode event.
         hold: Add the operator-hold task to the coordinator.
         viser: Serve the planner's 3D page on VISER_PORT.
-        positions: Move objects from their bench positions: {"duck": (x, y)}.
+        layout: The objects on the table: {"duck": (x, y)}; default bench.LAYOUT.
         pregrasp_offset: How far above the grasp the hand goes first, metres (stock: 0.10).
         camera_fps: Simulated camera rate (MujocoSimModule's default is 15; DimOS's dataset
             preparation wants 30).
@@ -124,7 +124,7 @@ def b601_bench(
             instance_name="ControlCoordinator", hardware=[hardware], tasks=tasks
         ),
         MujocoSimModule.blueprint(
-            scene_xml=str(bench.bench_xml(positions)),
+            scene_xml=str(bench.bench_xml(layout)),
             robot_mjcf=str(bench.B601_XML),
             robot_meshdir=str(bench.b601_meshdir()),
             headless=True,
@@ -133,7 +133,7 @@ def b601_bench(
             fps=camera_fps,
             base_frame_id="world",  # the simulator's own camera pose, in the planning frame
             reset_joint_positions=scan,
-            tracked_bodies=list(bench.OBJECTS),
+            tracked_bodies=bench.tracked(layout),
         ),
         ManipulationModule.blueprint(
             gripper_tasks={"manipulator": "b601_dm_gripper"},

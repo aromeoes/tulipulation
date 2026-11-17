@@ -1,0 +1,7 @@
+server pids [4181693, 4181694, 4181695] this process on 239.255.227.185:21684 domain tulipspike-4181684
+serving default-group
+serving other-private-group
+serving same-private-group
+answers: ['same-private-group', 'same-private-group', 'same-private-group', 'same-private-group', 'same-private-group']
+RESULT: isolated: only the server on this run's group answered
+a client with default zenoh settings and its own ZENOH_DOMAIN gets: ['default-group', 'default-group', 'default-group', 'default-group', 'default-group']
