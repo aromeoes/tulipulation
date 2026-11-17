@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import threading
 import time
 import uuid
@@ -52,10 +53,17 @@ def state_dir() -> Path:
 
 
 # ───────── catalog ─────────
+# `tcp` is the planning tip the blueprint gives each arm (tulipulation/arms.py), for the page's pose readout;
+# `mount_z` the height of the arm's origin above the table; `gripper_joint` the coordinator's gripper joint.
 ARMS = [
-    {"id": "b601", "name": "Seeed B601-DM", "model": "b601", "sim": True},
-    {"id": "xarm7", "name": "UFACTORY xArm7", "model": "xarm7", "sim": True},
-    {"id": "openyam", "name": "OpenYAM", "model": "openyam", "sim": True},
+    {"id": "b601", "name": "Seeed B601-DM", "model": "b601", "sim": True, "mount_z": 0.0,
+     "tcp": {"link": "link6", "xyz": [0.0, 0.0, 0.15539], "rpy": [0.0, 0.0, 0.0]}, "gripper_joint": "arm/finger_left",
+     # the B601's first three joints turn at 0.2 rad/s at most: a slower jog stays on its axis (docs/build-notes.md)
+     "jog": {"lin": 0.025, "ang": 0.3}},
+    {"id": "xarm7", "name": "UFACTORY xArm7", "model": "xarm7", "sim": True, "mount_z": 0.0,
+     "tcp": {"link": "link_tcp", "xyz": [0.0, 0.0, 0.0], "rpy": [0.0, 0.0, 0.0]}, "gripper_joint": "arm/gripper", "jog": {"lin": 0.06, "ang": 0.5}},
+    {"id": "openyam", "name": "OpenYAM", "model": "openyam", "sim": True, "mount_z": 0.0764,
+     "tcp": {"link": "arm_tcp", "xyz": [0.0, 0.0, 0.0], "rpy": [0.0, 1.5707963, 0.0]}, "gripper_joint": "arm/joint7", "jog": {"lin": 0.05, "ang": 0.5}},
 ]
 CAMERAS = [
     {"id": "oak", "name": "OAK-D S2", "model": "oak-d-s2"},
@@ -187,7 +195,15 @@ def activate(project_id: str, body: dict) -> dict:
         save_project(project)
     tasks = project.get("tasks") or [{"name": "Task"}]
     task = tasks[min(int(project.get("task") or 0), len(tasks) - 1)]
+    # the recorder's session: one new folder per launch; older sessions are only scratch (episodes are cut out of
+    # them into the recordings folder when saved), so they go
+    sessions = CONFIG.data_dir / "sessions"
+    if sessions.exists():
+        shutil.rmtree(sessions, ignore_errors=True)
+    session_dir = sessions / project["id"] / time.strftime("%Y%m%d-%H%M%S")
+    session_dir.parent.mkdir(parents=True, exist_ok=True)
     active = {
+        "session_dir": str(session_dir),
         "id": project["id"],
         "name": project["name"],
         "arm": project["arm"],
@@ -216,6 +232,11 @@ def route(method: str, path: str, query: dict, body: dict):
     parts = path.split("/") if path else []
     if parts == ["state"] and method == "GET":
         return {"arms": ARMS, "cameras": CAMERAS, "projects": list_projects(), "blueprint": BLUEPRINT, "domain": SIM_DOMAIN}
+    if parts == ["active"] and method == "GET":
+        try:
+            return json.loads((state_dir() / "active-project.json").read_text())
+        except (OSError, ValueError):
+            return {}
     if parts == ["projects"]:
         if method == "GET":
             return {"projects": list_projects()}

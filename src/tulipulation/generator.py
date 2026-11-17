@@ -9,6 +9,7 @@ perception and pick stack, the episode recorder and the agent.
 from __future__ import annotations
 
 import os
+from pathlib import Path
 from typing import Any
 
 from dimos.control.components import HardwareComponent, HardwareType
@@ -102,5 +103,21 @@ def build(project: dict[str, Any]) -> Blueprint:
                 detect_on_request=True,
                 min_detections_for_permanent=1,
             ),
+        ]
+    if features["recorder"] and project.get("session_dir"):
+        from dimos.imitation.collection.episode_monitor import EpisodeMonitorModule
+        from tulipulation.recorder import bench_recorder
+
+        # The recorder goes first so it stops after the producers.
+        parts = [
+            bench_recorder(
+                [*arm.arm_joints, arm.gripper_joint],
+                Path(project["session_dir"]),
+                robot_type=arm.robot_type,
+            ),
+            EpisodeMonitorModule.blueprint(
+                instance_name="episodes", task=project.get("task") or "Task"
+            ),
+            *parts,
         ]
     return autoconnect(*parts).global_config(n_workers=6)

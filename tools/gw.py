@@ -7,6 +7,7 @@
   tools/gw.py stop                   stop the running blueprint
   tools/gw.py modules                ids and classes of the running modules
   tools/gw.py rpc <module> <rpc> [json body {"args": [...], "kwargs": {...}}]
+  tools/gw.py app-restart            restart the app's server (after editing server/)
   tools/gw.py get <path>             GET under the Desktop root, e.g. gateways/dimos/active/streams
 """
 
@@ -93,6 +94,8 @@ def main() -> int:
     elif cmd == "rpc":
         body = json.loads(args[2]) if len(args) > 2 else {}
         print(json.dumps(call("POST", f"gateways/dimos/active/modules/{args[0]}/rpcs/{args[1]}", body))[:6000])
+    elif cmd == "app-restart":  # the app's server runs the working tree: restart it after a server change
+        print(call("POST", "gateways/desktop/management/apps/tulipulation/stop", {}), call("POST", "gateways/desktop/management/apps/tulipulation/start", {}))
     elif cmd == "get":
         out = call("GET", args[0])
         print(out if isinstance(out, str) else json.dumps(out)[: int(args[1]) if len(args) > 1 else 6000])
