@@ -36,8 +36,9 @@ from dimos.simulation.engines.mujoco_sim_module import MujocoSimModule
 from tulip_spike import bench
 from tulip_spike.probe import BenchProbe
 
-#: Wrist camera view of the whole bench: camera 0.56 m up, looking forward and down.
-SCAN_JOINTS = [0.0, -0.70, -1.80, 1.50, 0.0, 0.0]
+#: Wrist camera view of the whole bench, upright (far side of the table at the top): the
+#: detector scores 0.6 to 0.8 here against 0.09 on the same scene turned a quarter turn.
+SCAN_JOINTS = [0.0, -0.50, -1.25, 1.50, 0.3, 1.5708]
 #: seeed-arm-web's measurements of the B601 gripper along the approach, from the fingertips.
 GRIPPER_AIM = {"pad_behind_tcp": 0.03, "fingertip_reach": 0.0, "palm_behind_tcp": 0.064}
 VISER_PORT = 8196  # 8095 is taken on this machine
@@ -63,18 +64,22 @@ def b601_bench(
     task: str = "Put the duck in the bin",
     hold: bool = True,
     viser: bool = False,
+    positions: dict[str, tuple[float, float]] | None = None,
+    pregrasp_offset: float = 0.10,
 ) -> Blueprint:
     """The simulated bench with the B601.
 
     Args:
         scan_joints: Start (and home) pose of the arm.
         detector_confidence: OWLv2 box threshold; 0.07 is DimOS's simulation setting.
-        grasp: "centered" (seeed-arm-web's footprint-centred grasp) or "stock"
-            (DimOS's HeuristicGraspModule).
+        grasp: "centered" (seeed-arm-web's footprint-centred grasp), "stock" (DimOS's
+            HeuristicGraspModule) or "top" (the spike's grasp on the object's highest part).
         recording: Directory for an episode recording (must not exist); None for no recorder.
         task: The task text the episode monitor stamps on every episode event.
         hold: Add the operator-hold task to the coordinator.
         viser: Serve the planner's 3D page on VISER_PORT.
+        positions: Move objects from their bench positions: {"duck": (x, y)}.
+        pregrasp_offset: How far above the grasp the hand goes first, metres (stock: 0.10).
     """
     os.environ.setdefault("MUJOCO_GL", "egl")
     bench.build_tag()
@@ -103,6 +108,8 @@ def b601_bench(
     )
     if grasp == "centered":
         from seeed_arm_web.grasp import CenteredGraspModule as GraspModule
+    elif grasp == "top":
+        from tulip_spike.grasp import TopGraspModule as GraspModule
     else:
         from dimos.manipulation.grasping.heuristic_grasp import (
             HeuristicGraspModule as GraspModule,
@@ -112,7 +119,7 @@ def b601_bench(
             instance_name="ControlCoordinator", hardware=[hardware], tasks=tasks
         ),
         MujocoSimModule.blueprint(
-            scene_xml=str(bench.BENCH_XML),
+            scene_xml=str(bench.bench_xml(positions)),
             robot_mjcf=str(bench.B601_XML),
             robot_meshdir=str(bench.b601_meshdir()),
             headless=True,
@@ -131,7 +138,9 @@ def b601_bench(
             trajectory_parametrization={"backend": "simple_trapezoid"},
         ),
         ManipulationSkills.blueprint(),
-        PickAndPlaceModule.blueprint(planning_frame="world", robot=model),
+        PickAndPlaceModule.blueprint(
+            planning_frame="world", robot=model, pregrasp_offset=pregrasp_offset
+        ),
         GraspModule.blueprint(**GRIPPER_AIM),
         # DimOS's simulation settings (dimos/robot/manipulators/xarm/blueprints/grasp.py).
         ObjectSceneRegistrationModule.blueprint(

@@ -24,6 +24,8 @@ from dimos.msgs.sensor_msgs.Image import Image
 from dimos.msgs.sensor_msgs.JointState import JointState
 from dimos.msgs.std_msgs.Float32 import Float32
 from dimos.msgs.tf2_msgs.TFMessage import TFMessage
+from dimos.msgs.vision_msgs.Detection2DArray import Detection2DArray
+from dimos.msgs.vision_msgs.Detection3DArray import Detection3DArray
 
 
 class BenchProbe(Module):
@@ -35,6 +37,8 @@ class BenchProbe(Module):
     body_poses: In[TFMessage]
     coordinator_joint_state: In[JointState]
     coordinator_joint_command: In[JointState]
+    detections_2d: In[Detection2DArray]
+    detections_3d: In[Detection3DArray]
 
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
@@ -43,6 +47,8 @@ class BenchProbe(Module):
         self._depth: Image | None = None
         self._bodies: dict[str, list[float]] = {}
         self._joints: dict[str, float] = {}
+        self._boxes: list[dict[str, Any]] = []
+        self._objects: dict[str, dict[str, Any]] = {}
         self._counts = {"color_image": 0, "depth_image": 0, "joint_state": 0, "joint_command": 0}
 
     @rpc
@@ -54,6 +60,8 @@ class BenchProbe(Module):
             (self.body_poses, self._on_bodies),
             (self.coordinator_joint_state, self._on_joints),
             (self.coordinator_joint_command, self._on_command),
+            (self.detections_2d, self._on_boxes),
+            (self.detections_3d, self._on_objects),
         ):
             self.register_disposable(Disposable(port.subscribe(handler)))
 
@@ -81,6 +89,41 @@ class BenchProbe(Module):
     def _on_command(self, _command: JointState) -> None:
         with self._lock:
             self._counts["joint_command"] += 1
+
+    def _on_boxes(self, message: Detection2DArray) -> None:
+        boxes = []
+        for detection in message.detections:
+            hypothesis = detection.results[0].hypothesis if detection.results else None
+            center = detection.bbox.center.position
+            boxes.append(
+                {
+                    "class_id": str(hypothesis.class_id) if hypothesis else "",
+                    "score": float(hypothesis.score) if hypothesis else 0.0,
+                    "box_xywh": [center.x, center.y, detection.bbox.size_x, detection.bbox.size_y],
+                }
+            )
+        with self._lock:
+            self._boxes = boxes
+
+    def _on_objects(self, message: Detection3DArray) -> None:
+        objects = {}
+        for detection in message.detections:
+            hypothesis = detection.results[0].hypothesis if detection.results else None
+            center, size = detection.bbox.center.position, detection.bbox.size
+            objects[str(detection.id)] = {
+                "name": str(hypothesis.class_id) if hypothesis else "",
+                "score": float(hypothesis.score) if hypothesis else 0.0,
+                "center": [center.x, center.y, center.z],
+                "size": [size.x, size.y, size.z],
+            }
+        with self._lock:
+            self._objects = objects
+
+    @rpc
+    def detections(self) -> dict[str, Any]:
+        """The scene registration's latest output: 2D boxes of the last pass, 3D objects by id."""
+        with self._lock:
+            return {"boxes": list(self._boxes), "objects": dict(self._objects)}
 
     @rpc
     def truth(self) -> dict[str, list[float]]:

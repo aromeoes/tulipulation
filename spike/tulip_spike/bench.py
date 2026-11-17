@@ -38,6 +38,26 @@ def build_tag() -> Path:
     return tag_png
 
 
+def bench_xml(positions: dict[str, tuple[float, float]] | None = None) -> Path:
+    """The bench file, or a copy with some objects moved: {"duck": (x, y)}.
+
+    The copy is written beside bench.xml (its asset paths are relative) as bench.variant.xml.
+    """
+    build_tag()
+    if not positions:
+        return BENCH_XML
+    import xml.etree.ElementTree as ET
+
+    tree = ET.parse(BENCH_XML)
+    for body in tree.getroot().iter("body"):
+        if body.get("name") in positions:
+            x, y = positions[body.get("name")]
+            body.set("pos", f"{x:g} {y:g} {body.get('pos').split()[2]}")
+    variant = SCENE_DIR / "bench.variant.xml"
+    tree.write(variant)
+    return variant
+
+
 def b601_meshdir() -> Path:
     """The vendor's mesh folder in DimOS's robot asset cache (fetched on first use)."""
     from dimos.robot.manipulators.seeed_b601_dm.config import B601_DM_SOURCE

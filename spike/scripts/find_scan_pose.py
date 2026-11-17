@@ -1,6 +1,9 @@
-"""Search B601 joint poses (j1 = j5 = j6 = 0) for a wrist-camera view of the whole bench.
+"""Search B601 joint poses (j1 = j5 = 0) for a wrist-camera view of the whole bench.
 
-    MUJOCO_GL=egl python scripts/find_scan_pose.py
+    MUJOCO_GL=egl python scripts/find_scan_pose.py [j6]
+
+j6 = 0 gives a picture turned a quarter turn (the camera sits beside the gripper);
+j6 = 1.5708 gives an upright one (far side of the table at the top).
 
 Scores a pose by the smallest margin (pixels) between any target point and the border of
 the 640 x 480 picture; targets are the tops and bases of the objects and the bin's corners.
@@ -21,6 +24,7 @@ import numpy as np
 
 from tulip_spike import bench
 
+J6 = float(sys.argv[1]) if len(sys.argv) > 1 else 0.0
 model = bench.compose(bench.B601_XML, bench.b601_meshdir())
 data = mujoco.MjData(model)
 cam = model.camera(f"/{bench.CAMERA_NAME}").id
@@ -40,7 +44,7 @@ best = []
 for j2, j3, j4 in itertools.product(
     np.arange(-2.6, 0.0, 0.1), np.arange(-2.6, 0.0, 0.1), np.arange(-1.8, 1.55, 0.1)
 ):
-    data.qpos[qadr] = [0.0, j2, j3, j4, 0.0, 0.0]
+    data.qpos[qadr] = [0.0, j2, j3, j4, 0.0, J6]
     mujoco.mj_forward(model, data)
     pos, rot = data.cam_xpos[cam], data.cam_xmat[cam].reshape(3, 3)
     if pos[2] < 0.15 or data.xpos[model.body("/end_link").id][2] < 0.08:
@@ -56,5 +60,5 @@ for j2, j3, j4 in itertools.product(
         best.append((margin, depth.max(), j2, j3, j4, pos.copy()))
 best.sort(key=lambda item: -item[0])
 for margin, far, j2, j3, j4, pos in best[:12]:
-    print(f"margin {margin:5.1f} px  farthest {far:.2f} m  joints [0, {j2:.2f}, {j3:.2f}, {j4:.2f}, 0, 0]  camera at {np.round(pos, 3)}")
+    print(f"margin {margin:5.1f} px  farthest {far:.2f} m  joints [0, {j2:.2f}, {j3:.2f}, {j4:.2f}, 0, {J6}]  camera at {np.round(pos, 3)}")
 print(len(best), "poses see everything")
