@@ -71,12 +71,12 @@ ARMS = [
 ]
 #: The bench as tulipulation/bench.py builds it (kept in step by tests/stories/test_slice4.py).
 SCENE = {
-    "objects": ["duck", "block", "bottle"],
+    "objects": ["duck", "block", "bottle", "box"],
     "bin_centre": [0.17, 0.0],
     "bin_inner": [[0.092, 0.248], [-0.100, 0.100]],
     "tag": {"position": [0.17, -0.21, 0.001], "size": 0.06},
     # what the agent stories ask for: the object DimOS's stock pick skill takes with every arm
-    "pick_target": {"body": "block", "say": "cube"},
+    "pick_target": {"body": "box", "say": "brown box"},
 }
 WRIST_MOUNT = {
     "b601": {"parent": "gripper", "fwd": -10.5, "left": -7.5, "up": 0.0, "tilt": 0.0, "pan": 20.0, "roll": 0.0},

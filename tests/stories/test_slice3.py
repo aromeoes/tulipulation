@@ -258,7 +258,7 @@ def test_A2_what_do_you_see_comes_from_the_camera(agent_project, dimos):
     # move the duck out of view (pushed off the far side of the table by hand, through the simulator's state):
     # the answer changes, because the picture changed
     truth = dimos.bodies()["duck"]
-    dimos.rpc("scenetools", "move_body", "duck", [0.9, 0.9, 0.0])
+    dimos.rpc("mujocosimmodule", "move_body", "duck", [0.9, 0.9, 0.0])
     time.sleep(1.5)
     assert math.dist(dimos.bodies()["duck"][:2], truth[:2]) > 0.5
     second = chat(page, dimos, "Look again. What do you see now?")
@@ -299,13 +299,12 @@ def test_A4_stock_skills_only(agent_project, dimos):
     for name in ("scan_objects", "pick_object", "place_at", "move_to_pose", "go_home", "open_gripper"):
         assert name in by_name, f"{name} is not a skill of the running blueprint"
     modules = {m["id"]: m["class"] for m in call("GET", "gateways/dimos/active/modules")["modules"]}
-    ours = {ident for ident, cls in modules.items() if cls in ("AgentChat", "SceneTools", "PlannerDoor", "BenchRecorder")}
-    custom = [s["name"] for s in skills if s.get("module") in ours and not s["name"] in ("cancel",)]
-    stock = {"ManipulationSkills", "PickAndPlaceModule", "ObjectSceneRegistrationModule", "PlannerDoor"}
     # every call the agent made in this session is one of DimOS's skills
     used = [e["tool"] for e in dimos.rpc("agentchat", "chat_since", 0)["entries"] if e["kind"] == "call"]
     assert used, "the agent has not called anything yet"
     assert set(used) <= set(by_name), f"calls that are not blueprint skills: {set(used) - set(by_name)}"
     shown = page.js("[...document.querySelectorAll('#chat .call:not(.res)')].map(e => e.dataset.tool)")
     assert set(shown) <= set(by_name)
-    assert not [s for s in skills if modules.get(s.get("module")) in ("AgentChat", "SceneTools")], "the app's own modules expose skills to the agent"
+    assert not [s for s in skills if modules.get(s.get("module")) in ("AgentChat", "BenchSim", "Primer", "BenchRecorder")], "the app's own modules expose skills to the agent"
+    owners = {s["name"]: modules.get(s.get("module")) for s in skills}
+    (OUT / "A4_skill_owners.json").write_text(json.dumps(owners, indent=1))

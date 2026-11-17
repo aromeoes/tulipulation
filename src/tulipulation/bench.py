@@ -35,7 +35,9 @@ CATALOG = {
     "box": {"prompt": "brown box"},
 }
 #: The objects on the table and where: name -> (x, y) or (x, y, yaw in degrees). Within the B601's reach.
-LAYOUT: dict[str, tuple[float, ...]] = {"duck": (0.33, 0.15), "block": (0.36, 0.0), "bottle": (0.33, -0.15)}
+#: Duck and bottle stand in a back row (seen, out of the B601's top-down reach); block and box in front of the bin.
+#: With this arrangement the stock detector labels every object once and correctly (see docs/build-notes.md).
+LAYOUT: dict[str, tuple[float, ...]] = {"duck": (0.46, 0.12), "block": (0.36, 0.0), "bottle": (0.46, -0.12), "box": (0.30, 0.15, 90.0)}
 BIN_CENTRE = (0.17, 0.0)
 BIN_INNER = ((BIN_CENTRE[0] - 0.078, BIN_CENTRE[0] + 0.078), (BIN_CENTRE[1] - 0.100, BIN_CENTRE[1] + 0.100))
 TAG_SIZE_M = 0.06

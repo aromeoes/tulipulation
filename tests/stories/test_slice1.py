@@ -115,7 +115,7 @@ def test_S2_new_project_starts_on_the_bench(bench, dimos):
     """Arm on a table with a duck, a block, a bottle and a bin (the simulator's own state)."""
     page = bench
     bodies = dimos.bodies()
-    assert set(bodies) == {"duck", "block", "bottle", "bin"}, bodies.keys()
+    assert set(bodies) >= {"duck", "block", "bottle", "bin"}, bodies.keys()   # and a small box the stock pick skill can take
     for name in ("duck", "block", "bottle"):
         x, y, z = bodies[name][:3]
         assert -0.15 < x < 0.75 and abs(y) < 0.4 and abs(z) < 0.02, f"{name} is not standing on the table: {bodies[name][:3]}"

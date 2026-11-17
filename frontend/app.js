@@ -520,6 +520,10 @@
       var sz = 0.045, mesh = new T.Mesh(new T.BoxGeometry(sz, sz, sz), new T.MeshStandardMaterial({ color: srgb([0.11, 0.23, 1]), roughness: 0.45, metalness: 0 }));
       mesh.position.z = sz / 2; mesh.castShadow = true; mesh.receiveShadow = true; var node = new T.Group(); node.add(mesh); objs.block = node;
     })();
+    (function () {   // the small cardboard box: 5.6 x 4 x 3 cm
+      var mesh = new T.Mesh(new T.BoxGeometry(0.056, 0.040, 0.030), new T.MeshStandardMaterial({ color: srgb([0.505, 0.341, 0.153]), roughness: 0.8, metalness: 0 }));
+      mesh.position.z = 0.015; mesh.castShadow = true; mesh.receiveShadow = true; var node = new T.Group(); node.add(mesh); objs.box = node;
+    })();
     objs.bottle = addMesh('bottle', new T.MeshPhysicalMaterial({ color: srgb([0.10, 0.45, 0.25]), roughness: 0.12, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.08, transparent: true, opacity: 0.86 }));
     (function () {   // the bin of scene/bench.xml: inside 15.6 x 20 cm, walls 6 cm
       var bin = new T.Group(), binM = new T.MeshStandardMaterial({ color: srgb([0.22, 0.25, 0.3]), roughness: 0.55, metalness: 0.1 });
