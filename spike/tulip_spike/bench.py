@@ -14,6 +14,8 @@ SPIKE_DIR = Path(__file__).resolve().parents[1]
 SCENE_DIR = SPIKE_DIR / "scene"
 BENCH_XML = SCENE_DIR / "bench.xml"
 B601_XML = SCENE_DIR / "arms" / "b601.xml"
+OPENYAM_XML = SCENE_DIR / "arms" / "openyam.xml"
+XARM7_XML = SCENE_DIR / "arms" / "xarm7.xml"
 
 CAMERA_NAME = "wrist_camera"
 CAMERA_OPTICAL_FRAME = f"{CAMERA_NAME}_color_optical_frame"
@@ -65,7 +67,40 @@ def b601_meshdir() -> Path:
     return Path(str(B601_DM_SOURCE / "Rebot_Arm_description/DM/meshes"))
 
 
-def compose(robot_mjcf: Path | None = None, robot_meshdir: Path | None = None):
+def openyam_package() -> Path:
+    """The OpenYAM description folder in DimOS's robot asset cache (fetched on first use)."""
+    from dimos.robot.manipulators.openyam.config import OPENYAM_PACKAGE
+
+    return Path(str(OPENYAM_PACKAGE))
+
+
+def xarm7_source() -> Path:
+    """DimOS's own simulated xArm7 with gripper and wrist camera (data/xarm_grasp_sim)."""
+    from dimos.utils.data import LfsPath
+
+    return Path(str(LfsPath("xarm_grasp_sim/xarm7.xml")))
+
+
+def arm_files(arm: str) -> tuple[Path, Path]:
+    """(robot MJCF, mesh folder) for an arm."""
+    if arm == "b601":
+        return B601_XML, b601_meshdir()
+    if arm == "openyam":
+        return OPENYAM_XML, openyam_package() / "meshes"
+    if arm == "xarm7":
+        return XARM7_XML, xarm7_source().parent / "assets"
+    raise ValueError(f"unknown arm {arm!r}")
+
+
+#: Height of each arm's origin above the table top, metres. The B601's origin is the underside
+#: of its base. The OpenYAM's is 7.6 cm up inside its base, so it is raised by that much. The
+#: xArm7 stays at 0 as in DimOS's own grasp scene (its base mesh reaches 4 cm below).
+MOUNT_Z = {"b601": 0.0, "openyam": 0.0764, "xarm7": 0.0}
+
+
+def compose(
+    robot_mjcf: Path | None = None, robot_meshdir: Path | None = None, mount_z: float = 0.0
+):
     """The bench with an arm at the origin, as MujocoSimModule composes it. Returns MjModel."""
     import mujoco
 
@@ -76,5 +111,5 @@ def compose(robot_mjcf: Path | None = None, robot_meshdir: Path | None = None):
         if robot_meshdir is not None:
             robot.meshdir = str(robot_meshdir)
         scene.option.timestep = robot.option.timestep
-        scene.attach(robot, prefix=None, frame=scene.worldbody.add_frame(pos=[0.0, 0.0, 0.0]))
+        scene.attach(robot, prefix=None, frame=scene.worldbody.add_frame(pos=[0.0, 0.0, mount_z]))
     return scene.compile()
