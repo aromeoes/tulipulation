@@ -1,0 +1,183 @@
+19:29:49.580 [inf][dination/module_coordinator.py] Building the blueprint
+19:29:49.581 [war][ce/system_configurator/base.py] System configuration changes are recommended/required:
+
+19:29:49.581 [war][ce/system_configurator/base.py] Zenoh shared memory: locked-memory limit is 8MB, below the 64MB its SHM pool needs. Without it zenoh logs 'Unable to create POSIX shm segment: OS error 12' and falls back to a slower same-host transport.
+- This run: sudo prlimit --pid=4066315 --memlock=67108864:67108864
+- Future logins: write /etc/security/limits.d/99-dimos-memlock.conf for user tule (needs a re-login to take effect)
+19:29:49.581 [inf][dination/module_coordinator.py] Starting the modules
+19:29:49.606 [inf][ation/worker_manager_python.py] Worker pool started. n_workers=6
+19:29:49.865 [inf][/coordination/python_worker.py] Deployed module. module=EpisodeMonitorModule module_id=1 worker_id=2
+19:29:49.866 [inf][/coordination/python_worker.py] Deployed module. module=CenteredGraspModule module_id=7 worker_id=2
+19:29:50.011 [inf][dimos/control/coordinator.py  ] ControlCoordinator initialized at 100.0Hz
+19:29:50.393 [inf][/coordination/python_worker.py] Deployed module. module=BenchRecorder module_id=0 worker_id=1
+19:29:50.416 [inf][/coordination/python_worker.py] Deployed module. module=ManipulationSkills module_id=5 worker_id=1
+19:29:50.519 [inf][/coordination/python_worker.py] Deployed module. module=PickAndPlaceModule module_id=6 worker_id=0
+19:29:50.534 [inf][ulation/manipulation_module.py] ManipulationModule initialized
+19:29:50.535 [inf][/coordination/python_worker.py] Deployed module. module=ManipulationModule module_id=4 worker_id=5
+19:29:50.566 [inf][/coordination/python_worker.py] Deployed module. module=MujocoSimModule module_id=3 worker_id=4
+19:29:50.573 [inf][/coordination/python_worker.py] Deployed module. module=BenchProbe module_id=9 worker_id=4
+19:29:51.267 [inf][/coordination/python_worker.py] Deployed module. module=ArmTwistCoordinator module_id=2 worker_id=3
+19:29:51.269 [inf][/coordination/python_worker.py] Deployed module. module=ObjectSceneRegistrationModule module_id=8 worker_id=3
+19:29:51.351 [inf][/collection/episode_monitor.py] [collect] · ready [Put the duck in the bin]  (state=idle  saved=0  discarded=0)
+19:29:51.351 [inf][dimos/core/native_module.py   ] Starting native process module=BenchRecorder(dimos-memory-recorder) cmd=/home/tule/dimos/dim-playground/tulipulation/spike/.cache/recorder/bin/dimos-memory-recorder cwd=/home/tule/dimos/dim-playground/tulipulation/spike/.cache/recorder/bin
+19:29:51.364 [inf][dimos/core/native_module.py   ] Native process started module=BenchRecorder(dimos-memory-recorder) pid=4066829
+19:29:51.538 [inf][n/engines/mujoco_sim_module.py] MujocoSimModule: gripper detected ctrl_range=(0.0, 0.0285) idx=6 joint_range=(0.0, 0.0285)
+19:29:51.539 [inf][ation/engines/mujoco_engine.py] connect() cls=MujocoEngine
+19:29:51.539 [inf][ation/engines/mujoco_engine.py] sim loop started cls=MujocoEngine
+19:29:51.549 [inf][n/engines/mujoco_sim_module.py] MujocoSimModule started address= camera=wrist_camera dof=6 robot_mjcf=/home/tule/dimos/dim-playground/tulipulation/spike/scene/arms/b601.xml scene_xml=/home/tule/dimos/dim-playground/tulipulation/spike/scene/bench.xml shm_key=904b26ac2d14
+19:29:51.886 [inf][dimos/core/native_module.py   ] zenoh session opened module=BenchRecorder(dimos-memory-recorder) connect=[] listen=["tcp/127.0.0.1:0"] mode=Peer pid=4066829 target=dimos_module::zenoh zid=be8708cd68fd1affc1b79d1c2afbdf6b
+19:29:51.886 [inf][dimos/core/native_module.py   ] topic mapping module=BenchRecorder(dimos-memory-recorder) exe=dimos-memory-recorder pid=4066829 port=tf target=dimos_module::module topic=dimos-domains/tulipspike-4066315/tf/tf2_msgs.TFMessage
+19:29:51.886 [inf][dimos/core/native_module.py   ] topic mapping module=BenchRecorder(dimos-memory-recorder) exe=dimos-memory-recorder pid=4066829 port=depth_image target=dimos_module::module topic=dimos-domains/tulipspike-4066315/depth_image/sensor_msgs.Image
+19:29:51.886 [inf][dimos/core/native_module.py   ] topic mapping module=BenchRecorder(dimos-memory-recorder) exe=dimos-memory-recorder pid=4066829 port=status target=dimos_module::module topic=dimos-domains/tulipspike-4066315/status/std_msgs.String
+19:29:51.886 [inf][dimos/core/native_module.py   ] topic mapping module=BenchRecorder(dimos-memory-recorder) exe=dimos-memory-recorder pid=4066829 port=body_poses target=dimos_module::module topic=dimos-domains/tulipspike-4066315/body_poses/tf2_msgs.TFMessage
+19:29:51.886 [inf][dimos/core/native_module.py   ] topic mapping module=BenchRecorder(dimos-memory-recorder) exe=dimos-memory-recorder pid=4066829 port=coordinator_joint_state target=dimos_module::module topic=dimos-domains/tulipspike-4066315/coordinator_joint_state/sensor_msgs.JointState
+19:29:51.886 [inf][dimos/core/native_module.py   ] topic mapping module=BenchRecorder(dimos-memory-recorder) exe=dimos-memory-recorder pid=4066829 port=ee_twist_command target=dimos_module::module topic=dimos-domains/tulipspike-4066315/ee_twist_command/geometry_msgs.TwistStamped
+19:29:51.886 [inf][dimos/core/native_module.py   ] topic mapping module=BenchRecorder(dimos-memory-recorder) exe=dimos-memory-recorder pid=4066829 port=camera_info target=dimos_module::module topic=dimos-domains/tulipspike-4066315/camera_info/sensor_msgs.CameraInfo
+19:29:51.886 [inf][dimos/core/native_module.py   ] topic mapping module=BenchRecorder(dimos-memory-recorder) exe=dimos-memory-recorder pid=4066829 port=coordinator_joint_command target=dimos_module::module topic=dimos-domains/tulipspike-4066315/coordinator_joint_command/sensor_msgs.JointState
+19:29:51.886 [inf][dimos/core/native_module.py   ] topic mapping module=BenchRecorder(dimos-memory-recorder) exe=dimos-memory-recorder pid=4066829 port=color_image target=dimos_module::module topic=dimos-domains/tulipspike-4066315/color_image/sensor_msgs.Image
+19:29:51.886 [inf][dimos/core/native_module.py   ] topic mapping module=BenchRecorder(dimos-memory-recorder) exe=dimos-memory-recorder pid=4066829 port=gripper_command target=dimos_module::module topic=dimos-domains/tulipspike-4066315/gripper_command/std_msgs.Float32
+19:29:51.887 [inf][dimos/core/native_module.py   ] config loaded module=BenchRecorder(dimos-memory-recorder) config=RecorderConfig { store: Mcap { path: "/home/tule/dimos/dim-playground/tulipulation/spike/recordings/episode_mcap_20261117_162948/recording.mcap" }, encoding_threads: 4, streams: [StreamConfig { port: "color_image", name: "color_image", payload_type: "dimos.msgs.sensor_msgs.Image.Image", codec: Jpeg, timestamp_field: None, json_schema: None }, StreamConfig { port: "coordinator_joint_state", name: "coordinator_joint_state", payload_type: "dimos.msgs.sensor_msgs.JointState.JointState", codec: Lcm, timestamp_field: None, json_schema: None }, StreamConfig { port: "coordinator_joint_command", name: "coordinator_joint_command", payload_type: "dimos.msgs.sensor_msgs.JointState.JointState", codec: Lcm, timestamp_field: None, json_schema: None }, StreamConfig { port: "tf", name: "tf", payload_type: "dimos.msgs.tf2_msgs.TFMessage.TFMessage", codec: Lcm, timestamp_field: None, json_schema: None }, StreamConfig { port: "status", name: "status", payload_type: "dimos.msgs.std_msgs.String.String", codec: Json, timestamp_field: Some("ts"), json_schema: Some(Object {"description": String("Internal episode state and the version-1 JSON recording document."), "properties": Object {"ts": Object {"title": String("Ts"), "type": String("number")}, "state": Object {"enum": Array [String("idle"), String("recording")], "title": String("State"), "type": String("string")}, "episodes_saved": Object {"title": String("Episodes Saved"), "type": String("integer")}, "episodes_discarded": Object {"title": String("Episodes Discarded"), "type": String("integer")}, "last_event": Object {"default": String("init"), "enum": Array [String("start"), String("save"), String("discard"), String("init")], "title": String("Last Event"), "type": String("string")}, "task_label": Object {"anyOf": Array [Object {"type": String("string")}, Object {"type": String("null")}], "default": Null, "title": String("Task Label")}, "schema_version": Object {"type": String("integer"), "const": Number(1)}}, "required": Array [String("ts"), String("state"), String("episodes_saved"), String("episodes_discarded"), String("schema_version")], "title": String("EpisodeStatus"), "type": String("object"), "$id": String("imitation.episode-status.v1")}) }, StreamConfig { port: "depth_image", name: "depth_image", payload_type: "dimos.msgs.sensor_msgs.Image.Image", codec: Lz4Lcm, timestamp_field: None, json_schema: None }, StreamConfig { port: "camera_info", name: "camera_info", payload_type: "dimos.msgs.sensor_msgs.CameraInfo.CameraInfo", codec: Lcm, timestamp_field: None, json_schema: None }, StreamConfig { port: "ee_twist_command", name: "ee_twist_command", payload_type: "dimos.msgs.geometry_msgs.TwistStamped.TwistStamped", codec: Lcm, timestamp_field: None, json_schema: None }, StreamConfig { port: "gripper_command", name: "gripper_command", payload_type: "dimos.msgs.std_msgs.Float32.Float32", codec: Lcm, timestamp_field: None, json_schema: None }, StreamConfig { port: "body_poses", name: "body_poses", payload_type: "dimos.msgs.tf2_msgs.TFMessage.TFMessage", codec: Lcm, timestamp_field: None, json_schema: None }] } exe=dimos-memory-recorder pid=4066829 target=dimos_module::module
+19:29:51.887 [inf][dimos/core/native_module.py   ] memory recorder ready module=BenchRecorder(dimos-memory-recorder) pid=4066829 streams=10 target=dimos_memory_recorder
+19:29:51.951 [inf][n/engines/mujoco_sim_module.py] MujocoSimModule first frame published depth_shape=(480, 640) rgb_shape=(480, 640, 3)
+19:29:52.023 [inf][re/manipulators/sim/adapter.py] ShmMujocoAdapter connected dof=7 gripper_dof=1 gripper_range=(0.0, 0.0285)
+19:29:52.023 [inf][dimos/control/coordinator.py  ] Added hardware arm with joints: ['arm/joint1', 'arm/joint2', 'arm/joint3', 'arm/joint4', 'arm/joint5', 'arm/joint6', 'arm/finger_left']
+19:29:53.923 [inf][dimos/control/coordinator.py  ] Added task eef_twist_arm
+19:29:53.923 [inf][ectory_task/trajectory_task.py] JointTrajectoryTask joint_trajectory initialized for joints: ('arm/joint1', 'arm/joint2', 'arm/joint3', 'arm/joint4', 'arm/joint5', 'arm/joint6')
+19:29:53.923 [inf][dimos/control/coordinator.py  ] Added task joint_trajectory
+19:29:53.925 [inf][dimos/control/coordinator.py  ] Added task b601_dm_gripper
+19:29:53.926 [inf][dimos/control/coordinator.py  ] Added task operator_hold
+19:29:53.927 [inf][dimos/control/tick_loop.py    ] TickLoop started at 100.0Hz
+19:29:53.927 [inf][dimos/control/coordinator.py  ] Subscribed to stream for card-bound tasks stream=gripper_command
+19:29:53.927 [inf][dimos/control/coordinator.py  ] Subscribed to stream for card-bound tasks stream=ee_twist_command
+19:29:53.928 [inf][dimos/control/coordinator.py  ] Subscribed to stream for card-bound tasks stream=joint_command
+19:29:53.928 [inf][dimos/control/coordinator.py  ] ControlCoordinator started at 100.0Hz
+19:29:53.963 [inf][nning/monitor/world_monitor.py] World finalized
+19:29:53.963 [inf][itor/world_obstacle_monitor.py] World obstacle monitor started
+19:29:53.963 [inf][nning/monitor/world_monitor.py] Obstacle monitor started
+19:29:53.964 [inf][ulation/manipulation_module.py] TF publishing thread started
+19:29:53.964 [inf][ulation/manipulation_module.py] Subscribed to coordinator_joint_state port
+19:29:53.964 [inf][ulation/manipulation_module.py] ManipulationModule started
+19:29:54.407 [inf][n/detection/detectors/yoloe.py] YOLO-E detector loaded model=yoloe-11s-seg.pt prompt_mode=prompt device=cuda conf=0.05
+19:29:54.419 [inf][dination/module_coordinator.py] Blueprint started build_s=0.01 deploy_s=1.666 slowest_starts={'objectsceneregistrationmodule': 3.058, 'manipulationmodule': 2.614, 'ControlCoordinator': 2.579, 'mujocosimmodule': 0.199, 'recorder': 0.016} start_s=3.062 wire_s=0.068
+[session] blueprint up in 4.8 s, pid 4066315
+status before: ts=1794943794.4227781 state='idle' episodes_saved=0 episodes_discarded=0 last_event='init' task_label='Put the duck in the bin'
+19:29:54.424 [inf][/collection/episode_monitor.py] [collect] ▶ RECORDING episode [Put the duck in the bin]  (state=recording  saved=0  discarded=0)
+start -> ts=1794943794.4239886 state='recording' episodes_saved=0 episodes_discarded=0 last_event='start' task_label='Put the duck in the bin'
+19:29:59.449 [inf][/collection/episode_monitor.py] [collect] ✓ SAVED episode [Put the duck in the bin]  (state=idle  saved=1  discarded=0)
+save -> ts=1794943799.4489868 state='idle' episodes_saved=1 episodes_discarded=0 last_event='save' task_label='Put the duck in the bin' after 5.0 s
+19:29:59.950 [inf][/collection/episode_monitor.py] [collect] ▶ RECORDING episode [Put the duck in the bin]  (state=recording  saved=1  discarded=0)
+start -> ts=1794943799.9507225 state='recording' episodes_saved=1 episodes_discarded=0 last_event='start' task_label='Put the duck in the bin'
+19:30:00.965 [inf][/collection/episode_monitor.py] [collect] ✗ DISCARDED episode [Put the duck in the bin]  (state=idle  saved=1  discarded=1)
+discard -> ts=1794943800.965309 state='idle' episodes_saved=1 episodes_discarded=1 last_event='discard' task_label='Put the duck in the bin'
+live counts while running: {'color_image': 151, 'depth_image': 151, 'joint_state': 777, 'joint_command': 755}
+[session] stopping
+19:30:01.968 [inf][ation/worker_manager_python.py] Shutting down all workers...
+19:30:01.969 [inf][/coordination/python_worker.py] Worker stopping module... module=BenchProbe module_id=9 worker_id=4
+19:30:01.969 [inf][/coordination/python_worker.py] Worker stopping module... module=ManipulationModule module_id=4 worker_id=5
+19:30:01.969 [inf][ulation/manipulation_module.py] Stopping ManipulationModule
+19:30:01.969 [inf][/coordination/python_worker.py] Worker stopping module... module=ObjectSceneRegistrationModule module_id=8 worker_id=3
+19:30:01.970 [inf][/coordination/python_worker.py] Worker stopping module... module=CenteredGraspModule module_id=7 worker_id=2
+19:30:01.970 [inf][/coordination/python_worker.py] Worker stopping module... module=ManipulationSkills module_id=5 worker_id=1
+19:30:01.971 [inf][/coordination/python_worker.py] Worker stopping module... module=PickAndPlaceModule module_id=6 worker_id=0
+19:30:01.972 [inf][/coordination/python_worker.py] Worker module stopped. module=ManipulationSkills module_id=5 worker_id=1
+19:30:01.972 [inf][/coordination/python_worker.py] Worker stopping module... module=BenchRecorder module_id=0 worker_id=1
+19:30:01.972 [inf][dimos/core/native_module.py   ] Stopping native process module=BenchRecorder(dimos-memory-recorder) pid=4066829
+19:30:01.972 [inf][/coordination/python_worker.py] Worker module stopped. module=BenchProbe module_id=9 worker_id=4
+19:30:01.972 [inf][/coordination/python_worker.py] Worker stopping module... module=MujocoSimModule module_id=3 worker_id=4
+19:30:01.973 [inf][/coordination/python_worker.py] Worker module stopped. module=PickAndPlaceModule module_id=6 worker_id=0
+19:30:01.974 [inf][/coordination/python_worker.py] Worker module stopped. module=CenteredGraspModule module_id=7 worker_id=2
+19:30:01.974 [inf][/coordination/python_worker.py] Worker stopping module... module=EpisodeMonitorModule module_id=1 worker_id=2
+19:30:01.976 [inf][/coordination/python_worker.py] Worker module stopped. module=EpisodeMonitorModule module_id=1 worker_id=2
+19:30:01.987 [inf][dimos/core/native_module.py   ] memory recorder flushed module=BenchRecorder(dimos-memory-recorder) encode_errors=0 pid=4066829 received=2533 target=dimos_memory_recorder written=3288
+19:30:02.018 [inf][ation/engines/mujoco_engine.py] disconnect() cls=MujocoEngine
+19:30:02.038 [inf][dimos/core/native_module.py   ] Native process exited (expected) module=BenchRecorder(dimos-memory-recorder) pid=4066829 returncode=0
+19:30:02.041 [inf][ation/engines/mujoco_engine.py] sim loop stopped cls=MujocoEngine
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_904b26ac2d14_pos'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_904b26ac2d14_vel'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_904b26ac2d14_eff'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_904b26ac2d14_pos_t'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_904b26ac2d14_vel_t'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_904b26ac2d14_grp'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_904b26ac2d14_imu'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_904b26ac2d14_kp_t'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_904b26ac2d14_kd_t'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_904b26ac2d14_tau_t'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_904b26ac2d14_seq'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_904b26ac2d14_ctl'
+19:30:02.054 [inf][/coordination/python_worker.py] Worker module stopped. module=MujocoSimModule module_id=3 worker_id=4
+19:30:02.087 [inf][/coordination/python_worker.py] Worker module stopped. module=BenchRecorder module_id=0 worker_id=1
+19:30:02.129 [inf][itor/world_obstacle_monitor.py] World obstacle monitor stopped
+19:30:02.129 [inf][nning/monitor/world_monitor.py] All monitors stopped
+19:30:02.131 [inf][/coordination/python_worker.py] Worker module stopped. module=ManipulationModule module_id=4 worker_id=5
+19:30:02.155 [err][re/manipulators/sim/adapter.py] MuJoCo joint state stopped updating shm_key=904b26ac2d14
+19:30:02.458 [inf][ption/experimental/objectDB.py] ObjectDB cleared
+19:30:02.458 [inf][l/object_scene_registration.py] ObjectSceneRegistrationModule stopped
+19:30:02.461 [inf][/coordination/python_worker.py] Worker module stopped. module=ObjectSceneRegistrationModule module_id=8 worker_id=3
+19:30:02.461 [inf][/coordination/python_worker.py] Worker stopping module... module=ArmTwistCoordinator module_id=2 worker_id=3
+19:30:02.461 [inf][dimos/control/coordinator.py  ] Stopping ControlCoordinator...
+19:30:02.469 [inf][dimos/control/tick_loop.py    ] TickLoop stopped
+19:30:02.469 [inf][dimos/control/coordinator.py  ] Disconnected hardware arm
+19:30:02.471 [inf][dimos/control/coordinator.py  ] ControlCoordinator stopped
+19:30:02.471 [inf][/coordination/python_worker.py] Worker module stopped. module=ArmTwistCoordinator module_id=2 worker_id=3
+19:30:02.614 [inf][ation/worker_manager_python.py] All workers shut down
+[session] stopped
+
+recording directory: /home/tule/dimos/dim-playground/tulipulation/spike/recordings/episode_mcap_20261117_162948
+  recording.mcap     102.18 MB
+  schema.json          0.00 MB
+schema.json keys: ['action', 'episodes', 'metadata', 'name', 'observation', 'payload', 'quality', 'robot_type', 'sync']
+  observation: {'observation.images.wrist': ('color_image', 'video', [480, 640, 3]), 'observation.state': ('coordinator_joint_state', 'float32', [7])}
+  action: {'action': ('coordinator_joint_command', 'joint_position_updates')}
+  episodes: {'extractor': 'episode_status', 'status_stream': 'status', 'ranges': None}  sync: {'anchor': 'observation.images.wrist', 'rate_hz': 30.0, 'tolerance_ms': 20.0}  metadata: {'name': 'tulipulation-seeed_b601_dm', 'robot_type': 'seeed_b601_dm'}
+mcap: 3288 messages, 10.0 s
+  stream body_poses                      604 messages  encoding lcm        type -
+  stream camera_info                      10 messages  encoding lcm        type -
+  stream color_image                     151 messages  encoding jpeg       type -
+  stream coordinator_joint_command       755 messages  encoding lcm        type -
+  stream coordinator_joint_state         777 messages  encoding lcm        type -
+  stream depth_image                     151 messages  encoding lz4+lcm    type -
+  stream ee_twist_command                302 messages  encoding lcm        type -
+  stream gripper_command                   2 messages  encoding lcm        type -
+  stream status                            4 messages  encoding json       type status
+  stream tf                              532 messages  encoding lcm        type -
+episode events on the status stream (this is where the task text lives):
+   {'schema_version': 1, 'ts': 1794943794.4239886, 'state': 'recording', 'episodes_saved': 0, 'episodes_discarded': 0, 'last_event': 'start', 'task_label': 'Put the duck in the bin'}
+   {'schema_version': 1, 'ts': 1794943799.4489868, 'state': 'idle', 'episodes_saved': 1, 'episodes_discarded': 0, 'last_event': 'save', 'task_label': 'Put the duck in the bin'}
+   {'schema_version': 1, 'ts': 1794943799.9507225, 'state': 'recording', 'episodes_saved': 1, 'episodes_discarded': 0, 'last_event': 'start', 'task_label': 'Put the duck in the bin'}
+   {'schema_version': 1, 'ts': 1794943800.965309, 'state': 'idle', 'episodes_saved': 1, 'episodes_discarded': 1, 'last_event': 'discard', 'task_label': 'Put the duck in the bin'}

@@ -1,0 +1,30 @@
+/home/tule/dimos/dim-playground/tulipulation/spike/recordings/episode_mcap_20261
+117_163052/recording.mcap
+
+Episodes  1 saved · 1 discarded · 0 incomplete     
+Quality   PASS · 1/1 assessed saved episodes passed
+
+  Stream                       Messages  
+  body_poses                   1,284     
+  camera_info                  11        
+  color_image                  321       
+  coordinator_joint_command    855       
+  coordinator_joint_state      917       
+  depth_image                  321       
+  ee_twist_command             302       
+  gripper_command              3         
+  status                       4         
+  tf                           1,053     
+
+Reported frames  150 emitted / 150 expected · 0 filled
+Alignment        3.78 ms maximum error                
+
+  Feature                     Rate        Largest gap  
+  observation.images.wrist    30.00 Hz    36.31 ms     
+
+ep_000000 · PASS · strict
+Reported frames  150 emitted / 150 expected · 0 filled
+Alignment        3.78 ms maximum error                
+
+  Feature                     Rate        Largest gap  
+  observation.images.wrist    30.00 Hz    36.31 ms     

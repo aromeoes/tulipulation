@@ -61,11 +61,13 @@ def b601_bench(
     detector_confidence: float = 0.07,
     grasp: str = "centered",
     recording: Path | None = None,
+    recording_format: str = "mcap",
     task: str = "Put the duck in the bin",
     hold: bool = True,
     viser: bool = False,
     positions: dict[str, tuple[float, float]] | None = None,
     pregrasp_offset: float = 0.10,
+    camera_fps: int = 15,
 ) -> Blueprint:
     """The simulated bench with the B601.
 
@@ -75,11 +77,14 @@ def b601_bench(
         grasp: "centered" (seeed-arm-web's footprint-centred grasp), "stock" (DimOS's
             HeuristicGraspModule) or "top" (the spike's grasp on the object's highest part).
         recording: Directory for an episode recording (must not exist); None for no recorder.
+        recording_format: "mcap" or "sqlite".
         task: The task text the episode monitor stamps on every episode event.
         hold: Add the operator-hold task to the coordinator.
         viser: Serve the planner's 3D page on VISER_PORT.
         positions: Move objects from their bench positions: {"duck": (x, y)}.
         pregrasp_offset: How far above the grasp the hand goes first, metres (stock: 0.10).
+        camera_fps: Simulated camera rate (MujocoSimModule's default is 15; DimOS's dataset
+            preparation wants 30).
     """
     os.environ.setdefault("MUJOCO_GL", "egl")
     bench.build_tag()
@@ -125,6 +130,7 @@ def b601_bench(
             headless=True,
             dof=len(arm_joints),
             camera_name=bench.CAMERA_NAME,
+            fps=camera_fps,
             base_frame_id="world",  # the simulator's own camera pose, in the planning frame
             reset_joint_positions=scan,
             tracked_bodies=list(bench.OBJECTS),
@@ -161,7 +167,12 @@ def b601_bench(
 
         # The recorder goes first so it stops after the producers.
         parts = [
-            bench_recorder([*arm_joints, B601_DM_GRIPPER_JOINT], recording, robot_type="seeed_b601_dm"),
+            bench_recorder(
+                [*arm_joints, B601_DM_GRIPPER_JOINT],
+                recording,
+                robot_type="seeed_b601_dm",
+                format=recording_format,
+            ),
             EpisodeMonitorModule.blueprint(instance_name="episodes", task=task),
             *parts,
         ]
