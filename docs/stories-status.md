@@ -23,7 +23,14 @@ Checks: `tests/stories/` (run: see `docs/build-notes.md`). Evidence files are un
 | T1 | pass | `test_slice1.py::test_T1_keyboard_moves_all_six_axes`, `tests/out/T1_moves.json` | B601 leaves the axis by up to half the travel on "down" (DimOS's twist task, see build notes) |
 | T2 | pass | `test_slice1.py::test_T2_gripper_keys_and_holding`, `screens/holding-block.png` | The block is lifted with the keyboard only |
 | T3, T4, T5 | not built | | |
-| E1 to E8 | not built | | |
+| E1 | pass | `test_slice2.py::test_E1_record_finish_discard`, `screens/recording.png` | Drives DimOS's EpisodeMonitorModule (start, discard) |
+| E2 | pass | `test_slice2.py::test_E2_finish_says_what_is_saved`, `screens/save-episode.png` | Duration, size and the stream table are read from the recorder's session file |
+| E3 | pass | `test_slice2.py::test_E3_episodes_belong_to_project_and_task` | |
+| E4 | pass | `test_slice2.py::test_E4_saved_the_way_dimos_saves`, `tests/out/E4_imitation_inspect.log` | Each episode is a memory2 SQLite `.db` in `<recordings>/<project>/`; opened by Desktop's recordings API, DimOS's `SqliteStore` and `dimos imitation inspect` |
+| E5 | pass | `test_slice2.py::test_E5_recordings_list_fields_and_sorting`, `screens/recordings.png` | Desktop's Recordings app is not installed in this Desktop; the fields are the same, the row menu has no "Open in Replayer / Rerun / Foxglove / Convert" |
+| E6 | pass | `test_slice2.py::test_E6_replay_is_obviously_a_replay`, `screens/replay.png` | Replay is drawn by the app from the episode file (joint states, object poses, pictures) |
+| E7 | pass | `test_slice2.py::test_E7_recording_saves_all_available_data`, `tests/out/E7_streams.json` | Not recorded: point cloud (off), IMU and odometry (the arm has none), detections (see `tests/out/E7_not_recorded.json`) |
+| E8 | built but untested | `test_slice2.py::test_E8_export_to_lerobot` | See notes below the table |
 | A2 to A5 | not built | | |
 | K1 to K6 | not built | | Real hardware: not to be done |
 | C1 to C3 | not built | | |

@@ -337,7 +337,8 @@
     goLive(p);
   }
   function leaveProject() {
-    launched = false; stopLive(); var was = proj; proj = null; tulip.ready = false;
+    if (recording && mods.episodes) rpc('episodes', 'command', ['discard']).catch(function () {});
+    launched = false; stopLive(); var was = proj; proj = null; tulip.ready = false; recording = null; replay = null; delete app.dataset.rec; delete app.dataset.replay;
     $('setup').hidden = false; tab('open');
     return http('POST', GW + 'active/stop', {}).catch(function () {}).then(function () { return was; });
   }
@@ -597,10 +598,10 @@
       world3.setCameras(p.cameras.length, p.cameras.map(function (c) { return camOf(c.type).model; }));
       subs.push(bus.subscribe('coordinator_joint_state', function (m) {
         for (var i = 0; i < m.name.length; i++) live.joints[m.name[i]] = m.position[i];
-        live.jointsAt = performance.now(); world3.setJoints(m.name, m.position);
+        live.jointsAt = performance.now(); if (!replay) world3.setJoints(m.name, m.position);
       }, { type: 'sensor_msgs.JointState', maxHz: 30 }));
       subs.push(bus.subscribe('body_poses', function (m) {
-        m.transforms.forEach(function (t) { var tr = t.transform; live.bodies[t.child_frame_id] = [tr.translation.x, tr.translation.y, tr.translation.z, tr.rotation.x, tr.rotation.y, tr.rotation.z, tr.rotation.w]; world3.setBody(t.child_frame_id, tr.translation, tr.rotation); });
+        m.transforms.forEach(function (t) { var tr = t.transform; live.bodies[t.child_frame_id] = [tr.translation.x, tr.translation.y, tr.translation.z, tr.rotation.x, tr.rotation.y, tr.rotation.z, tr.rotation.w]; if (!replay) world3.setBody(t.child_frame_id, tr.translation, tr.rotation); });
         live.bodiesAt = performance.now();
       }, { type: 'tf2_msgs.TFMessage', maxHz: 30 }));
       subs.push(bus.subscribe('tf', function (m) {
@@ -609,8 +610,9 @@
           for (var i = 0; i < p.cameras.length; i++) if (t.child_frame_id === cameraFrame(i)) { live.tf[t.child_frame_id] = t.transform; world3.setCameraPose(i, t.transform.translation, t.transform.rotation); }
         });
       }, { type: 'tf2_msgs.TFMessage', maxHz: 20 }));
-      p.cameras.forEach(function (c, i) { subs.push(bus.subscribe(cameraTopic(i), function (m) { drawImage(i, m); }, { type: 'sensor_msgs.Image', maxHz: 15 })); });
+      p.cameras.forEach(function (c, i) { subs.push(bus.subscribe(cameraTopic(i), function (m) { if (replay) { live.images[i]++; return; } drawImage(i, m); }, { type: 'sensor_msgs.Image', maxHz: 15 })); });
       liveTimer = setInterval(pollState, 700); pollState();
+      (tulip.onProject || []).forEach(function (f) { f(p); });
       tulip.ready = true;
     }).catch(function (e) { $('main-load').hidden = false; $('main-load').textContent = 'The scene could not load: ' + e.message; if (window.console) console.error(e); });
   }
@@ -648,7 +650,7 @@
       rpc('control', 'set_estop', [false]).then(function () { return rpc('control', 'task_invoke', ['operator_hold', 'acknowledge']); }).then(function () { showEstop(false); pollState(); }).catch(function (e) { notify('E-STOP', 'Could not clear the e-stop: ' + e.message, 'error'); });
     }
   });
-  $('home').addEventListener('click', function () { if (blocked() || agentBusy) return; rpc('skills', 'go_home', []).catch(function (e) { notify('Home', e.message); }); });
+  $('home').addEventListener('click', function () { if (blocked() || agentBusy) return; rpc('skills', 'go_home', []).catch(function (e) { notify('Home', e.message); }); });   // DimOS's go_home skill: the stock planner moves to the home pose
 
   /* ───────── keyboard teleop: W A S D Q E move, the same keys with Shift rotate, [ and ] work the gripper.
      Keys become end-effector twists (world frame) on ee_twist_command and openings on gripper_command, sent only while held. ───────── */
@@ -727,6 +729,8 @@
     ctx: { $: $, el: el, fmt: fmt, slug: slug, mb: mb, wait: wait, ICON: ICON, openMenu: openMenu, closeMenu: closeMenu, item: item, notify: notify, band: band, blocked: blocked, saveProject: saveProject, busReady: busReady, renderTask: renderTask,
       get proj() { return proj; }, get tasks() { return tasks; }, get cur() { return cur; }, get estop() { return estop; }, get launched() { return launched; },
       get replay() { return replay; }, set replay(v) { replay = v; }, get recording() { return recording; }, set recording(v) { recording = v; }, get agentBusy() { return agentBusy; }, set agentBusy(v) { agentBusy = v; if (v) releaseAll(); } } };
+  tulip.relaunch = function () { if (!proj) return; var p = proj; launched = false; stopLive(); tulip.ready = false; $('setup').hidden = false; startLaunch(p); };
+  tulip.ctx.buildArm = buildArm; tulip.ctx.loadArmData = loadArmData; tulip.ctx.armOf = armOf; tulip.ctx.T = T; tulip.ctx.live = live;
   renderDock(); band();
   if (!T) { $('main-load').textContent = 'The 3D view could not load here.'; }
   initPreviews();

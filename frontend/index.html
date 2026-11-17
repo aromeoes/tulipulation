@@ -368,6 +368,9 @@ body{padding:0}
 .app{height:100%;border:0}
 .bmode{font-weight:600;letter-spacing:.12em;font-size:11px;padding:1px 7px;border:1px solid currentColor;white-space:nowrap}
 .prog[data-failed] .bar{display:none}
+.rrow .meta{cursor:default}
+.call.res{border-left-color:var(--line);white-space:pre-wrap;overflow-wrap:anywhere;max-height:7.5em;overflow:auto}
+.call{overflow-wrap:anywhere}
 .prog[data-failed] .st{color:#A2213C}
 .viewbox canvas{object-fit:contain}
 </style>
@@ -465,7 +468,7 @@ body{padding:0}
       <div class="ph"><span class="t">Agent</span><span class="s" id="agent-state">idle</span><span class="sp"></span></div>
       <form class="keyask" id="keyask">
         <b>The agent is off</b>
-        <span class="muted">This project has no API key. Paste one to use the agent. It stays on this machine.</span>
+        <span class="muted" id="key-why">This project has no API key. Paste one to use the agent. It stays on this machine.</span>
         <input type="password" id="key-in" placeholder="sk-…" aria-label="API key" autocomplete="off">
         <button class="btn pri" type="submit">Start the agent</button>
         <span class="muted" id="key-err" hidden>Paste a key first.</span>
@@ -529,9 +532,10 @@ body{padding:0}
         </div>
         <div class="facts"><div class="fact"><small>Task</small><b id="sv-task" style="font-family:var(--sans)"></b></div><div class="fact"><small>Duration</small><b id="sv-dur"></b></div><div class="fact"><small>Size</small><b id="sv-size"></b></div><div class="fact"><small>Format</small><b>.db</b></div></div>
         <div class="scrollx"><table class="streams"><thead><tr><th>Sensor or stream</th><th>Type</th><th>Rate</th><th>Messages</th></tr></thead><tbody id="sv-streams"></tbody></table></div>
+        <span class="muted" id="sv-warn" hidden style="color:#A26C21"></span>
         <span class="mono muted" id="sv-path" style="font-size:11.5px;overflow-wrap:anywhere"></span>
       </div>
-      <footer><button class="btn quiet" id="save-no">Discard</button><span class="sp"></span><button class="btn" id="save-up">Save and upload</button><button class="btn pri" id="save-yes">Save episode</button></footer>
+      <footer><button class="btn quiet" id="save-no">Discard</button><span class="sp"></span><button class="btn" id="save-up" disabled title="Sign in to Dimensional Cloud to upload">Save and upload</button><button class="btn pri" id="save-yes">Save episode</button></footer>
     </div>
   </div>
 
@@ -576,6 +580,9 @@ body{padding:0}
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/TransformControls.js"></script>
 <script src="app.js"></script>
+<script src="recs.js"></script>
+<script src="agent.js"></script>
+<script src="planner.js"></script>
 <script type="module" src="bus.js"></script>
 </body>
 </html>

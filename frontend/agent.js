@@ -1,0 +1,58 @@
+/* Tulipulation: the agent panel. The chat talks to DimOS's own agent (the one `dimos humancli` talks to) through the
+   blueprint's AgentChat module: text in with `say`, the conversation (replies, tool calls, tool results) out with
+   `chat_since`. Without an API key the agent is not part of the blueprint and the panel asks for one. */
+(function () {
+  'use strict';
+  var tulip = window.tulip, C = tulip.ctx, $ = C.$, el = C.el, api = tulip.api, rpc = tulip.rpc;
+  var seen = 0, timer = 0, run = 0, calls = [];
+  function say(who, text, extra) { var m = el('div', who === 'call' || who === 'result' ? 'call' : 'msg ' + who, text); if (who === 'result') m.classList.add('res'); if (extra) for (var k in extra) m.dataset[k] = extra[k]; $('chat').appendChild(m); $('chat').scrollTop = 1e6; return m; }
+  function setBusy(b) {
+    C.agentBusy = b; $('agent-state').textContent = b ? 'working' : 'idle';
+    if (!C.replay) { $('owner').classList.toggle('busy', b); $('owner-txt').textContent = b ? 'The agent has the arm. E-STOP halts it.' : 'You have the arm'; }
+  }
+  function suggest(list) { $('sugg').innerHTML = ''; list.forEach(function (t) { var b = el('button', 'chip', t); b.type = 'button'; b.addEventListener('click', function () { ask(t); }); $('sugg').appendChild(b); }); }
+  function fmtArgs(a) { if (a == null) return ''; if (typeof a === 'string') { try { a = JSON.parse(a); } catch (e) { return a; } } return Object.keys(a).map(function (k) { return k + '=' + JSON.stringify(a[k]); }).join(', '); }
+  function show(e) {
+    if (e.kind === 'human') say('me', e.text);
+    else if (e.kind === 'ai') say('ai', e.text);
+    else if (e.kind === 'call') { calls.push(e.tool); say('call', e.tool + '(' + fmtArgs(e.args) + ')', { tool: e.tool }); }
+    else if (e.kind === 'result') say('result', '→ ' + (e.text.length > 600 ? e.text.slice(0, 600) + '…' : e.text), { tool: e.tool || '' });
+  }
+  function poll(mine) {
+    if (mine !== run || !tulip.mods().agent) return;
+    rpc('agent', 'chat_since', [seen]).then(function (r) {
+      if (mine !== run) return;
+      r.entries.forEach(function (e) { show(e); seen = e.n + 1; });
+      setBusy(!r.idle);
+    }).catch(function () {}).then(function () { if (mine === run) timer = setTimeout(function () { poll(mine); }, 600); });
+  }
+  function ask(text) {
+    text = String(text || '').trim(); if (!text) return;
+    if (C.replay) { say('me', text); say('ai', 'A recording is playing. Go back to live first.'); return; }
+    if (C.estop) { say('me', text); say('ai', 'E-STOP is on. Clear it and I can move again.'); return; }
+    rpc('agent', 'say', [text]).then(function () { setBusy(true); }).catch(function (e) { say('ai', 'The agent did not get that: ' + e.message); });
+  }
+  function agentOn(on, why) {
+    $('keyask').hidden = on; $('chat').hidden = !on; $('sugg').hidden = !on; $('say').hidden = !on; $('key-err').hidden = true;
+    if (!on && why) $('key-why').textContent = why;
+  }
+  function onProject(p) {
+    run++; clearTimeout(timer); seen = 0; calls = []; $('chat').innerHTML = ''; setBusy(false);
+    if (tulip.mods().agent) {
+      agentOn(true); suggest(['What do you see?', 'Pick up the duck', 'Put it in the bin']); poll(run);
+    } else {
+      agentOn(false, p.has_key ? 'This project has a key, but its blueprint was started without the agent. Paste the key again to restart with it.' : 'This project has no API key. Paste one to use the agent. It stays on this machine.');
+    }
+  }
+  $('keyask').addEventListener('submit', function (e) {
+    e.preventDefault(); var key = $('key-in').value.trim(); if (!key) { $('key-err').hidden = false; $('key-err').textContent = 'Paste a key first.'; return; }
+    var p = C.proj; $('key-in').value = '';
+    api.post('projects/' + p.id + '/key', { api_key: key }).then(function () {
+      p.has_key = true; $('key-why').textContent = 'Restarting the project with the agent…';
+      tulip.relaunch();   // the agent is a module of the blueprint: it starts with it
+    }).catch(function (x) { $('key-err').hidden = false; $('key-err').textContent = 'Could not save the key: ' + x.message; });
+  });
+  $('say').addEventListener('submit', function (e) { e.preventDefault(); var v = $('say-in').value; $('say-in').value = ''; ask(v); });
+  tulip.onProject = (tulip.onProject || []).concat([onProject]);
+  tulip.agent = { ask: ask, calls: function () { return calls.slice(); }, seen: function () { return seen; } };
+})();

@@ -10,7 +10,11 @@ import re
 import shutil
 import threading
 import time
+import subprocess
 import uuid
+
+import episodes as ep
+import hardware
 
 BLUEPRINT = "tulipulation.project"
 #: The zenoh domain of every simulated run: its streams live under dimos-domains/<this>/,
@@ -106,6 +110,7 @@ def public(project: dict) -> dict:
     """A project as the page sees it: everything but the key itself."""
     out = {key: value for key, value in project.items() if key != "api_key"}
     out["has_key"] = bool(_read_key(project["id"]))
+    out["episodes"] = len(load_episodes(project["id"]))
     return out
 
 
@@ -204,6 +209,8 @@ def activate(project_id: str, body: dict) -> dict:
     session_dir.parent.mkdir(parents=True, exist_ok=True)
     active = {
         "session_dir": str(session_dir),
+        # where the blueprint process reads the agent's key from (never the key itself)
+        "key_file": str(_key_file(project["id"])) if _read_key(project["id"]) else None,
         "id": project["id"],
         "name": project["name"],
         "arm": project["arm"],
@@ -227,11 +234,256 @@ def activate(project_id: str, body: dict) -> dict:
     }
 
 
+# ───────── episodes ─────────
+def _episodes_file(project_id: str) -> Path:
+    return _project_file(project_id).parent / "episodes.json"
+
+
+def load_episodes(project_id: str) -> list[dict]:
+    try:
+        return json.loads(_episodes_file(project_id).read_text())["episodes"]
+    except (OSError, ValueError, KeyError):
+        return []
+
+
+def save_episodes(project_id: str, items: list[dict]) -> None:
+    path = _episodes_file(project_id)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps({"episodes": items}, indent=1))
+    tmp.replace(path)
+
+
+def session_db() -> Path:
+    try:
+        active = json.loads((state_dir() / "active-project.json").read_text())
+        path = Path(active["session_dir"]) / "recording.db"
+    except (OSError, ValueError, KeyError):
+        raise ApiError(409, "no recorder session: the project is not running") from None
+    if not path.exists():
+        raise ApiError(409, "the recorder has not written anything yet")
+    return path
+
+
+def _recordings() -> Path:
+    try:
+        return ep.recordings_dir(CONFIG.desktop_url)
+    except Exception as error:
+        raise ApiError(502, f"the dimos gateway did not say where recordings go ({error})") from None
+
+
+def episode_view(project: dict, item: dict, root: Path | None = None) -> dict:
+    root = root or _recordings()
+    path = root / item["file"]
+    out = dict(item)
+    out["path"] = str(path)
+    out["exists"] = path.exists()
+    out["size"] = path.stat().st_size if out["exists"] else 0
+    return out
+
+
+def list_episodes(project_id: str) -> dict:
+    project = load_project(project_id)
+    root = _recordings()
+    return {"dir": str(root / ep.slug(project["name"])), "episodes": [episode_view(project, item, root) for item in load_episodes(project_id)]}
+
+
+def preview_episode(body: dict) -> dict:
+    """What an episode that started at `start` and ends now would save, read from the recorder's session."""
+    start = float(body.get("start") or 0)
+    end = float(body.get("end") or ep.now())
+    if not start or end <= start:
+        raise ApiError(400, "an episode needs a start before its end")
+    time.sleep(0.6)  # let the recorder commit the last messages
+    info = ep.stats(session_db(), start, end)
+    info["warnings"] = ep.warnings_of(info)
+    return info
+
+
+def create_episode(project_id: str, body: dict) -> dict:
+    project = load_project(project_id)
+    start, end = float(body.get("start") or 0), float(body.get("end") or 0)
+    if not start or end <= start:
+        raise ApiError(400, "an episode needs a start before its end")
+    tasks = project.get("tasks") or []
+    task = next((t for t in tasks if t.get("id") == body.get("task_id")), None)
+    if task is None:
+        raise ApiError(400, "the episode's task is not one of this project's tasks")
+    with _lock:
+        items = load_episodes(project_id)
+        number = 1 + sum(1 for item in items if item["task_id"] == task["id"])
+        name = str(body.get("name") or "").strip() or f"Episode {number}"
+        root = _recordings()
+        folder = ep.slug(project["name"])
+        base = f"{ep.slug(task['name'])[:48]}--{ep.slug(name)[:48]}"
+        file, n = f"{folder}/{base}.db", 1
+        while (root / file).exists():
+            n += 1
+            file = f"{folder}/{base}-{n}.db"
+        ep.cut(session_db(), root / file, start, end, task["name"])
+        info = ep.stats(root / file)
+        item = {
+            "id": ep.new_id(), "task_id": task["id"], "task": task["name"], "name": name, "note": str(body.get("note") or "").strip(),
+            "file": file, "start": start, "end": end, "duration": end - start, "created": ep.now(),
+            "streams": [{k: s[k] for k in ("name", "type", "count", "rate", "bytes")} for s in info["streams"]],
+            "warnings": ep.warnings_of({**info, "duration": end - start}),
+        }
+        items.append(item)
+        save_episodes(project_id, items)
+    return episode_view(project, item, root)
+
+
+def _find_episode(project_id: str, episode_id: str) -> tuple[list[dict], dict]:
+    items = load_episodes(project_id)
+    for item in items:
+        if item["id"] == episode_id:
+            return items, item
+    raise ApiError(404, f"no episode {episode_id}")
+
+
+def update_episode(project_id: str, episode_id: str, body: dict) -> dict:
+    project = load_project(project_id)
+    with _lock:
+        items, item = _find_episode(project_id, episode_id)
+        root = _recordings()
+        if "note" in body:
+            item["note"] = str(body["note"] or "").strip()
+        new_name = str(body.get("name") or "").strip()
+        if new_name and new_name != item["name"]:
+            folder = ep.slug(project["name"])
+            base = f"{ep.slug(item['task'])[:48]}--{ep.slug(new_name)[:48]}"
+            file, n = f"{folder}/{base}.db", 1
+            while (root / file).exists():
+                n += 1
+                file = f"{folder}/{base}-{n}.db"
+            if (root / item["file"]).exists():
+                (root / item["file"]).rename(root / file)
+            item["name"], item["file"] = new_name, file
+        save_episodes(project_id, items)
+    return episode_view(project, item, root)
+
+
+def delete_episode(project_id: str, episode_id: str) -> dict:
+    with _lock:
+        items, item = _find_episode(project_id, episode_id)
+        path = _recordings() / item["file"]
+        if path.exists():
+            path.unlink()
+        save_episodes(project_id, [other for other in items if other["id"] != episode_id])
+    return {"ok": True}
+
+
+def duplicate_episode(project_id: str, episode_id: str) -> dict:
+    project = load_project(project_id)
+    with _lock:
+        items, item = _find_episode(project_id, episode_id)
+        root = _recordings()
+        copy = dict(item, id=ep.new_id(), name=item["name"] + " copy", created=ep.now())
+        stem = item["file"][:-3]
+        file, n = f"{stem}-copy.db", 1
+        while (root / file).exists():
+            n += 1
+            file = f"{stem}-copy-{n}.db"
+        shutil.copyfile(root / item["file"], root / file)
+        copy["file"] = file
+        items.append(copy)
+        save_episodes(project_id, items)
+    return episode_view(project, copy, root)
+
+
+def _episode_path(project_id: str, episode_id: str) -> Path:
+    _, item = _find_episode(project_id, episode_id)
+    path = _recordings() / item["file"]
+    if not path.exists():
+        raise ApiError(404, "the episode's file is gone")
+    return path
+
+
+# ───────── jobs: LeRobot export through `dimos imitation prepare` ─────────
+JOBS: dict[str, dict] = {}
+
+
+def datasets_dir() -> Path:
+    return _recordings().parent / "datasets"
+
+
+def export_plan(project_id: str, task_id: str) -> dict:
+    project = load_project(project_id)
+    root = _recordings()
+    items = [episode_view(project, item, root) for item in load_episodes(project_id) if item["task_id"] == task_id]
+    items = [item for item in items if item["exists"]]
+    return {"episodes": len(items), "duration": sum(i["duration"] for i in items), "size": sum(i["size"] for i in items), "dir": str(datasets_dir())}
+
+
+def start_export(project_id: str, body: dict) -> dict:
+    project = load_project(project_id)
+    task_id = body.get("task_id")
+    root = _recordings()
+    files = [root / item["file"] for item in load_episodes(project_id) if item["task_id"] == task_id and (root / item["file"]).exists()]
+    if not files:
+        raise ApiError(400, "this task has no episodes to export")
+    name = ep.slug(str(body.get("name") or "dataset"))
+    out = datasets_dir() / name
+    if out.exists():
+        raise ApiError(409, f"a dataset named {name} already exists in {datasets_dir()}")
+    if not CONFIG.dimos_dir or not CONFIG.dimos_python:
+        raise ApiError(500, "Desktop did not say where DimOS is")
+    schema = None
+    try:
+        schema = json.loads((session_db().parent / "schema.json").read_text())
+    except (ApiError, OSError, ValueError):
+        stored = _project_file(project_id).parent / "schema.json"
+        if stored.exists():
+            schema = json.loads(stored.read_text())
+    if schema is None:
+        raise ApiError(409, "the recording schema is not known yet: open the project once")
+    job_id = ep.new_id()
+    job = {"id": job_id, "state": "running", "step": "Collecting the episodes", "done": 0, "total": len(files), "log": [], "output": str(out), "error": None}
+    JOBS[job_id] = job
+
+    def run() -> None:
+        work = CONFIG.data_dir / "exports" / job_id
+        try:
+            work.mkdir(parents=True)
+            schema["payload"] = "recording.db"
+            (work / "schema.json").write_text(json.dumps(schema, indent=2))
+            ep.merge(files, work / "recording.db")
+            job["step"] = "Converting with dimos imitation prepare"
+            out.parent.mkdir(parents=True, exist_ok=True)
+            dimos = str(Path(CONFIG.dimos_python).parent / "dimos")
+            env = {k: v for k, v in os.environ.items() if k != "DIMOS_APP"}
+            process = subprocess.Popen([dimos, "imitation", "prepare", str(work), "--output", str(out)], cwd=CONFIG.dimos_dir, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            assert process.stdout is not None
+            for line in process.stdout:
+                line = line.rstrip()
+                if line:
+                    job["log"].append(line[-400:])
+                    del job["log"][:-200]
+                found = re.search(r"episode[ _](\d+)", line, re.I)
+                if found:
+                    job["done"] = min(len(files), int(found.group(1)) + 1)
+            code = process.wait()
+            if code != 0 or not out.exists():
+                raise RuntimeError(next((l for l in reversed(job["log"]) if "rror" in l), f"dimos imitation prepare ended with code {code}"))
+            job["done"], job["state"], job["step"] = len(files), "done", f"Exported {len(files)} episode" + ("" if len(files) == 1 else "s")
+        except Exception as error:
+            job["state"], job["error"] = "failed", str(error)[:600]
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+
+    threading.Thread(target=run, daemon=True).start()
+    return job
+
+
 # ───────── routes ─────────
 def route(method: str, path: str, query: dict, body: dict):
     parts = path.split("/") if path else []
+    if parts == ["hardware"] and method == "GET":
+        return hardware.scan()
     if parts == ["state"] and method == "GET":
-        return {"arms": ARMS, "cameras": CAMERAS, "projects": list_projects(), "blueprint": BLUEPRINT, "domain": SIM_DOMAIN}
+        found = hardware.scan()
+        arms = [{**arm, "found": bool(found["arms"].get(arm["id"], {}).get("found")), "found_how": found["arms"].get(arm["id"], {}).get("how", "")} for arm in ARMS]
+        cameras = [{**camera, "found": bool(found["cameras"].get(camera["id"], {}).get("found")), "found_how": found["cameras"].get(camera["id"], {}).get("how", "")} for camera in CAMERAS]
+        return {"arms": arms, "cameras": cameras, "projects": list_projects(), "blueprint": BLUEPRINT, "domain": SIM_DOMAIN}
     if parts == ["active"] and method == "GET":
         try:
             return json.loads((state_dir() / "active-project.json").read_text())
@@ -242,6 +494,42 @@ def route(method: str, path: str, query: dict, body: dict):
             return {"projects": list_projects()}
         if method == "POST":
             return create_project(body)
+    if parts == ["recording", "preview"] and method == "POST":
+        return preview_episode(body)
+    if len(parts) == 2 and parts[0] == "jobs" and method == "GET":
+        if parts[1] not in JOBS:
+            raise ApiError(404, "no such job")
+        return JOBS[parts[1]]
+    if len(parts) >= 3 and parts[0] == "projects" and parts[2] == "episodes":
+        project_id = parts[1]
+        if len(parts) == 3:
+            if method == "GET":
+                return list_episodes(project_id)
+            if method == "POST":
+                return create_episode(project_id, body)
+        if len(parts) == 4:
+            if method in ("PUT", "PATCH"):
+                return update_episode(project_id, parts[3], body)
+            if method == "DELETE":
+                return delete_episode(project_id, parts[3])
+        if len(parts) == 5 and method == "POST" and parts[4] == "duplicate":
+            return duplicate_episode(project_id, parts[3])
+        if len(parts) == 5 and method == "GET":
+            path = _episode_path(project_id, parts[3])
+            if parts[4] in ("thumb", "frame"):
+                jpeg = ep.jpeg_at(path, t=float(query["t"]) if "t" in query else None, stream=query.get("stream", "color_image"))
+                if jpeg is None:
+                    raise ApiError(404, "no picture in this recording")
+                return Raw(jpeg, "image/jpeg")
+            if parts[4] == "samples":
+                return ep.samples(path, query.get("stream", "coordinator_joint_state"), float(query.get("max_hz", 20)))
+            if parts[4] == "info":
+                return ep.stats(path)
+    if len(parts) == 3 and parts[0] == "projects" and parts[2] == "export":
+        if method == "GET":
+            return export_plan(parts[1], query.get("task_id", ""))
+        if method == "POST":
+            return start_export(parts[1], body)
     if len(parts) == 2 and parts[0] == "projects":
         if method == "GET":
             return public(load_project(parts[1]))

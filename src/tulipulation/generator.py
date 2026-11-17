@@ -17,15 +17,17 @@ from dimos.control.coordinator import TaskConfig
 from dimos.control.tasks.operator_hold_task.operator_hold_task import operator_hold_task
 from dimos.control.tasks.trajectory_task.trajectory_task import joint_trajectory_task
 from dimos.core.coordination.blueprints import Blueprint, autoconnect
-from dimos.manipulation.manipulation_module import ManipulationModule
 from dimos.manipulation.manipulation_skills import ManipulationSkills
 from dimos.robot.manipulators.common.coordinators import ArmTwistCoordinator
 from dimos.robot.manipulators.common.topics import EEF_TWIST_TASK_NAME
 from dimos.simulation.engines.mujoco_sim_module import MujocoSimModule
 from tulipulation import arms, bench
+from tulipulation.planner import PlannerDoor
 
 #: What a project turns on unless it says otherwise.
 DEFAULT_FEATURES = {"perception": True, "recorder": True, "agent": True}
+#: DimOS's default MCP port (9990) may belong to another DimOS on this machine.
+MCP_PORT = 9995
 
 
 def build(project: dict[str, Any]) -> Blueprint:
@@ -71,7 +73,9 @@ def build(project: dict[str, Any]) -> Blueprint:
             reset_joint_positions=list(arm.ready_joints),
             tracked_bodies=list(bench.OBJECTS),
         ),
-        ManipulationModule.blueprint(
+        # The stock planner, with JSON RPCs over its operator facade for the app's Planner tab.
+        PlannerDoor.blueprint(
+            instance_name="ManipulationModule",
             gripper_tasks={"manipulator": arm.gripper_task.name},
             model=arm.model,
             planning_timeout=10.0,
@@ -103,6 +107,19 @@ def build(project: dict[str, Any]) -> Blueprint:
                 detect_on_request=True,
                 min_detections_for_permanent=1,
             ),
+        ]
+    if features["agent"] and os.environ.get("OPENAI_API_KEY"):
+        # As DimOS's own agentic manipulation blueprints: the MCP server exposes every skill of the
+        # blueprint, the agent uses them; `dimos humancli` (and the app's chat) talk to that agent.
+        from dimos.agents.agent import Agent
+        from dimos.agents.mcp.mcp_server import McpServer
+        from tulipulation.agent_chat import AgentChat
+        from tulipulation.prompts import system_prompt
+
+        parts += [
+            McpServer.blueprint(port=MCP_PORT),
+            Agent.blueprint(system_prompt=system_prompt(arm)),
+            AgentChat.blueprint(),
         ]
     if features["recorder"] and project.get("session_dir"):
         from dimos.imitation.collection.episode_monitor import EpisodeMonitorModule

@@ -48,6 +48,18 @@ $H/dimos/.venv/bin/python -m pytest tests/stories -q -p no:cacheprovider
 | The band names the mode at all times | In RECORDING, REPLAY and E-STOP the band's label changes (as in the mockup); a SIMULATION tag stays at its right end (story S1) |
 | Paper look kept instead of Desktop's theme tokens | The owner approved the Paper design; Desktop's app rule 8 (follow the saved skin) is not followed |
 
+## Episodes and recordings (slice 2)
+
+| Step | How |
+|---|---|
+| Recorder | Stock `CollectionModule` (as `BenchRecorder`, with depth, camera info, teleop commands, object poses and tf added as ports) + stock `EpisodeMonitorModule`, format SQLite. It records the whole run into one file: the **session**, under the app's data folder (`sessions/<project>/<time>/recording.db`), removed at the next launch |
+| Record / Discard | The page calls `EpisodeMonitorModule.command("start" / "discard")` |
+| Finish | The page asks the server what `[start, now]` of the session holds (`api/recording/preview`): duration, bytes, and per stream the type, rate and message count |
+| Save | `command("save")`, then the server copies `[start, end]` of every stream into `<recordings>/<project>/<task>--<episode>.db`: same tables and stream registry as the session, two `status` events (start, save) with the episode's own task label. Name, note and task are kept in the project's `episodes.json` |
+| List | From the server (file size, streams, warnings computed at save: missing or slow streams, no joint commands) |
+| Replay | The server hands the page the episode's joint states and object poses (LCM bytes, decoded in the page with the gateway's `msgs.js`) and its pictures as JPEG; the 3D view and the camera panel draw them. Live streams are not drawn meanwhile; teleop, the recorder and the agent are locked |
+| LeRobot export | The server merges the task's episode files into one collection (`recording.db` + the session's `schema.json`) and runs `dimos imitation prepare <dir> --output <recordings>/../datasets/<name>` |
+
 ## New code where no DimOS or Desktop primitive fitted
 
 | What | Why nothing stock fitted |
@@ -56,6 +68,7 @@ $H/dimos/.venv/bin/python -m pytest tests/stories -q -p no:cacheprovider
 | `tulipulation/host.py` | DimOS applies host changes with `sudo` at start when there is no terminal; this makes them report-only for our runs |
 | `tulipulation/generator.py`, `arms.py`, `bench.py`, `project.py` | DimOS has no call that composes a blueprint from chosen parts; each arm needs its own model, tip frame, gripper task and poses |
 | Web keyboard teleop (in `frontend/app.js`) | `KeyboardTeleopModule` is a pygame window. The page publishes what it publishes: `ee_twist_command` (TwistStamped) and `gripper_command` (Float32), through the zenoh gateway, only while a key is held, with a deadman stop value |
+| `server/episodes.py` (cut, list, replay data, merge) | The recorder has one task string and one file per launch, no episode name or note, and no start / stop of a file at runtime (spike finding) |
 | Three.js view of the simulator's state | Drawn from `coordinator_joint_state`, `body_poses` (MujocoSimModule's `tracked_bodies`, stock) and `tf` (camera frames) |
 
 ## Problems found in DimOS and Desktop
@@ -71,4 +84,6 @@ $H/dimos/.venv/bin/python -m pytest tests/stories -q -p no:cacheprovider
 | 7 | A fresh Desktop home has no Recordings / Controller apps, and its migrations run steps written for a real install ("link dimos-desktop onto PATH", "turn on nix-command") | Desktop 0.2.279 `serve --home` | Checked that `~/.local/bin/dimos-desktop`, `~/.claude/skills`, the systemd units and `~/.dimos/config.yaml` were unchanged after the first start |
 | 8 | `dimos-desktop serve` re-executes itself: the pid of the started process is not the server's | Desktop | `desktop/run.sh` records the pid that listens on the port |
 | 9 | Stopping Desktop leaves its dimos gateway running, and the old gateway keeps its old environment | Desktop (documented) | `desktop/run.sh stop` stops this home's gateway by pid |
+| 11 | The recorder writes about 11 MB/s for as long as the blueprint runs (float depth at 30 Hz, lz4), not only during episodes | `CollectionModule` / `RustRecorder`: no start and stop at runtime, no rate limit per stream | The session file is scratch: episodes are cut out of it, and it is deleted at the next launch. An open workbench still grows by about 40 GB an hour: needs a recorder that can be paused, or depth left out (owner's decision) |
+| 12 | `coordinator_joint_command` has no messages until the arm is first commanded; an episode without motion has no actions | coordinator | The save dialog warns ("no joint commands") |
 | 10 | The first launch downloads `mobileclip_blt.ts` (572 MB) into the DimOS checkout's folder | ultralytics, via ObjectSceneRegistrationModule | Left there (git-untracked in the checkout) |

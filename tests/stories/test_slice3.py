@@ -1,0 +1,292 @@
+"""Slice 3 stories: T3 (planner), T5 (poses), A2 to A5 (the agent). The agent checks use the
+OpenAI key from the GNOME keyring (read into this process only, sent to the app's server once)."""
+
+from __future__ import annotations
+
+import json
+import math
+import subprocess
+import time
+
+import pytest
+
+from conftest import APP, OUT, SCREENS, api, call, open_project, story_project, wait_until
+
+
+def door(dimos, name, *args):
+    return dimos.rpc("manipulationmodule", name, *args)
+
+
+def tip(dimos) -> list[float]:
+    return door(dimos, "door_status")["tip"]["position"]
+
+
+def arm_joints(dimos) -> list[float]:
+    return door(dimos, "door_status")["joints"]["position"]
+
+
+def wait_idle(dimos, seconds=40):
+    wait_until(lambda: door(dimos, "door_status")["state"] not in ("EXECUTING", "PLANNING"), seconds, "the planner to finish")
+    time.sleep(0.8)
+
+
+@pytest.fixture()
+def planner(bench, dimos):
+    page = bench
+    if page.js("tulip.state().replay"):
+        page.click("#rp-exit")
+    wait_idle(dimos)
+    dimos.rpc("manipulationskills", "go_init")
+    wait_idle(dimos)
+    page.click('[data-tab="gz"]')
+    page.wait_js("tulip.planner.ghost() && tulip.planner.state.door && tulip.planner.state.feasible !== null", 20, "the planner tab")
+    yield page
+    page.click('[data-tab="kb"]')
+
+
+def test_T3_plan_with_a_handle_on_the_gripper(planner, dimos):
+    page = planner
+    # the handle starts on the gripper, the ghost on the arm
+    start = tip(dimos)
+    handle = page.js("tulip.planner.handlePose().position")
+    assert math.dist(handle, start) < 0.01, f"the handle is at {handle}, the tip at {start}"
+    assert page.js("tulip.planner.ghost().ghost.root.visible")
+    # drag the handle's arrow with the mouse: the target moves and the ghost arm follows it
+    points = page.js("""(() => { const w = tulip.world(), g = tulip.planner.ghost(), T = THREE; const rect = w.main.domElement.getBoundingClientRect();
+        const to = (v) => { const p = v.clone().project(w.cam); return [rect.left + (p.x + 1) / 2 * rect.width, rect.top + (1 - p.y) / 2 * rect.height] };
+        const size = g.handle.position.distanceTo(w.cam.position) * Math.min(1.9 * Math.tan(Math.PI * w.cam.fov / 360) / w.cam.zoom, 7) * 0.8;
+        const o = g.handle.position.clone(); const up = o.clone().add(new T.Vector3(0, 0.6 * size, 0)); const far = o.clone().add(new T.Vector3(0, 0.6 * size + 0.08, 0));
+        return [to(up), to(far)] })()""")
+    ghost_before = page.js("tulip.planner.ghost().q.slice()")
+    page.drag(points[0][0], points[0][1], points[1][0], points[1][1], steps=16)
+    page.wait_js("!tulip.planner.state.evalBusy && tulip.planner.state.feasible !== null", 10)
+    dragged = page.js("tulip.planner.handlePose().position")
+    assert dragged[2] - handle[2] > 0.03 and abs(dragged[0] - handle[0]) < 0.02, f"dragging the arrow moved the target from {handle} to {dragged}"
+    ghost_after = page.js("tulip.planner.ghost().q.slice()")
+    assert max(abs(a - b) for a, b in zip(ghost_before, ghost_after)) > 0.02, "the ghost arm did not follow the target"
+    assert page.js("document.getElementById('pl-feas').textContent") == "feasible"
+    assert page.js("tulip.planner.ghost().mat.color.getHex()") == 0x7E9AFF
+    page.shot(SCREENS / "planner-target.png")
+    # a target out of reach is shown as infeasible (red ghost), and Plan is off
+    page.js("tulip.planner.setHandle({position: [1.4, 0.0, 0.3], orientation: tulip.planner.handlePose().orientation})")
+    page.wait_js("document.getElementById('pl-feas').textContent === 'infeasible'", 15)
+    assert page.js("tulip.planner.ghost().mat.color.getHex()") == 0xF52C54 and page.js("document.getElementById('pl-plan').disabled")
+    page.shot(SCREENS / "planner-infeasible.png")
+    # a reachable target: Plan asks the stock planner, the plan is DimOS's
+    target = [start[0] + 0.02, start[1] + 0.10, start[2] + 0.03]
+    page.js(f"tulip.planner.setHandle({{position: {json.dumps(target)}, orientation: tulip.planner.handlePose().orientation}})")
+    page.wait_js("document.getElementById('pl-feas').textContent === 'feasible'", 15)
+    joints_before = arm_joints(dimos)
+    page.click("#pl-plan")
+    page.wait_js("tulip.planner.state.status !== 'Planning'", 30)
+    assert page.js("tulip.planner.state.status") == "Planned", page.js("tulip.planner.state.status")
+    status = door(dimos, "door_status")
+    assert status["has_plan"], "DimOS's planner holds no plan"
+    assert page.js("tulip.planner.state.plan.path.length") >= 2 and page.js("!!tulip.planner.ghost().line")
+    page.shot(SCREENS / "planner-planned.png")
+    # Preview: the ghost runs along the plan, the arm does not move
+    page.click("#pl-preview")
+    page.wait_js("tulip.planner.state.anim === 'preview' && tulip.planner.state.previewed > 0.2", 5)
+    page.wait_js("tulip.planner.state.anim === null", 8)
+    assert max(abs(a - b) for a, b in zip(joints_before, arm_joints(dimos))) < 0.005, "the preview moved the arm"
+    # Execute: DimOS moves the arm to the target
+    page.click("#pl-exec")
+    wait_until(lambda: door(dimos, "door_status")["state"] == "EXECUTING" or math.dist(tip(dimos), target) < 0.01, 10, "the execution to start")
+    wait_idle(dimos, 60)
+    reached = tip(dimos)
+    assert math.dist(reached, target) < 0.012, f"the arm ended at {reached}, target {target}"
+    page.wait_js("tulip.planner.state.status === 'Ready' && !tulip.planner.state.plan", 10)
+    # Cartesian mode also plans (the tip goes straight)
+    page.js("(() => { const s = document.getElementById('pl-mode'); s.value = 'cart'; s.dispatchEvent(new Event('change')) })()")
+    back = [start[0], start[1], start[2] + 0.03]
+    page.js(f"tulip.planner.setHandle({{position: {json.dumps(back)}, orientation: tulip.planner.handlePose().orientation}})")
+    page.wait_js("document.getElementById('pl-feas').textContent === 'feasible'", 15)
+    page.click("#pl-plan")
+    page.wait_js("tulip.planner.state.status !== 'Planning'", 30)
+    assert page.js("tulip.planner.state.status") == "Planned", page.js("tulip.planner.state.status")
+    # Clear plan drops it in DimOS too
+    page.click("#pl-clear")
+    wait_until(lambda: not door(dimos, "door_status")["has_plan"], 5, "the plan to be cleared")
+    assert page.js("!tulip.planner.ghost().line && tulip.planner.state.status === 'Ready'")
+    # Cancel stops an execution on the way
+    page.js("(() => { const s = document.getElementById('pl-mode'); s.value = 'joint'; s.dispatchEvent(new Event('change')) })()")
+    page.js("document.getElementById('pl-speed').value = 0.3; document.getElementById('pl-speed').dispatchEvent(new Event('input'))")
+    far = [start[0], start[1] - 0.15, start[2] + 0.05]
+    page.js(f"tulip.planner.setHandle({{position: {json.dumps(far)}, orientation: tulip.planner.handlePose().orientation}})")
+    page.wait_js("document.getElementById('pl-feas').textContent === 'feasible'", 15)
+    page.click("#pl-plan")
+    page.wait_js("tulip.planner.state.status === 'Planned'", 30)
+    before = tip(dimos)
+    page.click("#pl-exec")
+    wait_until(lambda: math.dist(tip(dimos), before) > 0.02, 20, "the arm to start moving")
+    page.click("#pl-cancel")
+    time.sleep(1.5)
+    stopped = tip(dimos)
+    time.sleep(1.0)
+    assert math.dist(tip(dimos), stopped) < 0.003, "the arm kept moving after Cancel"
+    assert math.dist(stopped, far) > 0.03, "Cancel came too late to tell"
+    page.js("document.getElementById('pl-speed').value = 1; document.getElementById('pl-speed').dispatchEvent(new Event('input'))")
+
+
+def test_T5_save_a_pose_and_go_back(planner, dimos):
+    page = planner
+    page.click('[data-tab="kb"]')
+    project = page.js("tulip.state().project")
+    names = page.js("[...document.querySelectorAll('#pose-list .prow2')].map(r => r.dataset.pose)")
+    assert names[0] == "Home", names
+    page.key_hold("a", 2.0)
+    page.pump(0.8)
+    saved_joints = arm_joints(dimos)
+    name = f"Left {int(time.time()) % 10000}"
+    page.type("#pose-name", name)
+    page.js("document.getElementById('pose-form').requestSubmit()")
+    page.wait_js(f"!!document.querySelector('#pose-list .prow2[data-pose=\"{name}\"]')", 5)
+    stored = next(p for p in api("GET", f"projects/{project}")["poses"] if p["name"] == name)
+    assert max(abs(a - b) for a, b in zip(stored["joints"], saved_joints)) < 0.02
+    # move away, then Go
+    page.key_hold("d", 3.0)
+    page.key_hold("w", 1.5)
+    page.pump(0.8)
+    assert max(abs(a - b) for a, b in zip(arm_joints(dimos), saved_joints)) > 0.05
+    page.click(f'#pose-list .prow2[data-pose="{name}"] .btn')
+    page.wait_js("tulip.poseGo && tulip.poseGo.state !== 'planning' && tulip.poseGo.state !== 'executing'", 30)
+    assert page.js("tulip.poseGo.state") == "sent", page.js("tulip.poseGo.state")
+    wait_idle(dimos, 60)
+    assert max(abs(a - b) for a, b in zip(arm_joints(dimos), saved_joints)) < 0.02, "Go did not bring the arm back to the saved pose"
+    page.shot(SCREENS / "poses.png")
+    # Home is always there and goes to the planner's home pose
+    home = door(dimos, "door_status")["presets"]["home"]["position"]
+    page.click('#pose-list .prow2[data-pose="Home"] .btn')
+    page.wait_js("tulip.poseGo && tulip.poseGo.name === 'Home' && !/planning|executing/.test(tulip.poseGo.state)", 30)
+    wait_idle(dimos, 90)
+    assert max(abs(a - b) for a, b in zip(arm_joints(dimos), home)) < 0.02
+    # the saved pose survives a reload (it is in the project), and can be deleted
+    page.goto(APP)
+    page.wait_js("window.tulip && tulip.ready", 120)
+    page.wait_js(f"!!document.querySelector('#pose-list .prow2[data-pose=\"{name}\"]')", 10)
+    page.js(f"document.querySelector('#pose-list .prow2[data-pose=\"{name}\"] .ib').click()")
+    wait_until(lambda: all(p["name"] != name for p in api("GET", f"projects/{project}")["poses"]), 5, "the pose to be deleted")
+    dimos.rpc("manipulationskills", "go_init")
+    wait_idle(dimos, 90)
+
+
+# ───────── the agent ─────────
+def keyring_key() -> str:
+    done = subprocess.run(["secret-tool", "lookup", "service", "openai", "key", "OPENAI_API_KEY"], capture_output=True, text=True, timeout=20)
+    return done.stdout.strip()
+
+
+@pytest.fixture(scope="module")
+def agent_project(page, dimos):
+    """The story project running with the agent (its key comes from the keyring, through the app's own key form route)."""
+    project = story_project()
+    open_project(page, dimos, project)
+    if not page.js("tulip.mods().agent"):
+        key = keyring_key()
+        if not key:
+            pytest.skip("no OpenAI key in the keyring (it may be locked)")
+        api("POST", f"projects/{project['id']}/key", {"api_key": key})
+        page.js("tulip.relaunch()")
+        page.wait_js("tulip.ready && tulip.mods().agent", 400, "the project to restart with the agent")
+    page.wait_js("tulip.live.images[0] > 3", 60)
+    return page
+
+
+def chat(page, dimos, text: str, seconds: float = 240) -> dict:
+    """Type a message into the chat and wait for the agent to finish; returns what happened since."""
+    before = dimos.rpc("agentchat", "chat_since", 0)["count"]
+    page.type("#say-in", text)
+    page.js("document.getElementById('say').requestSubmit()")
+    wait_until(lambda: dimos.rpc("agentchat", "chat_since", before)["count"] > before, 30, "the agent to hear the message")
+    time.sleep(1.0)
+    wait_until(lambda: dimos.rpc("agentchat", "tulip_agent_status")["idle"], seconds, "the agent to finish")
+    time.sleep(1.5)
+    entries = dimos.rpc("agentchat", "chat_since", before)["entries"]
+    return {"entries": entries, "calls": [e["tool"] for e in entries if e["kind"] == "call"], "answer": " ".join(e["text"] for e in entries if e["kind"] == "ai")}
+
+
+def reset_bench(page, dimos):
+    dimos.rpc("mujocosimmodule", "reset")
+    time.sleep(2.0)
+    hold = dimos.hold()
+    if hold.get("estopped") or hold.get("on"):
+        dimos.clear_estop()
+
+
+def in_bin(position) -> bool:
+    scene = api("GET", "scene")
+    (x0, x1), (y0, y1) = scene["bin_inner"]
+    return x0 < position[0] < x1 and y0 < position[1] < y1 and position[2] < 0.06
+
+
+def test_A2_what_do_you_see_comes_from_the_camera(agent_project, dimos):
+    page = agent_project
+    reset_bench(page, dimos)
+    assert page.js("!document.getElementById('chat').hidden && document.getElementById('keyask').hidden")
+    first = chat(page, dimos, "What do you see?")
+    (OUT / "A2_first.json").write_text(json.dumps(first, indent=1))
+    page.shot(SCREENS / "agent-sees.png")
+    assert "scan_objects" in first["calls"], f"the agent did not scan: {first['calls']}"
+    answer = first["answer"].lower()
+    assert "duck" in answer, answer
+    # what it said is what the scene registration detected in the camera picture
+    detected = dimos.rpc("objectsceneregistrationmodule", "get_detected_objects")
+    names = json.dumps(detected).lower()
+    assert "duck" in names
+    # the page shows the same conversation, with the tool call
+    shown = page.js("[...document.querySelectorAll('#chat .call')].map(e => e.textContent)")
+    assert any(text.startswith("scan_objects(") for text in shown)
+    # move the duck out of view (pushed off the far side of the table by hand, through the simulator's state):
+    # the answer changes, because the picture changed
+    truth = dimos.bodies()["duck"]
+    dimos.rpc("scenetools", "move_body", "duck", [0.9, 0.9, 0.0])
+    time.sleep(1.5)
+    assert math.dist(dimos.bodies()["duck"][:2], truth[:2]) > 0.5
+    second = chat(page, dimos, "Look again. What do you see now?")
+    (OUT / "A2_second.json").write_text(json.dumps(second, indent=1))
+    assert "scan_objects" in second["calls"]
+    lowered = second["answer"].lower()
+    assert "duck" not in lowered or any(p in lowered for p in ("no duck", "not see", "don't see", "do not see", "no longer", "isn't", "is not", "gone", "missing", "without")), f"the duck is gone but the agent still reports it: {second['answer']}"
+    after = json.dumps(dimos.rpc("objectsceneregistrationmodule", "get_detected_objects")).lower()
+    (OUT / "A2_detections.json").write_text(json.dumps({"before": detected, "after": json.loads(after)}, indent=1))
+
+
+def test_A3_pick_and_place(agent_project, dimos):
+    page = agent_project
+    reset_bench(page, dimos)
+    target = api("GET", "scene")["pick_target"]
+    start = dimos.bodies()[target["body"]]
+    picked = chat(page, dimos, f"Pick up the {target['say']}.", seconds=300)
+    (OUT / "A3_pick.json").write_text(json.dumps(picked, indent=1))
+    assert "pick_object" in picked["calls"], picked["calls"]
+    held = dimos.bodies()[target["body"]]
+    page.shot(SCREENS / "agent-picked.png")
+    assert held[2] > start[2] + 0.03, f"the {target['say']} was not lifted: z {held[2]:.3f} (said: {picked['answer']})"
+    placed = chat(page, dimos, "Put it in the bin.", seconds=300)
+    (OUT / "A3_place.json").write_text(json.dumps(placed, indent=1))
+    assert "place_at" in placed["calls"], placed["calls"]
+    time.sleep(2.0)
+    final = dimos.bodies()[target["body"]]
+    page.shot(SCREENS / "agent-placed.png")
+    assert in_bin(final), f"the {target['say']} ended at {final[:3]}, not in the bin (said: {placed['answer']})"
+
+
+def test_A4_stock_skills_only(agent_project, dimos):
+    """The calls shown are DimOS's own skills, served by its MCP server from its own modules."""
+    page = agent_project
+    skills = call("GET", "gateways/dimos/active/skills")["skills"]
+    by_name = {s["name"]: s for s in skills}
+    (OUT / "A4_skills.json").write_text(json.dumps(sorted(by_name), indent=1))
+    for name in ("scan_objects", "pick_object", "place_at", "move_to_pose", "go_home", "open_gripper"):
+        assert name in by_name, f"{name} is not a skill of the running blueprint"
+    modules = {m["id"]: m["class"] for m in call("GET", "gateways/dimos/active/modules")["modules"]}
+    ours = {ident for ident, cls in modules.items() if cls in ("AgentChat", "SceneTools", "PlannerDoor", "BenchRecorder")}
+    custom = [s["name"] for s in skills if s.get("module") in ours and not s["name"] in ("cancel",)]
+    stock = {"ManipulationSkills", "PickAndPlaceModule", "ObjectSceneRegistrationModule", "PlannerDoor"}
+    # every call the agent made in this session is one of DimOS's skills
+    used = [e["tool"] for e in dimos.rpc("agentchat", "chat_since", 0)["entries"] if e["kind"] == "call"]
+    assert used, "the agent has not called anything yet"
+    assert set(used) <= set(by_name), f"calls that are not blueprint skills: {set(used) - set(by_name)}"
+    shown = page.js("[...document.querySelectorAll('#chat .call:not(.res)')].map(e => e.dataset.tool)")
+    assert set(shown) <= set(by_name)
+    assert not [s for s in skills if modules.get(s.get("module")) in ("AgentChat", "SceneTools")], "the app's own modules expose skills to the agent"
