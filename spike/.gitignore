@@ -5,3 +5,4 @@ __pycache__/
 *_depth.npy
 logs/nix_recorder_build.log
 scene/bench.variant.xml
+logs/dimos/

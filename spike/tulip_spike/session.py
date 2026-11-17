@@ -7,6 +7,7 @@ reads at import time.
   is the `sim_mujoco` adapter).
 - ZENOH_DOMAIN: this run's streams and RPC live under their own zenoh prefix, so a DimOS
   Desktop or another run on this machine cannot hear its commands or feed it data.
+- DIMOS_RUN_LOG_DIR: DimOS's per-process run logs go to spike/logs/dimos (ignored by git).
 """
 
 from __future__ import annotations
@@ -22,6 +23,8 @@ os.environ["SIMULATION"] = "mujoco"
 os.environ.setdefault("ZENOH_DOMAIN", f"tulipspike-{os.getpid()}")
 os.environ.setdefault("MUJOCO_GL", "egl")
 os.environ["VIEWER"] = "none"
+# DimOS's own JSONL run logs: here, not in the DimOS checkout's logs/ folder.
+os.environ.setdefault("DIMOS_RUN_LOG_DIR", str(SPIKE_DIR / "logs" / "dimos"))
 # Worker processes import tulip_spike (and seeed_arm_web's grasp module) by name.
 _paths = [str(SPIKE_DIR), "/home/tule/dimos/seeed-arm-web"]
 os.environ["PYTHONPATH"] = os.pathsep.join(

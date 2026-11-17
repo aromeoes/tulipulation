@@ -10,7 +10,8 @@ inertias only. MujocoSimModule needs more, so this adds, as seeed-arm-web did fo
 - a wrist camera on the hand;
 - finger joints running the other way (0.0108 closed .. 0.0595 open): MujocoSimModule treats
   a gripper joint as running opposite to its command;
-- collisions only on the hand and fingers (the link collision meshes overlap each other).
+- collisions only between the hand / fingers and the scene (the arm's collision meshes
+  overlap each other).
 
 It drops the vendor's skybox, light and headlight (the bench has its own).
 """
@@ -51,11 +52,15 @@ for body in base.iter("body"):
         body.set("gravcomp", "1")
     for geom in body.findall("geom"):
         if geom.get("group") == "3":
+            # contype 0: the arm's parts never collide with each other (the hand and finger
+            # hulls overlap). conaffinity 1 on the hand and fingers: objects and the table
+            # (contype 1) still collide with them.
+            geom.set("contype", "0")
             if body.get("name") in grasping:
+                geom.set("conaffinity", "1")
                 geom.set("friction", "2.0 0.05 0.01")
                 geom.set("condim", "4")
             else:
-                geom.set("contype", "0")
                 geom.set("conaffinity", "0")
 
 # Reverse the finger joints: q' = lower + upper - q, by moving the joint's zero and flipping

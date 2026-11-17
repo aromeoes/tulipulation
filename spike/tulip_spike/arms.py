@@ -119,6 +119,7 @@ def xarm7_bench(
     pregrasp_offset: float = 0.10,
     grasp_depth_search: float = 0.0,
     grasp: str = "stock",
+    scan_joints: list[float] | None = None,
 ) -> Blueprint:
     """The bench with DimOS's simulated xArm7 (xArm Gripper, wrist camera).
 
@@ -132,8 +133,9 @@ def xarm7_bench(
 
     # As DimOS's xarm-grasp in simulation: the arm's base on the world origin.
     model = make_xarm7_sim_robot_config(base_pose=PoseStamped(frame_id="world"), tf_extra_links=[])
-    stock = make_xarm7_sim_hardware(home_joints=XARM7_SCAN_JOINTS)
-    model = model.model_copy(update={"home_joints": list(XARM7_SCAN_JOINTS)})
+    scan = list(scan_joints or XARM7_SCAN_JOINTS)
+    stock = make_xarm7_sim_hardware(home_joints=scan)
+    model = model.model_copy(update={"home_joints": scan})
     return _assemble(
         "xarm7",
         model,
@@ -141,7 +143,7 @@ def xarm7_bench(
         stock.joints[7],
         TaskConfig(name="arm_gripper", type="gripper", joint_names=[stock.joints[7]], priority=20),
         "link_tcp",
-        XARM7_SCAN_JOINTS,
+        scan,
         (TopGraspModule if grasp == "top" else HeuristicGraspModule).blueprint(**XARM_HEURISTIC_AIM),
         positions,
         pregrasp_offset,
@@ -155,12 +157,14 @@ def openyam_bench(
     pregrasp_offset: float = 0.10,
     grasp_depth_search: float = 0.0,
     grasp: str = "stock",
+    scan_joints: list[float] | None = None,
 ) -> Blueprint:
     """The bench with the OpenYAM (scene/arms/openyam.xml, built from the vendor MJCF)."""
     from dimos.robot.manipulators.openyam.config import make_openyam_model_config
     from dimos.robot.manipulators.openyam.joints import OPENYAM_GRIPPER_JOINT
 
-    vendor = make_openyam_model_config(robot="arm", home_joints=OPENYAM_SCAN_JOINTS)
+    scan = list(scan_joints or OPENYAM_SCAN_JOINTS)
+    vendor = make_openyam_model_config(robot="arm", home_joints=scan)
     # The model's tip (arm_tcp) has X along the approach; the grasp and pick modules expect Z
     # along the approach and the jaws closing along Y: a quarter turn about Y.
     model = vendor.model_copy(
@@ -187,7 +191,7 @@ def openyam_bench(
             params={"open_at": "lower"},
         ),
         "tcp",
-        OPENYAM_SCAN_JOINTS,
+        scan,
         (TopGraspModule if grasp == "top" else HeuristicGraspModule).blueprint(),
         positions,
         pregrasp_offset,

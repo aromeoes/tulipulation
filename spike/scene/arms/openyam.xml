@@ -83,19 +83,19 @@
                   <body name="hand" pos="-0.0003369 -0.0003015 2.93e-05" gravcomp="1">
                     <inertial pos="0.0368661 -5.69786e-07 -8.63435e-05" quat="0.497964 0.493321 -0.50177 0.506847" mass="0.208718" diaginertia="0.000169473 0.000137387 0.00011719" />
                     <geom pos="0 0 0" quat="1 0 0 0" type="mesh" contype="0" conaffinity="0" group="2" density="0" mesh="hand" material="finish_1" />
-                    <geom pos="0 0 0" quat="1 0 0 0" type="mesh" rgba="0.1 0.1 0.1 1" mesh="hand_collision" group="3" friction="2.0 0.05 0.01" condim="4" />
+                    <geom pos="0 0 0" quat="1 0 0 0" type="mesh" rgba="0.1 0.1 0.1 1" mesh="hand_collision" group="3" contype="0" conaffinity="1" friction="2.0 0.05 0.01" condim="4" />
                   </body>
                   <body name="hand_right_finger" pos="0.0650002 0.0168104 6.78392e-07" gravcomp="1">
                     <inertial pos="0.021831 0.0510907 0.00432709" quat="-0.0667724 0.753687 0.336887 0.560361" mass="0.0420624" diaginertia="3.18866e-05 2.79395e-05 1.68981e-05" />
                     <joint name="hand_finger_joint1" type="slide" range="0.01081 0.0594641" actuatorfrcrange="-100 100" axis="0 -1 0" damping="20" />
                     <geom pos="0 0 0" quat="1 0 0 0" type="mesh" contype="0" conaffinity="0" group="2" density="0" mesh="hand_right_finger" material="finish_1" />
-                    <geom pos="0 0 0" quat="1 0 0 0" type="mesh" rgba="0.1 0.1 0.1 1" mesh="hand_right_finger_collision" group="3" friction="2.0 0.05 0.01" condim="4" />
+                    <geom pos="0 0 0" quat="1 0 0 0" type="mesh" rgba="0.1 0.1 0.1 1" mesh="hand_right_finger_collision" group="3" contype="0" conaffinity="1" friction="2.0 0.05 0.01" condim="4" />
                   </body>
                   <body name="hand_left_finger" pos="0.0649999 -0.0168098 3.21608e-07" gravcomp="1">
                     <inertial pos="0.0218309 -0.0516944 -0.00426947" quat="0.336886 0.560362 -0.0667691 0.753687" mass="0.0420624" diaginertia="3.18865e-05 2.79394e-05 1.68981e-05" />
                     <joint name="hand_finger_joint2" type="slide" range="0.01081 0.0594641" actuatorfrcrange="-100 100" axis="0 1 0" damping="20" />
                     <geom pos="0 0 0" quat="1 0 0 0" type="mesh" contype="0" conaffinity="0" group="2" density="0" mesh="hand_left_finger" material="finish_1" />
-                    <geom pos="0 0 0" quat="1 0 0 0" type="mesh" rgba="0.1 0.1 0.1 1" mesh="hand_left_finger_collision" group="3" friction="2.0 0.05 0.01" condim="4" />
+                    <geom pos="0 0 0" quat="1 0 0 0" type="mesh" rgba="0.1 0.1 0.1 1" mesh="hand_left_finger_collision" group="3" contype="0" conaffinity="1" friction="2.0 0.05 0.01" condim="4" />
                   </body>
                   <body name="arm_tcp" pos="0.13 5e-07 1e-06" gravcomp="1" />
                   <camera name="wrist_camera" pos="0.06 0 0.07" xyaxes="0 -1 0 0.259 0 0.966" fovy="60" />
