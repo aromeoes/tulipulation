@@ -13,7 +13,7 @@ case "${1:-status}" in
   start)
     mkdir -p "$HOME_DIR/desktop/logs"
     if ! pid_alive "$HOME_DIR/hub.pid"; then
-      setsid nohup "$PY" -I "$HERE/zenoh_hub.py" "$HUB_PORT" "$SCOUT" >> "$HOME_DIR/desktop/logs/hub.log" 2>&1 < /dev/null &
+      setsid nohup "$PY" -I "$HERE/zenoh_hub.py" "$HUB_PORT" "$SCOUT" "$(grep -E '^\s+namespace:' "$HOME_DIR/config.yaml" | head -1 | awk '{print $2}')" >> "$HOME_DIR/desktop/logs/hub.log" 2>&1 < /dev/null &
       echo $! > "$HOME_DIR/hub.pid"
     fi
     if ! pid_alive "$HOME_DIR/desktop.pid"; then

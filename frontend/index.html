@@ -1,0 +1,1590 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tulipulation</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Inter:wght@400;500;600;700&display=swap">
+<style>
+/* Layout: one app window. A top bar (setup, task, the simulation / real switch, record, stop), a slim state band,
+   then a dock of movable, resizable panels around the 3D view. Setup is a single modal read top to bottom.
+   Dark first; one accent that follows the state: teal in simulation, red-orange on real hardware, yellow in replay. */
+:root{
+  /* Paper: the Dimensional brand. Bone ground, Paper surfaces, Ink text, Cobalt leads; Ember, Verdant and Amber only report a state.
+     Brand faces first, their approved fallbacks (Archivo Black, Inter) from Google Fonts. One look, light. */
+  color-scheme:light;
+  --bg:#F2F1EE; --app:#F2F1EE; --panel:#FFFFFF; --raise:#F8F7F3; --line:#D6D6D6; --ink:#1A1A1A; --muted:#5E5E5E; --faint:#8A8A8A;
+  --sim:#1B3AFF; --real:#A26C21; --replay:#5E5E5E; --rec:#1B3AFF; --stop:#F52C54; --ok:#22903A; --view:#070707; --frustum:#7E9AFF; --on-accent:#FFFFFF;
+  --display:"Integral CF","Archivo Black","Arial Black",system-ui,sans-serif;
+  --sans:"Switzer","Inter",-apple-system,"Segoe UI",Roboto,sans-serif; --mono:"Switzer","Inter",-apple-system,"Segoe UI",Roboto,sans-serif;
+  --r:0px; --h:28px;
+}
+
+*{box-sizing:border-box}
+[hidden]{display:none !important}
+body{background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:13px;line-height:1.4;
+  padding-block:14px 40px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;background:none;border:0;padding:0}
+:focus-visible{outline:2px solid var(--accent,var(--sim));outline-offset:1px}
+.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.muted{color:var(--muted)}
+.wrap{max-width:1560px;margin:0 auto;display:flex;flex-direction:column;gap:10px}
+
+.app{--accent:var(--sim);position:relative;background:var(--app);border:1px solid var(--line);border-radius:8px;overflow:hidden;min-width:0;display:flex;flex-direction:column;height:clamp(640px,calc(100vh - 70px),940px)}
+.app[data-mode="real"]{--accent:var(--real)}
+.app[data-replay="1"]{--accent:var(--replay)}
+.app[data-rec="1"]{--accent:var(--rec);--on-accent:#fff}
+.app[data-estop="1"]{--accent:var(--stop);--on-accent:#fff}
+.app[data-estop="1"] .band{color:#fff;background:repeating-linear-gradient(-45deg,var(--stop) 0 14px,color-mix(in srgb,var(--stop) 78%,#000) 14px 28px)}
+.app[data-estop="1"] .band b{color:inherit;font-weight:600}
+.app[data-estop="1"] .band{animation:none}
+.app[data-estop="1"] .stop{background:var(--panel);color:var(--stop);box-shadow:inset 0 0 0 2px var(--stop)}
+.prow2{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px;align-items:center;padding:6px 10px;border-bottom:1px solid var(--line)}
+.prow2 .meta{font-family:var(--mono);font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.menu.pop{min-width:248px;padding:10px;gap:6px}
+.menu.pop .mrow{display:grid;grid-template-columns:minmax(0,1fr) 92px;gap:8px;align-items:center}
+.menu.pop input,.menu.pop select{height:26px;width:100%;font-size:12px}
+.menu.pop .hd{font-weight:500}
+
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:var(--h);padding:0 10px;border:1px solid var(--line);border-radius:var(--r);background:var(--panel);font-weight:500;white-space:nowrap}
+.btn:hover{border-color:var(--faint)}
+.btn.pri{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.btn.quiet{border-color:transparent;background:transparent;color:var(--muted)}
+.btn.quiet:hover{color:var(--ink);background:var(--raise)}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+.ib{width:24px;height:24px;display:grid;place-items:center;border-radius:4px;color:var(--muted)}
+.ib:hover{background:var(--raise);color:var(--ink)}
+.ib svg,.btn svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+input[type=text],input[type=password],textarea,select{height:var(--h);padding:0 9px;border:1px solid var(--line);border-radius:var(--r);background:var(--app);min-width:0}
+textarea{height:auto;padding:7px 9px;resize:vertical}
+input::placeholder,textarea::placeholder{color:var(--faint)}
+
+/* top bar */
+.top{display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.brand{font-weight:600;letter-spacing:-.01em;margin-right:4px}
+.pill{display:inline-flex;align-items:center;gap:7px;height:var(--h);padding:0 9px;border:1px solid var(--line);border-radius:var(--r);background:var(--panel);max-width:240px}
+.pill span:last-of-type{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pill small{color:var(--muted);font-size:12px}
+.sp{flex:1 1 0}
+.modesw{display:inline-flex;padding:2px;border:1px solid var(--line);border-radius:7px;background:var(--panel)}
+.modesw button{height:26px;padding:0 14px;border-radius:5px;font-weight:600;font-size:12px;letter-spacing:.04em;color:var(--muted)}
+.modesw button[aria-pressed="true"]{background:var(--accent);color:var(--on-accent)}
+.recbtn{display:inline-flex;align-items:center;gap:8px;height:var(--h);padding:0 11px;border:1px solid color-mix(in srgb,var(--rec) 55%,var(--line));border-radius:var(--r);color:var(--rec);font-weight:600;background:var(--panel)}
+.recbtn i{width:9px;height:9px;border-radius:50%;background:var(--rec)}
+.recbtn.on{background:var(--rec);color:#fff;border-color:var(--rec)}
+.recbtn.on i{background:#fff;border-radius:2px;animation:pulse 1s steps(2) infinite}
+@keyframes pulse{50%{opacity:.35}}
+.stop{height:var(--h);padding:0 16px;border-radius:var(--r);background:var(--stop);color:#fff;font-weight:700;letter-spacing:.08em}
+.app[data-mode="real"] .stop{height:34px;padding:0 24px;font-size:14px;box-shadow:0 0 0 3px color-mix(in srgb,var(--stop) 28%,transparent)}
+
+/* state band */
+.band{display:flex;align-items:center;gap:12px;min-height:26px;padding:3px 12px;font-size:12px;border-bottom:1px solid var(--line);background:color-mix(in srgb,var(--accent) 12%,var(--app));color:var(--ink)}
+.band b{font-family:var(--mono);font-weight:500;letter-spacing:.12em;color:var(--accent)}
+.app[data-mode="real"] .band,.app[data-replay="1"] .band,.app[data-rec="1"] .band{color:var(--on-accent);background:repeating-linear-gradient(-45deg,var(--accent) 0 14px,color-mix(in srgb,var(--accent) 80%,#000) 14px 28px)}
+.app[data-mode="real"] .band b,.app[data-replay="1"] .band b,.app[data-rec="1"] .band b{color:inherit;font-weight:600}
+.app[data-mode="real"] .band,.app[data-replay="1"] .band,.app[data-rec="1"] .band{background-size:39.6px 100%;animation:slide 3.6s linear infinite}
+@keyframes slide{to{background-position:39.6px 0}}
+.band .rp{display:flex;align-items:center;gap:8px;flex:1 1 0;min-width:0}
+.band input[type=range]{flex:1 1 80px;min-width:60px;accent-color:#111}
+.band .btn{height:22px;background:rgba(0,0,0,.82);color:#fff;border-color:transparent;font-size:12px}
+
+/* dock */
+.dock{flex:1 1 0;min-height:0;display:flex;background:var(--line);gap:0}
+.dcol{display:flex;flex-direction:column;min-width:0;min-height:0}
+.vs{flex:0 0 5px;cursor:col-resize;background:var(--line)}
+.hs{flex:0 0 5px;cursor:row-resize;background:var(--line)}
+.vs:hover,.hs:hover,.vs.on,.hs.on{background:var(--accent)}
+.panel{display:flex;flex-direction:column;min-height:0;min-width:0;background:var(--panel);position:relative}
+.panel.drop-top::after,.panel.drop-bottom::after,.panel.drop-left::after,.panel.drop-right::after{content:"";position:absolute;inset:0;background:color-mix(in srgb,var(--accent) 22%,transparent);pointer-events:none;z-index:5}
+.panel.drop-top::after{bottom:50%}.panel.drop-bottom::after{top:50%}.panel.drop-left::after{right:70%}.panel.drop-right::after{left:70%}
+.panel.dragging{opacity:.45}
+.panel.min > :not(.ph){display:none}
+.panel.min .ph{border-bottom:0}
+.hgap{flex:0 0 1px;background:var(--line)}
+.ph{display:flex;align-items:center;gap:6px;height:30px;padding:0 4px 0 9px;border-bottom:1px solid var(--line);cursor:grab;user-select:none;touch-action:none;flex:none}
+.ph .t{font-weight:500;white-space:nowrap}
+.ph .s{color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ph .sp{min-width:4px}
+.pb{flex:1 1 0;min-height:0;overflow:auto}
+.viewbox{position:relative;flex:1 1 0;min-height:0;background:var(--view)}
+.viewbox canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.tagc{position:absolute;left:8px;top:8px;font-family:var(--mono);font-size:10.5px;letter-spacing:.1em;padding:2px 6px;border-radius:3px;background:var(--accent);color:var(--on-accent);z-index:2}
+.det{position:absolute;transform:translate(-50%,-100%);font-size:11px;padding:1px 6px;border-radius:3px;background:rgba(0,0,0,.78);color:#fff;white-space:nowrap;pointer-events:none;z-index:2}
+.ovl{position:absolute;left:8px;bottom:8px;z-index:2;height:22px;padding:0 9px;border-radius:4px;background:rgba(0,0,0,.62);color:#fff;font-size:11.5px}
+.ovl:hover{background:rgba(0,0,0,.8)}
+.ovl[aria-pressed="true"]{background:var(--accent);color:var(--on-accent)}
+.loading{position:absolute;inset:0;display:grid;place-items:center;color:var(--muted);z-index:1;text-align:center;padding:12px}
+
+/* teleop */
+.tabs{display:flex;gap:2px;padding:6px 8px 0}
+.tabs button{height:26px;padding:0 10px;border-radius:5px;color:var(--muted);font-weight:500}
+.tabs button[aria-selected="true"]{background:var(--raise);color:var(--ink)}
+.tele{padding:8px 10px;display:flex;flex-direction:column;gap:8px}
+.kwrap{display:flex;gap:6px;flex-wrap:wrap}
+.kpad{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;flex:3 1 168px;min-width:0}
+.k{height:32px;min-width:32px;border:1px solid var(--line);border-radius:5px;background:var(--raise);font-family:var(--mono);font-size:12px;display:grid;place-items:center;padding:0 8px;touch-action:none;user-select:none;white-space:nowrap}
+.k.on{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.kc{display:flex;align-items:center;justify-content:flex-start;gap:6px;padding:0 6px;min-width:0;overflow:hidden}
+.kc b{font-weight:500;font-size:13px}
+.kc span{display:flex;flex-direction:column;font-family:var(--sans);font-size:9.5px;line-height:1.12;text-align:left;min-width:0}
+.kc em{font-style:normal}
+.kc em:last-child,.kpad.rot .kc em:first-child{opacity:.42}
+.kpad.rot .kc em:last-child{opacity:1}
+.kside{display:grid;grid-template-columns:1fr 1fr;gap:4px;flex:2 1 120px;min-width:0}
+.kside .k,.kside .btn{height:32px;padding:0 6px;font-size:11.5px;min-width:0}
+.vrow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:8px;align-items:center;min-height:24px}
+.vrow select{height:24px;font-size:12px;padding:0 6px;width:100%}
+.vrow code{font-family:var(--mono);font-size:12px}
+.pbtns{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.jc summary{cursor:pointer;color:var(--muted)}
+.jc .vrow{margin-top:4px}
+.pose{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px 8px;font-family:var(--mono);font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+.pose b{color:var(--ink);font-weight:400}
+.owner{display:flex;gap:7px;align-items:center;color:var(--muted)}
+.owner i{width:7px;height:7px;border-radius:50%;background:var(--ok);flex:none}
+.owner.busy i{background:var(--accent)}
+.url{font-family:var(--mono);font-size:12px;padding:7px 9px;border:1px dashed var(--line);border-radius:var(--r);overflow-wrap:anywhere}
+.map{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px}
+.map span:nth-child(odd){font-family:var(--mono);font-size:12px;color:var(--muted)}
+
+/* agent */
+.chat{flex:1 1 0;min-height:0;overflow:auto;padding:10px 12px;display:flex;flex-direction:column;gap:8px}
+.msg{max-width:90%;padding:7px 10px;border-radius:9px}
+.msg.me{align-self:flex-end;background:color-mix(in srgb,var(--ink) 11%,var(--panel));color:var(--ink);border-bottom-right-radius:3px}
+.msg.ai{align-self:flex-start;background:transparent;box-shadow:inset 0 0 0 1px var(--line);border-bottom-left-radius:3px}
+.call{align-self:flex-start;font-family:var(--mono);font-size:11.5px;color:var(--muted);padding-left:8px;border-left:2px solid var(--accent)}
+.keyask{flex:1 1 0;min-height:0;display:flex;flex-direction:column;gap:8px;padding:14px 12px;justify-content:center}
+.keyask input{width:100%}
+.sugg{display:flex;gap:6px;flex-wrap:wrap;padding:0 12px 8px}
+.chip{height:24px;padding:0 9px;border:1px solid var(--line);border-radius:999px;font-size:12px;color:var(--muted);display:inline-flex;align-items:center;gap:6px;background:var(--panel)}
+button.chip:hover{color:var(--ink);border-color:var(--faint)}
+.sayf{display:flex;gap:6px;padding:8px 10px;border-top:1px solid var(--line)}
+.sayf input{flex:1 1 0}
+
+/* recordings */
+.rtools{display:flex;gap:8px;align-items:center;padding:8px 10px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.rtools select{height:24px;font-size:12px;padding:0 6px}
+.rsec{padding:6px 10px 2px;font-size:11.5px;color:var(--faint)}
+.rrow{display:grid;grid-template-columns:72px minmax(0,1fr) auto;gap:10px;align-items:center;padding:6px 10px;border-bottom:1px solid var(--line)}
+.rrow:hover{background:var(--raise)}
+.rrow.playing{box-shadow:inset 3px 0 0 var(--replay);background:color-mix(in srgb,var(--replay) 9%,var(--panel))}
+.rrow img{width:72px;height:46px;object-fit:cover;border-radius:4px;background:var(--view);display:block}
+.rrow .nm{font-weight:500;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.rrow .meta{font-family:var(--mono);font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rrow .note{color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rrow .acts{display:flex;gap:2px}
+.tg{font-size:10.5px;padding:0 5px;border:1px solid var(--line);border-radius:3px;color:var(--muted);font-weight:400}
+.empty{padding:18px 12px;color:var(--muted)}
+.menu{position:absolute;z-index:60;min-width:170px;background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:4px;box-shadow:0 10px 30px rgba(0,0,0,.35);display:flex;flex-direction:column}
+.menu button{height:28px;padding:0 9px;border-radius:4px;text-align:left;display:flex;align-items:center;gap:8px;justify-content:space-between}
+.menu button:hover{background:var(--raise)}
+.menu .sep{height:1px;background:var(--line);margin:4px 0}
+.menu .danger{color:var(--stop)}
+.menu button:disabled{opacity:.4;cursor:not-allowed}
+.ib:disabled{opacity:.35;cursor:not-allowed}
+.ib.ok{color:var(--ok)}
+.menu form{display:flex;gap:4px;padding:4px}
+.menu form input{flex:1 1 0;min-width:0}
+
+/* modals */
+.scrim{position:absolute;inset:0;z-index:30;background:rgba(4,6,9,.62);backdrop-filter:blur(3px);display:grid;place-items:center;padding:14px;overflow:auto}
+.modal{width:min(100%,720px);max-height:100%;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 24px 70px rgba(0,0,0,.5);display:flex;flex-direction:column}
+.modal.sm{width:min(100%,520px)}
+.modal header{display:flex;align-items:center;justify-content:space-between;padding:12px 16px 0}
+.modal h2{margin:0;font-size:15px;font-weight:600}
+.modal .body{padding:12px 16px;display:flex;flex-direction:column;gap:14px}
+.modal footer{display:flex;gap:10px;align-items:center;padding:12px 16px;border-top:1px solid var(--line);flex-wrap:wrap}
+.fl{display:flex;flex-direction:column;gap:6px;min-width:0}
+.fl > label,.fl > .lab{font-size:12px;color:var(--muted);display:flex;justify-content:space-between;gap:8px}
+.arms{display:grid;grid-template-columns:repeat(5,minmax(124px,1fr));gap:8px;overflow-x:auto;padding-bottom:2px}
+.arm{border:1px solid var(--line);border-radius:7px;background:var(--app);text-align:left;display:flex;flex-direction:column;overflow:hidden;min-width:0}
+.arm canvas{width:100%;aspect-ratio:5/4;display:block;background:var(--view)}
+.pvw{position:relative}
+.seg2{display:inline-flex;padding:2px;border:1px solid var(--line);border-radius:7px;background:var(--app)}
+.seg2 button{height:26px;padding:0 12px;border-radius:5px;font-weight:500;color:var(--muted)}
+.seg2 button[aria-selected="true"]{background:var(--raise);color:var(--ink)}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr);gap:12px}
+.arm.camc{position:relative}
+.arm .rm{position:absolute;right:3px;bottom:5px;color:var(--muted)}
+.arm.add{align-items:center;justify-content:center;color:var(--muted);border-style:dashed;min-height:120px;text-align:center}
+.arm.add:hover{color:var(--ink);border-color:var(--faint)}
+.prow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;width:100%;text-align:left;padding:10px 12px;border:1px solid var(--line);border-radius:7px;background:var(--app);margin-bottom:6px}
+.prow:hover{border-color:var(--faint)}
+.prow b{font-weight:500}
+.prow .meta{color:var(--muted);font-size:12px}
+.prow .cur{color:var(--accent);font-size:12px}
+@media (max-width:640px){.two{grid-template-columns:minmax(0,1fr)}}
+.pvw .tags{position:absolute;left:5px;top:5px;display:flex;gap:4px}
+.tagm{font-family:var(--mono);font-size:9.5px;letter-spacing:.07em;padding:1px 5px;border-radius:3px;background:rgba(0,0,0,.6);color:#fff}
+.tagm.real{background:var(--ok);color:#04130c;font-weight:500}
+#setup{background:var(--app);backdrop-filter:none}
+.bhw{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.bhw i{width:7px;height:7px;border-radius:50%;background:var(--ok)}
+.bhw.none i{background:var(--faint)}
+.recb{display:inline-flex;align-items:center;gap:9px;height:34px;padding:0 16px 0 13px;border-radius:var(--r);font-weight:600;font-size:13.5px;color:#fff;background:var(--rec);border:1px solid var(--rec);box-shadow:0 1px 0 rgba(255,255,255,.18) inset,0 4px 14px color-mix(in srgb,var(--rec) 35%,transparent);transition:transform .12s,filter .12s}
+.recb:hover{transform:translateY(-1px);filter:brightness(1.08)}
+.recb:active{transform:translateY(0) scale(.98)}
+.recb i{width:12px;height:12px;border-radius:50%;background:#fff;box-shadow:0 0 0 3px rgba(255,255,255,.28)}
+.recb.on{color:var(--rec);background:transparent;box-shadow:none}
+.recb.on i{border-radius:2px;background:var(--rec);box-shadow:none}
+.recb:disabled{opacity:.4;cursor:not-allowed}
+.recframe{position:absolute;inset:0;z-index:25;pointer-events:none;border:2px solid var(--rec);border-radius:8px;box-shadow:inset 0 0 44px color-mix(in srgb,var(--rec) 26%,transparent);animation:breathe 2.2s ease-in-out infinite}
+.recframe i{position:absolute;width:26px;height:26px;border:3px solid var(--rec)}
+.recframe i:nth-child(1){left:9px;top:9px;border-right:0;border-bottom:0}
+.recframe i:nth-child(2){right:9px;top:9px;border-left:0;border-bottom:0}
+.recframe i:nth-child(3){left:9px;bottom:9px;border-right:0;border-top:0}
+.recframe i:nth-child(4){right:9px;bottom:9px;border-left:0;border-top:0}
+@keyframes breathe{50%{box-shadow:inset 0 0 18px color-mix(in srgb,var(--rec) 12%,transparent)}}
+.reccap{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);z-index:26;display:flex;align-items:center;gap:10px;padding:6px 6px 6px 14px;border-radius:999px;background:var(--panel);border:1px solid var(--rec);box-shadow:0 12px 34px rgba(0,0,0,.45);max-width:calc(100% - 28px)}
+.reccap > i{width:10px;height:10px;border-radius:50%;background:var(--rec);animation:pulse 1s steps(2) infinite;flex:none}
+.reccap b{color:var(--rec);letter-spacing:.1em;font-size:12px}
+.reccap .rt{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.reccap .btn{border-radius:999px}
+@media (prefers-reduced-motion: reduce){.recframe,.reccap > i{animation:none}}
+.arm .i{padding:6px 8px 7px;display:flex;flex-direction:column;gap:2px}
+.arm .n{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.arm .d{font-family:var(--mono);font-size:11px;color:var(--muted)}
+.arm .a{font-size:11px;color:var(--faint);display:flex;gap:5px;align-items:center}
+.arm .a.found{color:var(--ok)}
+.arm .a i{width:6px;height:6px;border-radius:50%;background:currentColor}
+.arm[aria-checked="true"]{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.cams{display:flex;gap:6px;flex-wrap:wrap}
+.cam{height:var(--h);padding:0 10px;border:1px solid var(--line);border-radius:var(--r);background:var(--app);display:inline-flex;gap:7px;align-items:center}
+.cam small{color:var(--faint);font-size:11px}
+.cam small.found{color:var(--ok)}
+.cam[aria-pressed="true"]{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.bpn{font-family:var(--mono);font-size:12px;color:var(--muted);overflow-wrap:anywhere;flex:1 1 160px;min-width:0}
+.prog{flex:1 1 220px;min-width:0;display:flex;flex-direction:column;gap:5px}
+.prog .bar{height:4px;border-radius:2px;background:var(--raise);overflow:hidden}
+.prog .bar i{display:block;height:100%;width:0;background:var(--accent);transition:width .3s}
+.prog .st{display:flex;justify-content:space-between;gap:8px;font-size:12px}
+.spin{width:12px;height:12px;border-radius:50%;border:2px solid var(--line);border-top-color:var(--accent);animation:sp .7s linear infinite;display:inline-block;vertical-align:-2px;margin-right:6px}
+@keyframes sp{to{transform:rotate(360deg)}}
+.logt{font-family:var(--mono);font-size:11px;color:var(--muted);background:var(--app);border-top:1px solid var(--line);padding:8px 16px;max-height:92px;overflow:auto}
+.facts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.fact{background:var(--app);border:1px solid var(--line);border-radius:6px;padding:7px 9px;min-width:0}
+.fact small{display:block;color:var(--muted);font-size:11px}
+.fact b{font-family:var(--mono);font-weight:500;font-size:13px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.streams{width:100%;border-collapse:collapse;font-size:12px}
+.streams th{text-align:left;font-weight:400;color:var(--muted);padding:3px 8px 3px 0}
+.streams td{padding:3px 8px 3px 0;border-top:1px solid var(--line);font-family:var(--mono);font-variant-numeric:tabular-nums}
+.streams td:first-child{font-family:var(--sans)}
+.scrollx{overflow-x:auto}
+.hold{position:relative;overflow:hidden;height:36px;border:1px solid var(--real);border-radius:var(--r);color:var(--real);font-weight:600;touch-action:none;user-select:none;width:100%}
+.hold i{position:absolute;inset:0;width:0;background:var(--real);opacity:.25}
+.hold span{position:relative}
+.flash{position:absolute;inset:0;z-index:40;display:grid;place-items:center;background:var(--accent);color:var(--on-accent);pointer-events:none;animation:fl 1s ease forwards}
+.flash div{font-size:clamp(28px,7vw,80px);font-weight:600;letter-spacing:.02em;text-align:center}
+@keyframes fl{0%{clip-path:inset(0 100% 0 0)}22%{clip-path:inset(0)}70%{clip-path:inset(0);opacity:1}100%{clip-path:inset(0);opacity:0}}
+@media (prefers-reduced-motion: reduce){.flash{animation-duration:.01s}.app[data-mode="real"] .band,.app[data-replay="1"] .band,.app[data-rec="1"] .band{animation:none}.recbtn.on i,.spin{animation:none}}
+
+details.notes{color:var(--muted);font-size:13px}
+details.notes summary{cursor:pointer;color:var(--ink);font-weight:500}
+details.notes .cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:8px 28px;padding-top:8px}
+details.notes ul{margin:4px 0 0;padding-left:18px}
+details.notes h3{margin:0;font-size:13px;color:var(--ink)}
+
+@media (max-width:900px){
+  .app{height:auto}
+  .dock{flex-direction:column}
+  .dcol{flex:none !important;width:auto}
+  .vs,.hs{display:none}
+  .panel{flex:none !important;height:340px;border-bottom:1px solid var(--line)}
+  .panel[data-id="view"]{height:400px}
+  .panel.min{height:30px}
+  .arms{grid-template-columns:repeat(5,128px)}
+  .facts{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+
+/* ───────── Paper skin ───────── */
+body{font-size:14px}
+.app *{border-radius:0 !important}
+.spin,.recb i,.owner i,.bhw i,.recbtn i{border-radius:50% !important}
+.recb.on i{border-radius:0 !important}
+.app{border-color:var(--line)}
+.app[data-estop="1"]{--on-accent:#1A1A1A}
+.top{background:var(--panel)}
+.brand{display:inline-flex;align-items:center;gap:9px}
+.brand svg{height:13px;display:block}
+.btn.pri{background:#1B3AFF;border-color:#1B3AFF;color:#FFFFFF}
+.stop{background:#F52C54;color:#1A1A1A}
+.app[data-estop="1"] .stop{background:#FFFFFF;color:#A2213C;box-shadow:inset 0 0 0 2px #F52C54}
+.modal,.menu{box-shadow:none}
+.menu{border-color:var(--ink)}
+.modal h2{font-family:var(--display);text-transform:uppercase;font-size:24px;line-height:1.2;letter-spacing:-.01em;font-weight:400}
+.scrim{background:rgba(26,26,26,.42);backdrop-filter:none}
+#setup{background:var(--bg)}
+input[type=text],input[type=password],input[type=number],textarea,select{background:var(--panel)}
+.viewbox{background:#0d0d0d}
+.loading{color:#ADADAD}
+.tabs button[aria-selected="true"]{background:none;box-shadow:inset 0 -2px 0 #1B3AFF}
+.vs:hover,.hs:hover,.vs.on,.hs.on{background:#1B3AFF}
+.call{font-family:ui-monospace,Menlo,Consolas,monospace}
+.msg.me{background:#EBEAE6;color:var(--ink)}
+.msg.ai{background:transparent;box-shadow:inset 0 0 0 1px var(--line)}
+.recb{color:#FFFFFF;background:#1B3AFF;border-color:#1B3AFF;box-shadow:none}
+.recb:hover{background:#1424B1}
+.recb.on{background:transparent;color:#1B3AFF}
+.rrow.playing{box-shadow:inset 3px 0 0 var(--ink);background:var(--raise)}
+.hold{border-color:#A26C21;color:#4E3415}
+.hold i{background:#F5A42C;opacity:.45}
+.flash div{font-family:var(--display);text-transform:uppercase;font-weight:400}
+/* state band: pale stripes that drift slowly to the right; the label is coloured text with a small square */
+@keyframes slide{to{background-position:44px 0}}
+.band{background:#F7FAFF;color:var(--ink);background-size:44px 100%}
+.band b{font-family:var(--sans);font-weight:600;letter-spacing:.12em;color:#1B3AFF;display:inline-flex;align-items:center;gap:8px}
+.band b::before{content:"";width:8px;height:8px;background:currentColor}
+.band .btn{background:#FFFFFF;color:#1A1A1A;border-color:#1A1A1A}
+.app[data-mode="real"] .band{color:#4E3415;background:repeating-linear-gradient(-45deg,#F5E3BC 0 15.56px,#F9EDD4 15.56px 31.11px);background-size:44px 100%;animation:slide 7s linear infinite}
+.app[data-mode="real"] .band b{color:#A26C21;font-weight:600}
+.app[data-rec="1"] .band{color:#0C0E63;background:repeating-linear-gradient(-45deg,#CADBFF 0 15.56px,#E4EDFF 15.56px 31.11px);background-size:44px 100%;animation:slide 7s linear infinite}
+.app[data-rec="1"] .band b{color:#1B3AFF;font-weight:600}
+.app[data-replay="1"] .band{color:#1A1A1A;background:repeating-linear-gradient(-45deg,#EBEAE6 0 15.56px,#F8F7F3 15.56px 31.11px);background-size:44px 100%;animation:slide 7s linear infinite}
+.app[data-replay="1"] .band b{color:#1A1A1A;font-weight:600}
+.app[data-estop="1"] .band{color:#4E1524;background:repeating-linear-gradient(-45deg,#FAB8B9 0 15.56px,#FCD9D9 15.56px 31.11px);animation:none}
+.app[data-estop="1"] .band b{color:#A2213C;font-weight:600}
+@media (prefers-reduced-motion: reduce){.app .band{animation:none !important}}
+/* project form: the other tab is a link, the open one is the title */
+.modal header .seg2{border:0;background:none;padding:0;display:flex;align-items:baseline;gap:18px;width:100%}
+.seg2 button{background:none !important;height:auto;padding:0}
+.seg2 button[aria-selected="true"]{font-family:var(--display);text-transform:uppercase;font-size:24px;line-height:1.2;letter-spacing:-.01em;font-weight:400;color:var(--ink);order:0}
+.seg2 button[aria-selected="false"]{order:1;margin-left:auto;color:var(--muted);text-decoration:underline;text-underline-offset:3px}
+/* cards: no frame; what is chosen or added carries a Cobalt name bar */
+.arm{border-color:var(--line);background:var(--panel)}
+.arm canvas{background:#ADADAD}
+.arm[aria-checked="true"],.arm.camc{border-color:#1B3AFF;box-shadow:none}
+.arm[aria-checked="true"] .i,.arm.camc .i{background:#1B3AFF;color:#FFFFFF}
+.arm[aria-checked="true"] .d,.arm.camc .d{color:#CADBFF}
+.arm.camc .rm{color:#FFFFFF}
+.arm.add{border:1px dashed var(--line)}
+.tagm,.tagm.real{background:#FFFFFF;color:#1A1A1A;font-weight:500}
+.tagc{background:#FFFFFF;color:#1A1A1A}
+.prow{background:var(--panel)}
+</style>
+</head>
+<body>
+<div class="wrap">
+<div class="app" id="app" data-mode="sim">
+  <div class="top">
+    <span class="brand"><svg viewBox="0 0 154.909 64.8349" fill="currentColor" role="img" aria-label="Dimensional"><path d="M0 0H32.4174C50.3211 0 64.8349 14.5138 64.8349 32.4174C64.8349 50.3211 50.3211 64.8349 32.4174 64.8349H0V0Z"/><rect x="68.6562" width="37.0485" height="64.8349"/><rect x="109.176" width="20.8398" height="64.8349"/><rect x="133.488" width="9.26212" height="64.8349"/><rect x="146.227" width="4.63106" height="64.8349"/><rect x="154.33" width="0.578883" height="64.8349"/></svg>Tulipulation</span>
+    <button class="pill" id="setup-btn" title="Project settings"><small>Project</small><span id="setup-name">Project</span></button>
+    <button class="pill" id="task-btn" aria-haspopup="true"><small>Task</small><span id="task-name">Put the duck in the bin</span></button>
+    <span class="sp"></span>
+    <button class="btn" id="panels-btn" aria-haspopup="true">Panels</button>
+    <button class="stop" id="stop">E-STOP</button>
+  </div>
+  <div class="band" id="band">
+    <b id="band-what">SIMULATION</b><span id="band-say">MuJoCo</span>
+    <div class="rp" id="rp" hidden>
+      <button class="btn" id="rp-play">Pause</button>
+      <input type="range" id="rp-seek" min="0" max="1000" value="0" aria-label="Position in the recording">
+      <span class="mono" id="rp-time">0:00 / 0:00</span>
+      <button class="btn" id="rp-exit">Back to live</button>
+    </div>
+    <div class="rp" id="rcb" hidden>
+      <span class="mono" id="rec-time">0:00</span><span class="sp"></span>
+      <button class="btn" id="rec-discard">Discard</button><button class="btn" id="rec-finish">Finish episode</button>
+    </div>
+    <span class="sp" id="band-sp"></span>
+    <span class="bhw" id="band-hw"><i></i><span id="band-hw-txt">Seeed B601-DM connected</span></span>
+    <button class="btn" id="to-real">Run on real hardware…</button>
+    <button class="btn" id="to-sim" hidden>Back to simulation</button>
+  </div>
+  <div class="dock" id="dock"></div>
+
+  <!-- panels (moved into the dock by the layout) -->
+  <div hidden id="stash">
+    <section class="panel" data-id="poses" data-title="Poses">
+      <div class="ph"><span class="t">Poses</span><span class="s" id="poses-sub"></span><span class="sp"></span></div>
+      <form class="rtools" id="pose-form"><input type="text" id="pose-name" placeholder="Name this pose" aria-label="Pose name" style="flex:1 1 90px;height:26px"><button class="btn" type="submit" style="height:26px">Save pose</button></form>
+      <div class="pb" id="pose-list"></div>
+    </section>
+    <section class="panel" data-id="view" data-title="3D view">
+      <div class="ph"><span class="t">3D view</span><span class="s" id="view-sub">MuJoCo state</span><span class="sp"></span></div>
+      <div class="viewbox" id="mainbox"><canvas id="main"></canvas><div class="loading" id="main-load">Loading the scene…</div></div>
+    </section>
+    <section class="panel" data-id="teleop" data-title="Teleop">
+      <div class="ph"><span class="t">Teleop</span><span class="sp"></span></div>
+      <div class="pb">
+        <div class="tabs" role="tablist"><button role="tab" aria-selected="true" data-tab="kb">Keyboard</button><button role="tab" aria-selected="false" data-tab="gz">Planner</button><button role="tab" aria-selected="false" data-tab="vr">Headset</button></div>
+        <div class="tele" data-body="kb">
+          <div class="kwrap">
+            <div class="kpad" id="kpad">
+              <button class="k kc" data-k="q"><b>Q</b><span><em>up</em><em>roll +</em></span></button>
+              <button class="k kc" data-k="w"><b>W</b><span><em>forward</em><em>pitch +</em></span></button>
+              <button class="k kc" data-k="e"><b>E</b><span><em>down</em><em>roll −</em></span></button>
+              <button class="k kc" data-k="a"><b>A</b><span><em>left</em><em>yaw +</em></span></button>
+              <button class="k kc" data-k="s"><b>S</b><span><em>back</em><em>pitch −</em></span></button>
+              <button class="k kc" data-k="d"><b>D</b><span><em>right</em><em>yaw −</em></span></button>
+            </div>
+            <div class="kside">
+              <button class="k" data-k="shift" title="Hold Shift: the keys rotate">Shift: rotate</button><button class="btn" id="home">Home</button>
+              <button class="k" data-k="[">[ open</button><button class="k" data-k="]">] close</button>
+            </div>
+          </div>
+          <div class="owner" id="owner"><i></i><span id="owner-txt">You have the arm</span></div>
+          <div class="pose" id="pose"></div>
+        </div>
+        <div class="tele" data-body="gz" hidden>
+          <div class="vrow"><span class="muted">State</span><b id="pl-state">Ready</b></div>
+          <div class="vrow"><span class="muted">Planning Groups</span><button class="k on" style="height:24px" aria-pressed="true">arm</button></div>
+          <div class="vrow"><label class="muted" for="pl-preset">Target preset</label><select id="pl-preset"><option>Select preset...</option><option>Current</option></select></div>
+          <div class="vrow"><span class="muted">Feasibility</span><code id="pl-feas">unknown</code></div>
+          <div class="vrow"><label class="muted" for="pl-speed">Next plan speed</label><span style="display:flex;gap:6px;align-items:center;min-width:0"><input type="range" id="pl-speed" min="0.05" max="1" step="0.05" value="1" style="min-width:0;flex:1 1 60px"><span class="mono" id="pl-speed-v">1.00</span></span></div>
+          <div class="vrow"><label class="muted" for="pl-mode">Planning mode</label><select id="pl-mode"><option value="joint">Joint space</option><option value="cart">Cartesian space</option></select></div>
+          <button class="btn pri" id="pl-plan" disabled>Plan</button>
+          <div class="pbtns"><button class="btn" id="pl-preview" disabled>Preview</button><button class="btn" id="pl-exec" disabled>Execute</button><button class="btn" id="pl-cancel">Cancel</button><button class="btn" id="pl-clear">Clear plan</button></div>
+          <details class="jc"><summary>Joint Control</summary><div id="pl-joints"></div></details>
+        </div>
+        <div class="tele" data-body="vr" hidden>
+          <div id="vr-wait" style="display:flex;flex-direction:column;gap:8px">
+            <span class="muted">Open this in the headset's browser</span>
+            <div class="url">https://legion-omarchy:8443/teleop</div>
+            <span class="muted"><span class="spin"></span>Waiting for a headset</span>
+            <button class="btn" id="vr-fake" style="align-self:flex-start">Pretend one connected</button>
+          </div>
+          <div id="vr-on" hidden style="display:flex;flex-direction:column;gap:10px">
+            <div class="owner"><i></i><span>Quest 3 connected</span></div>
+            <div class="map"><span>Grip</span><span>hold to move and rotate</span><span>Trigger</span><span>gripper</span><span>B</span><span>start or stop an episode</span><span>Y</span><span>discard it</span></div>
+          </div>
+        </div>
+      </div>
+    </section>
+    <section class="panel" data-id="agent" data-title="Agent">
+      <div class="ph"><span class="t">Agent</span><span class="s" id="agent-state">idle</span><span class="sp"></span></div>
+      <form class="keyask" id="keyask">
+        <b>The agent is off</b>
+        <span class="muted">This project has no API key. Paste one to use the agent. It stays on this machine.</span>
+        <input type="password" id="key-in" placeholder="sk-…" aria-label="API key" autocomplete="off">
+        <button class="btn pri" type="submit">Start the agent</button>
+        <span class="muted" id="key-err" hidden>Paste a key first.</span>
+      </form>
+      <div class="chat" id="chat" aria-live="polite" hidden></div>
+      <div class="sugg" id="sugg" hidden></div>
+      <form class="sayf" id="say" hidden><input id="say-in" type="text" placeholder="Ask or tell the robot" aria-label="Message to the agent" autocomplete="off"><button class="btn pri" type="submit">Send</button></form>
+    </section>
+    <section class="panel" data-id="recs" data-title="Recordings">
+      <div class="ph"><span class="t">Recordings</span><span class="s" id="recs-sub"></span><span class="sp"></span></div>
+      <div class="rtools">
+        <button class="recb" id="rec"><i></i><span id="rec-txt">Record episode</span></button>
+        <button class="btn" id="lr-btn">Export to LeRobot</button>
+        <select id="r-task" aria-label="Show recordings of"><option value="cur">This task</option><option value="all">All tasks</option></select>
+        <select id="r-sort" aria-label="Sort by"><option value="date">Date</option><option value="size">Size</option><option value="duration">Duration</option><option value="name">Name</option></select>
+        <button class="btn quiet" id="cloud-btn" style="height:24px;font-size:12px"></button>
+        <span class="sp"></span><span class="mono muted" id="r-path" style="font-size:11px;overflow-wrap:anywhere"></span>
+      </div>
+      <div class="pb" id="rlist"></div>
+    </section>
+  </div>
+
+  <!-- project -->
+  <div class="scrim" id="setup">
+    <div class="modal" role="dialog" aria-label="Project">
+      <header>
+        <div class="seg2" role="tablist"><button role="tab" id="tab-new" aria-selected="true">New project</button><button role="tab" id="tab-open" aria-selected="false">Open project</button></div>
+        <button class="ib" id="setup-x" aria-label="Close" hidden><svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+      </header>
+      <div class="body" id="pane-new">
+        <div class="two">
+          <div class="fl"><label for="pname">Project name</label><input type="text" id="pname" placeholder="My first project" autocomplete="off"></div>
+          <div class="fl"><label for="goal">What task are you trying to accomplish?</label><input type="text" id="goal" placeholder="Put the duck in the bin" autocomplete="off"></div>
+        </div>
+        <div class="fl"><label for="pkey">Agent API key <span>optional</span></label><input type="password" id="pkey" placeholder="Paste a key to use the agent, or add it later" autocomplete="off"></div>
+        <div class="fl"><span class="lab"><span>Arm</span></span><div class="arms" id="arms" role="radiogroup" aria-label="Arm"></div></div>
+        <div class="fl"><span class="lab"><span>Cameras</span><span id="cam-hint"></span></span><div class="arms" id="cams"></div></div>
+      </div>
+      <div class="body" id="pane-open" hidden><div id="plist"></div></div>
+      <footer>
+        <span class="bpn" id="bpn"></span>
+        <div class="prog" id="prog" hidden><div class="st"><span id="prog-st"></span><span class="mono muted" id="prog-t"></span></div><div class="bar"><i id="prog-bar"></i></div></div>
+        <button class="btn pri" id="launch">Create project</button>
+      </footer>
+      <div class="logt" id="logt" hidden></div>
+    </div>
+  </div>
+
+  <!-- save episode -->
+  <div class="scrim" id="save" hidden>
+    <div class="modal sm" role="dialog" aria-labelledby="save-h">
+      <header><h2 id="save-h">Save episode</h2></header>
+      <div class="body">
+        <div style="display:grid;grid-template-columns:120px minmax(0,1fr);gap:12px;align-items:start">
+          <img id="save-thumb" alt="Wrist camera at the end of the episode" style="width:120px;aspect-ratio:4/3;object-fit:cover;border-radius:6px;background:var(--view)">
+          <div style="display:flex;flex-direction:column;gap:8px;min-width:0">
+            <div class="fl"><label for="save-name">Name</label><input type="text" id="save-name"></div>
+            <div class="fl"><label for="save-note">Note <span>optional</span></label><input type="text" id="save-note" placeholder="Anything worth remembering about this one"></div>
+          </div>
+        </div>
+        <div class="facts"><div class="fact"><small>Task</small><b id="sv-task" style="font-family:var(--sans)"></b></div><div class="fact"><small>Duration</small><b id="sv-dur"></b></div><div class="fact"><small>Size</small><b id="sv-size"></b></div><div class="fact"><small>Format</small><b>.db</b></div></div>
+        <div class="scrollx"><table class="streams"><thead><tr><th>Sensor or stream</th><th>Type</th><th>Rate</th><th>Messages</th></tr></thead><tbody id="sv-streams"></tbody></table></div>
+        <span class="mono muted" id="sv-path" style="font-size:11.5px;overflow-wrap:anywhere"></span>
+      </div>
+      <footer><button class="btn quiet" id="save-no">Discard</button><span class="sp"></span><button class="btn" id="save-up">Save and upload</button><button class="btn pri" id="save-yes">Save episode</button></footer>
+    </div>
+  </div>
+
+  <!-- export to LeRobot -->
+  <div class="scrim" id="lrx" hidden>
+    <div class="modal sm" role="dialog" aria-labelledby="lrx-h">
+      <header><h2 id="lrx-h">Export to LeRobot</h2></header>
+      <div class="body">
+        <div class="facts"><div class="fact"><small>Task</small><b id="lr-task" style="font-family:var(--sans)"></b></div><div class="fact"><small>Episodes</small><b id="lr-n"></b></div><div class="fact"><small>Duration</small><b id="lr-dur"></b></div><div class="fact"><small>Size</small><b id="lr-size"></b></div></div>
+        <div class="fl"><label for="lr-name">Dataset name</label><input type="text" id="lr-name"></div>
+        <span class="mono muted" id="lr-path" style="font-size:11.5px;overflow-wrap:anywhere"></span>
+        <div class="prog" id="lr-prog" hidden><div class="st"><span id="lr-st"></span></div><div class="bar"><i id="lr-bar"></i></div></div>
+      </div>
+      <footer><button class="btn quiet" id="lr-no">Close</button><span class="sp"></span><button class="btn pri" id="lr-yes">Export dataset</button></footer>
+    </div>
+  </div>
+
+  <!-- leave the project -->
+  <div class="scrim" id="leave" hidden>
+    <div class="modal sm" role="dialog" aria-labelledby="leave-h">
+      <header><h2 id="leave-h">Leave this project?</h2></header>
+      <div class="body"><span id="leave-say"></span></div>
+      <footer><span class="sp"></span><button class="btn" id="leave-no">Stay in project</button><button class="btn pri" id="leave-yes">Leave project</button></footer>
+    </div>
+  </div>
+
+  <!-- real hardware -->
+  <div class="scrim" id="sheet" hidden>
+    <div class="modal sm" role="dialog" aria-labelledby="sheet-h" style="border-color:var(--real)">
+      <header><h2 id="sheet-h">Switch to real hardware</h2></header>
+      <div class="body"><span>The Seeed B601-DM on your desk will move. Clear its workspace and keep a hand near E-STOP.</span>
+        <button class="hold" id="hold"><i id="hold-fill"></i><span>Press and hold to switch</span></button></div>
+      <footer><span class="sp"></span><button class="btn" id="stay">Stay in simulation</button></footer>
+    </div>
+  </div>
+</div>
+
+
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/TransformControls.js"></script>
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var app = $('app');
+  var cssv = function (n) { return getComputedStyle(app).getPropertyValue(n).trim(); };
+  var T = window.THREE;
+  var ICON = {
+    max: '<svg viewBox="0 0 16 16"><path d="M3 6V3h3M13 6V3h-3M3 10v3h3M13 10v3h-3"/></svg>',
+    min: '<svg viewBox="0 0 16 16"><path d="M4 8h8"/></svg>',
+    up: '<svg viewBox="0 0 16 16"><path d="M4.6 12.5h6.9a2.9 2.9 0 0 0 .4-5.8 4 4 0 0 0-7.7 1.1 2.4 2.4 0 0 0 .4 4.7z"/><path d="M8 11V7.6M6.6 9L8 7.6 9.4 9"/></svg>',
+    done: '<svg viewBox="0 0 16 16"><path d="M4.6 12.5h6.9a2.9 2.9 0 0 0 .4-5.8 4 4 0 0 0-7.7 1.1 2.4 2.4 0 0 0 .4 4.7z"/><path d="M6.4 9.3l1.2 1.2 2.1-2.4"/></svg>',
+    x: '<svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></svg>',
+    play: '<svg viewBox="0 0 16 16"><path d="M5 3.5v9l7-4.5z"/></svg>',
+    more: '<svg viewBox="0 0 16 16"><path d="M3.5 8h.01M8 8h.01M12.5 8h.01"/></svg>'
+  };
+  function fmt(s) { s = Math.max(0, Math.floor(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
+  function slug(s) { return s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'task'; }
+  function mb(bytes) { return bytes > 1e9 ? (bytes / 1e9).toFixed(2) + ' GB' : (bytes / 1e6).toFixed(1) + ' MB'; }
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+
+  /* ───────── data ───────── */
+  var ARMS = [
+    { id: 'b601', name: 'Seeed B601-DM', slug: 'seeed-b601', found: true },
+    { id: 'openyam', name: 'OpenYAM', slug: 'openyam' },
+    { id: 'piper', name: 'AgileX Piper', slug: 'piper' },
+    { id: 'metal', name: 'Makermods Metal', slug: 'metal' },
+    { id: 'a1z', name: 'Galaxea A1Z', slug: 'a1z' }
+  ];
+  var CAMCAT = [
+    { id: 'oak', name: 'OAK-D S2', found: true, model: 'oak-d-s2' },
+    { id: 'd435i', name: 'RealSense D435i', model: 'd435i' },
+    { id: 'd405', name: 'RealSense D405', model: 'd405' },
+    { id: 'gemini2', name: 'Orbbec Gemini 2', model: 'gemini2' },
+    { id: 'uvc', name: 'USB camera', model: 'uvc32' }
+  ];
+  var MOUNTS = ['Wrist', 'Front', 'Side', 'Top'];
+  // where a camera sits: on the gripper (centimetres from the fingertips, tilt relative to looking along the gripper)
+  // or fixed (centimetres from the arm's base; pan 0 looks the way the arm faces)
+  function defMount(i) {
+    return [{ parent: 'gripper', fwd: -8.8, left: 0, up: 6.2, tilt: 11.5, pan: 0, roll: 0 }, { parent: 'table', fwd: 102, left: 0, up: 42, tilt: 27.8, pan: 180, roll: 0 },
+      { parent: 'table', fwd: 36, left: 78, up: 40, tilt: 24.8, pan: -90, roll: 0 }, { parent: 'table', fwd: 34, left: 0, up: 98, tilt: 90, pan: 0, roll: 0 }][i];
+  }
+  function camTitle(i) { var m = proj && proj.mounts && proj.mounts[i]; return (m ? (m.parent === 'gripper' ? 'Wrist' : i === 0 ? 'Fixed' : MOUNTS[i]) : MOUNTS[i]) + ' camera'; }
+  var PROJECTS = [
+    { name: 'Duck sorting', key: true, arm: 'b601', cams: ['oak'], tasks: [{ name: 'Put the duck in the bin', eps: [] }], last: 'today' },
+    { name: 'Mate server', key: true, arm: 'b601', cams: ['oak', 'd435i'], tasks: [{ name: 'Pick up the thermos', eps: [] }, { name: 'Pour water into the mate', eps: [] }], last: '3 days ago' }
+  ];
+  var draft = { arm: 'b601', cams: ['oak'] };
+  var proj = null, tasks = PROJECTS[0].tasks, cur = 0, epSeq = 0;
+  function camOf(t) { return CAMCAT.find(function (c) { return c.id === t; }); }
+  function streams() {
+    var out = [];
+    (proj ? proj.cams : ['oak']).forEach(function (t, i) { var m = MOUNTS[i] + ' camera'; out.push([m + ', colour', 'Image', 30], [m + ', depth', 'Image', 30], [m + ', info', 'CameraInfo', 30]); });
+    return out.concat([['Joint states', 'JointState', 100], ['Teleop command', 'TwistStamped', 50], ['Gripper command', 'Float32', 50], ['Transforms', 'TFMessage', 100]]);
+  }
+  function bytesPerS() { return 0.2e6 + (proj ? proj.cams.length : 1) * 2.2e6; }
+
+  /* ───────── asset loading ───────── */
+  function getJSON(u) { return fetch(u).then(function (r) { if (!r.ok) throw new Error(u); return r.json(); }); }
+  function unpack(m) { var s = atob(m.b64), u = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); m.b64 = null; return { meta: m, bin: u.buffer }; }
+  var armCache = {};
+  function loadArmData(id) { return armCache[id] || (armCache[id] = getJSON('assets/' + id + '.json').then(unpack)); }
+  function geomOf(g, bin) {
+    var geo = new T.BufferGeometry();
+    geo.setAttribute('position', new T.BufferAttribute(new Float32Array(bin.slice(g.v, g.v + g.nv * 12)), 3));
+    geo.setAttribute('normal', new T.BufferAttribute(new Int8Array(bin.slice(g.n, g.n + g.nv * 3)), 3, true));
+    geo.setIndex(new T.BufferAttribute(g.i32 ? new Uint32Array(bin.slice(g.i, g.i + g.ni * 4)) : new Uint16Array(bin.slice(g.i, g.i + g.ni * 2)), 1));
+    if (g.c != null) {
+      var src = new Uint8Array(bin.slice(g.c, g.c + g.nv * 3)), lin = new Float32Array(src.length);
+      for (var i = 0; i < src.length; i++) lin[i] = Math.pow(src[i] / 255, 2.2);
+      geo.setAttribute('color', new T.BufferAttribute(lin, 3));
+    }
+    return geo;
+  }
+  function srgb(rgb) { return new T.Color(rgb[0], rgb[1], rgb[2]).convertSRGBToLinear(); }
+  /** A robot from its converted URDF: a z-up group, joints you set by name. */
+  function buildArm(data) {
+    var m = data.meta, links = {}, joints = {}, mats = {};
+    function linkOf(n) { return links[n] || (links[n] = new T.Group()); }
+    m.geoms.forEach(function (g) {
+      var key = g.color.join(','), lum = g.color[0] * 0.3 + g.color[1] * 0.6 + g.color[2] * 0.1;
+      var plain = key === '0.72,0.73,0.76'; if (plain) { g.color = [0.36, 0.38, 0.41]; lum = 0.38; }
+      var mat = mats[key] || (mats[key] = new T.MeshStandardMaterial({ color: srgb(g.color), roughness: lum < 0.15 ? 0.5 : 0.42, metalness: plain ? 0.55 : lum > 0.6 && Math.abs(g.color[0] - g.color[2]) < 0.05 ? 0.75 : 0.15 }));
+      var mesh = new T.Mesh(geomOf(g, data.bin), mat); mesh.castShadow = true; mesh.receiveShadow = true; linkOf(g.link).add(mesh);
+    });
+    m.joints.forEach(function (j) {
+      var org = new T.Group(); org.position.fromArray(j.xyz); org.rotation.set(j.rpy[0], j.rpy[1], j.rpy[2], 'ZYX');
+      var mv = new T.Group(); org.add(mv); mv.add(linkOf(j.child)); linkOf(j.parent).add(org);
+      joints[j.name] = { j: j, node: mv, axis: new T.Vector3().fromArray(j.axis).normalize(), q: 0 };
+    });
+    function setQ(name, v) {
+      var J = joints[name]; if (!J) return; J.q = v;
+      if (J.j.type === 'prismatic') J.node.position.copy(J.axis).multiplyScalar(v); else if (J.j.type !== 'fixed') J.node.quaternion.setFromAxisAngle(J.axis, v);
+      for (var k in joints) { var mm = joints[k].j.mimic; if (mm && mm.joint === name) setQ(k, v * mm.k + mm.b); }
+    }
+    var root = linkOf(m.base);
+    var chain = m.chain.map(function (n) { return joints[n]; }).filter(function (J) { return J.j.type === 'revolute' || J.j.type === 'continuous'; });
+    return { meta: m, root: root, links: links, joints: joints, chain: chain, setQ: setQ };
+  }
+  function studio(renderer) {
+    // a small lit room, turned into an environment map: soft reflections without any image file
+    var s = new T.Scene(), g = new T.BoxGeometry(1, 1, 1);
+    var room = new T.Mesh(new T.BoxGeometry(10, 6, 10), new T.MeshBasicMaterial({ color: 0x1c1f24, side: T.BackSide })); s.add(room);
+    [[0, 2.9, 0, 6, 0.05, 6, 3.2], [-4.9, 1, 1, 0.05, 2.5, 4, 2.2], [2, 0.5, -4.9, 5, 2, 0.05, 1.6], [4.9, 0, -1, 0.05, 1.5, 3, 1]].forEach(function (p) {
+      var c = new T.Color(1, 0.97, 0.93).multiplyScalar(p[6]);
+      var m = new T.Mesh(g, new T.MeshBasicMaterial({ color: c })); m.position.set(p[0], p[1], p[2]); m.scale.set(p[3], p[4], p[5]); s.add(m);
+    });
+    var pm = new T.PMREMGenerator(renderer), tex = pm.fromScene(s, 0.03).texture; pm.dispose(); return tex;
+  }
+  function tune(r) { r.outputEncoding = T.sRGBEncoding; r.toneMapping = T.ACESFilmicToneMapping; r.toneMappingExposure = 0.82; r.shadowMap.enabled = true; r.shadowMap.type = T.PCFSoftShadowMap; r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2)); }
+
+  /* ───────── setup modal: arm cards with live previews ───────── */
+  var pv = null;  // one small renderer draws every card
+  function initPreviews() {
+    if (!T) return;
+    var c = document.createElement('canvas'), r;
+    try { r = new T.WebGLRenderer({ canvas: c, antialias: true, alpha: true }); } catch (e) { return; }
+    tune(r); r.setSize(300, 240, false);
+    pv = { r: r, c: c, env: studio(r), cards: {}, hover: null };
+    (function loop(now) {
+      requestAnimationFrame(loop);
+      if ($('setup').hidden) return;
+      for (var id in pv.cards) {
+        var k = pv.cards[id]; if (!k.arm) continue;
+        var live = pv.hover === id;
+        if (!live && k.drawn) continue;
+        k.t = live ? k.t + 0.011 : k.t;
+        k.arm.chain.forEach(function (J, i) {
+          var lo = J.j.type === 'continuous' ? -3.1 : J.j.lower, hi = J.j.type === 'continuous' ? 3.1 : J.j.upper;
+          var mid = (i === 1 || i === 2) && Math.abs(lo + hi) > 0.6 ? (lo + hi) * 0.3 : Math.max(lo, Math.min(hi, 0)), amp = Math.min(0.17, (hi - lo) * 0.07);
+          var v = mid + amp * Math.sin(k.t * (i % 2 ? 2 : 1) + i * 0.9) * Math.min(1, k.t / 0.6) * (live ? 1 : 0);
+          k.arm.setQ(J.j.name, Math.max(lo, Math.min(hi, v)));
+        });
+        if (!k.arm.chain.length && k.up) k.up.rotation.z = live ? Math.sin(k.t * 1.4) * 0.6 * Math.min(1, k.t / 0.6) : 0;
+        pv.r.setClearColor(0x000000, 0); pv.r.render(k.scene, k.cam);
+        var ctx = k.canvas.getContext('2d'); ctx.clearRect(0, 0, k.canvas.width, k.canvas.height); ctx.drawImage(pv.c, 0, 0, k.canvas.width, k.canvas.height);
+        k.drawn = true;
+      }
+    })();
+  }
+  function cardScene(id, model, canvas) {
+    var k = { canvas: canvas, t: 0, drawn: false };
+    pv.cards[id] = k;
+    loadArmData(model).then(function (d) {
+      var arm = buildArm(d), s = new T.Scene(); s.environment = pv.env; k.up = null;
+      var up = new T.Group(); up.rotation.x = -Math.PI / 2; up.add(arm.root); s.add(up);
+      var key = new T.DirectionalLight(0xffffff, 1.6); key.position.set(1.2, 2.2, 1.6); s.add(key); s.add(new T.HemisphereLight(0xffffff, 0x30343a, 0.35));
+      var disc = new T.Mesh(new T.CircleGeometry(1, 48), new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.2 })); disc.rotation.x = -Math.PI / 2; s.add(disc);
+      arm.chain.forEach(function (J, i) { var lo = J.j.lower, hi = J.j.upper; if ((i === 1 || i === 2) && Math.abs(lo + hi) > 0.6) arm.setQ(J.j.name, (lo + hi) * 0.3); });
+      up.updateMatrixWorld(true);
+      var sph = new T.Box3().setFromObject(up).getBoundingSphere(new T.Sphere()), ctr = sph.center;
+      var cam = new T.PerspectiveCamera(30, 300 / 240, 0.05, 20), dist = sph.radius / Math.sin(T.MathUtils.degToRad(15)) * 0.92;
+      cam.position.set(ctr.x + dist * 0.66, ctr.y + dist * 0.36, ctr.z + dist * 0.66); cam.lookAt(ctr);
+      disc.scale.setScalar(sph.radius * 1.5);
+      k.arm = arm; k.scene = s; k.cam = cam; k.up = up; k.drawn = false;
+      var a = ARMS.find(function (x) { return x.id === model; }); if (!a) return; a.dof = d.meta.dof; a.reach = d.meta.reach;
+      var dd = canvas.closest('.arm').querySelector('.d'); if (dd) dd.textContent = d.meta.dof + ' DOF · ' + Math.round(d.meta.reach * 100) * 10 + ' mm';
+    }).catch(function () { var dd = canvas.closest('.arm').querySelector('.d'); if (dd) dd.textContent = 'model not available'; });
+  }
+  function preview(key, model, found) {
+    var cv = document.createElement('canvas'); cv.width = 300; cv.height = 240;
+    var pw = el('div', 'pvw'); pw.appendChild(cv); var tg = el('div', 'tags'); tg.appendChild(el('span', 'tagm', 'SIM'));
+    if (found) { var rt = el('span', 'tagm real', 'REAL'); rt.title = 'Detected on this machine'; tg.appendChild(rt); }
+    pw.appendChild(tg); if (pv) cardScene(key, model, cv); return pw;
+  }
+  function hover(node, key) {
+    ['pointerenter', 'focus'].forEach(function (e) { node.addEventListener(e, function () { if (pv) pv.hover = key; }); });
+    ['pointerleave', 'blur'].forEach(function (e) { node.addEventListener(e, function () { if (pv && pv.hover === key) { pv.hover = null; if (pv.cards[key]) { pv.cards[key].t = 0; pv.cards[key].drawn = false; } } }); });
+  }
+  function renderSetup() {
+    if (pv) pv.cards = {};
+    $('arms').innerHTML = '';
+    ARMS.forEach(function (a) {
+      var b = el('button', 'arm'); b.type = 'button'; b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(a.id === draft.arm));
+      b.appendChild(preview('arm:' + a.id, a.id, a.found));
+      var i = el('div', 'i'); i.appendChild(el('span', 'n', a.name)); i.appendChild(el('span', 'd', a.dof ? a.dof + ' DOF · ' + Math.round(a.reach * 100) * 10 + ' mm' : ' ')); b.appendChild(i);
+      b.addEventListener('click', function () { draft.arm = a.id; document.querySelectorAll('#arms .arm').forEach(function (x) { x.setAttribute('aria-checked', String(x === b)); }); summary(); });
+      hover(b, 'arm:' + a.id); $('arms').appendChild(b);
+    });
+    $('cams').innerHTML = '';
+    draft.cams.forEach(function (t, idx) {
+      var c = camOf(t), card = el('div', 'arm camc'); card.tabIndex = 0;
+      if (c.model) card.appendChild(preview('cam:' + idx, c.model, c.found));
+      else { var tg = el('div', 'tags'); tg.style.position = 'static'; tg.style.padding = '8px 8px 0'; tg.appendChild(el('span', 'tagm', 'SIM')); if (c.found) tg.appendChild(el('span', 'tagm real', 'REAL')); card.appendChild(tg); }
+      var i = el('div', 'i'); i.appendChild(el('span', 'n', c.name)); i.appendChild(el('span', 'd', MOUNTS[idx].toLowerCase() + ' camera')); card.appendChild(i);
+      var x = el('button', 'ib rm'); x.type = 'button'; x.innerHTML = ICON.x; x.setAttribute('aria-label', 'Remove ' + c.name); x.addEventListener('click', function () { draft.cams.splice(idx, 1); renderSetup(); }); card.appendChild(x);
+      hover(card, 'cam:' + idx); $('cams').appendChild(card);
+    });
+    if (draft.cams.length < 4) {
+      var add = el('button', 'arm add'); add.type = 'button'; add.appendChild(el('span', '', '+ Add camera'));
+      add.addEventListener('click', function () { openMenu(add, function (m) { CAMCAT.forEach(function (c) { item(m, c.name, function () { draft.cams.push(c.id); renderSetup(); }, '', c.found ? 'detected' : 'simulation'); }); }); });
+      $('cams').appendChild(add);
+    }
+    summary();
+  }
+  function summary() {
+    var a = ARMS.find(function (x) { return x.id === draft.arm; }), n = draft.cams.length;
+    $('bpn').textContent = a.name + ' · ' + (n ? n + (n === 1 ? ' camera' : ' cameras') : 'no camera'); $('cam-hint').textContent = n ? n + ' added' : '';
+  }
+  function renderOpen() {
+    $('plist').innerHTML = '';
+    PROJECTS.forEach(function (p) {
+      var b = el('button', 'prow'); b.type = 'button'; var l = el('div', ''); l.style.minWidth = '0';
+      l.appendChild(el('b', '', p.name));
+      var eps = p.tasks.reduce(function (n, t) { return n + t.eps.length; }, 0), a = ARMS.find(function (x) { return x.id === p.arm; });
+      l.appendChild(el('div', 'meta', a.name + ' · ' + p.cams.map(function (t) { return camOf(t).name; }).join(', ') + ' · ' + p.tasks.length + (p.tasks.length === 1 ? ' task' : ' tasks') + ' · ' + eps + (eps === 1 ? ' episode' : ' episodes') + ' · opened ' + p.last));
+      b.appendChild(l); b.appendChild(el('span', p === proj ? 'cur' : 'muted', p === proj ? 'Open now' : 'Open'));
+      b.addEventListener('click', function () { if (p === proj) { resetSetupFooter(); $('setup').hidden = true; } else startLaunch(p); });
+      $('plist').appendChild(b);
+    });
+  }
+  function tab(which) {
+    var nw = which === 'new'; $('tab-new').setAttribute('aria-selected', String(nw)); $('tab-open').setAttribute('aria-selected', String(!nw));
+    $('pane-new').hidden = !nw; $('pane-open').hidden = nw; $('launch').hidden = !nw; $('bpn').hidden = !nw;
+    if (nw) { if (pv) for (var id in pv.cards) pv.cards[id].drawn = false; } else renderOpen();
+  }
+  $('tab-new').addEventListener('click', function () { tab('new'); }); $('tab-open').addEventListener('click', function () { tab('open'); });
+
+  var launchRun = 0, launched = false;
+  function startLaunch(p) {
+    var run = ++launchRun, t0 = performance.now();
+    var stages = [['Loading DimOS', 800, 'Starting DimOS'], ['Building ' + p.name, 900, 'Building the blueprint'], ['Opening the tabletop scene', 700, 'MuJoCo scene loaded: table, duck, block, bottle, bin'],
+      ['Starting arm and controller', 700, 'ControlCoordinator initialized at 100.0Hz'], ['Starting ' + p.cams.length + (p.cams.length === 1 ? ' camera' : ' cameras'), 600, p.cams.map(function (t) { return camOf(t).name; }).join(', ') + ' (simulated): colour 30 Hz, depth 30 Hz'], ['Starting teleop, recorder, agent', 600, 'Agent ready']];
+    $('bpn').hidden = true; $('launch').hidden = true; $('prog').hidden = false; $('logt').hidden = false; $('logt').textContent = '';
+    var i = 0, tick = setInterval(function () { $('prog-t').textContent = ((performance.now() - t0) / 1000).toFixed(1) + ' s'; }, 100);
+    (function next() {
+      if (run !== launchRun) { clearInterval(tick); return; }
+      $('prog-bar').style.width = Math.round(i / stages.length * 100) + '%';
+      if (i === stages.length) { clearInterval(tick); setTimeout(function () { if (run === launchRun) openProject(p); }, 250); return; }
+      $('prog-st').innerHTML = '<span class="spin"></span>'; $('prog-st').appendChild(document.createTextNode(stages[i][0]));
+      $('logt').appendChild(el('div', '', new Date().toTimeString().slice(0, 8) + ' [inf] ' + stages[i][2])); $('logt').scrollTop = 1e6;
+      setTimeout(next, stages[i++][1]);
+    })();
+  }
+  $('launch').addEventListener('click', function () {
+    var p = { name: $('pname').value.trim() || $('pname').placeholder, arm: draft.arm, cams: draft.cams.slice(), tasks: [{ name: $('goal').value.trim() || $('goal').placeholder, eps: [] }], last: 'now', key: !!$('pkey').value.trim() }; $('pkey').value = '';
+    PROJECTS.unshift(p); startLaunch(p);
+  });
+  function resetSetupFooter() { launchRun++; $('prog').hidden = true; $('logt').hidden = true; $('prog-bar').style.width = '0'; tab($('tab-open').getAttribute('aria-selected') === 'true' ? 'open' : 'new'); }
+  function openProject(p) {
+    if (replay) stopReplay();
+    proj = p; tasks = p.tasks; cur = 0; p.last = 'now';
+    p.mounts = p.mounts || p.cams.map(function (t, i) { return defMount(i); }); p.poses = p.poses || [];
+    var a = ARMS.find(function (x) { return x.id === p.arm; });
+    $('setup-name').textContent = p.name;
+    $('band-hw-txt').textContent = a.found ? a.name + ' connected' : 'No real ' + a.name + ' connected'; $('band-hw').classList.toggle('none', !a.found); $('to-real').disabled = !a.found;
+    for (var i = 0; i < 4; i++) { var on = i < p.cams.length; removePanel('cam' + i); if (on) { $('camt' + i).textContent = camTitle(i); $('camsub' + i).textContent = camOf(p.cams[i]).name; P['cam' + i].dataset.title = camTitle(i); } }
+    if (!layout.length) layout.push({ w: null, items: [] });
+    p.cams.forEach(function (t, i) { layout[0].items.splice(i, 0, { id: 'cam' + i, f: 0.8 }); });
+    layout.forEach(function (c) { var sum = c.items.reduce(function (x, y) { return x + y.f; }, 0) || 1; c.items.forEach(function (it) { it.f = it.f / sum; }); });
+    maxId = null; renderDock(); if (world3) { world3.setCameras(p.cams.length, p.cams.map(function (t) { return camOf(t).model; })); p.mounts.forEach(function (m, i) { world3.setMount(i, m); }); }
+    launched = true; $('setup').hidden = true; resetSetupFooter(); renderTask(); band();
+    $('chat').innerHTML = ''; greet(); agentOn(!!p.key); renderPoses();
+  }
+  $('setup-btn').addEventListener('click', function () {
+    if (!proj) return;
+    $('leave-h').textContent = 'Leave ' + proj.name + '?';
+    $('leave-say').textContent = 'Its blueprint stops and the arm holds. Saved recordings stay in the project.' + (recording ? ' The episode you are recording now is discarded.' : '');
+    $('leave').hidden = false; $('leave-no').focus();
+  });
+  $('leave-no').addEventListener('click', function () { $('leave').hidden = true; });
+  $('leave-yes').addEventListener('click', function () {
+    $('leave').hidden = true; cancelSeq(); if (replay) stopReplay(); if (recording) $('rec-discard').click();
+    proj = null; launched = false; $('setup').hidden = false; tab('open');
+  });
+  $('setup-x').addEventListener('click', function () { resetSetupFooter(); $('setup').hidden = true; });
+
+  /* ───────── dock: panels you can move, resize, maximise and close ───────── */
+  for (var ci = 3; ci >= 0; ci--) {
+    var sct = el('section', 'panel'); sct.dataset.id = 'cam' + ci; sct.dataset.title = MOUNTS[ci] + ' camera';
+    sct.innerHTML = '<div class="ph"><span class="t" id="camt' + ci + '">' + MOUNTS[ci] + ' camera</span><span class="s" id="camsub' + ci + '"></span><span class="sp"></span><button class="btn quiet mnt" data-cam="' + ci + '" style="height:22px;font-size:12px">Mount</button></div><div class="viewbox" id="cambox' + ci + '"><canvas id="camcv' + ci + '"></canvas><span class="tagc" id="camtag' + ci + '" hidden>REPLAY</span>' + (ci === 0 ? '<button class="ovl" id="det-toggle" aria-pressed="false">Detections</button>' : '') + '</div>';
+    $('stash').insertBefore(sct, $('stash').firstChild);
+  }
+  var P = {}; document.querySelectorAll('#stash .panel').forEach(function (p) { P[p.dataset.id] = p; });
+  var layout = [{ w: 300, items: [{ id: 'cam0', f: 0.44 }, { id: 'teleop', f: 0.56 }] }, { w: null, items: [{ id: 'view', f: 0.66 }, { id: 'recs', f: 0.34 }] }, { w: 330, items: [{ id: 'agent', f: 0.68 }, { id: 'poses', f: 0.32 }] }];
+  var maxId = null;
+  Object.keys(P).forEach(function (id) {
+    var ph = P[id].querySelector('.ph');
+    var mn = el('button', 'ib'); mn.innerHTML = ICON.min; mn.setAttribute('aria-label', 'Minimise ' + P[id].dataset.title); mn.addEventListener('click', function () { var at = find(id); if (!at) return; maxId = null; var it = layout[at.c].items[at.i]; it.min = !it.min; renderDock(); });
+    ph.appendChild(mn);
+    var mx = el('button', 'ib'); mx.innerHTML = ICON.max; mx.setAttribute('aria-label', 'Maximise ' + P[id].dataset.title); mx.addEventListener('click', function () { maxId = maxId === id ? null : id; renderDock(); });
+    var cl = el('button', 'ib'); cl.innerHTML = ICON.x; cl.setAttribute('aria-label', 'Close ' + P[id].dataset.title); cl.addEventListener('click', function () { removePanel(id); maxId = null; renderDock(); });
+    ph.appendChild(mx); ph.appendChild(cl);
+    ph.addEventListener('pointerdown', function (e) { if (e.target.closest('button,select,input')) return; startDrag(id, e); });
+  });
+  function mountMenu(i, anchor) {
+    if (!proj) return; var m = proj.mounts[i], grip = m.parent === 'gripper';
+    openMenu(anchor, function (pop) {
+      pop.classList.add('pop'); pop.appendChild(el('span', 'hd', camOf(proj.cams[i]).name + ' mount'));
+      function row(label, node) { var r = el('label', 'mrow'); r.appendChild(el('span', 'muted', label)); r.appendChild(node); pop.appendChild(r); }
+      var sel = document.createElement('select'); [['gripper', 'Gripper'], ['table', 'Table (fixed)']].forEach(function (o) { var op = document.createElement('option'); op.value = o[0]; op.textContent = o[1]; sel.appendChild(op); });
+      sel.value = m.parent; sel.addEventListener('change', function () { proj.mounts[i] = sel.value === 'gripper' ? defMount(0) : defMount(i || 1); apply(); closeMenu(); mountMenu(i, anchor); });
+      row('Attached to', sel);
+      [['fwd', grip ? 'Ahead of the fingertips, cm' : 'In front of the base, cm', 0.5], ['left', 'To the left, cm', 0.5], ['up', grip ? 'Above the gripper, cm' : 'Above the table, cm', 0.5], ['tilt', 'Tilt down, °', 1], ['pan', 'Pan left, °', 1], ['roll', 'Roll, °', 1]].forEach(function (f) {
+        var n = document.createElement('input'); n.type = 'number'; n.step = f[2]; n.value = m[f[0]]; n.addEventListener('input', function () { var v = parseFloat(n.value); if (isFinite(v)) { m[f[0]] = v; apply(); } }); row(f[1], n);
+      });
+      var rs = el('button', '', 'Reset to the default'); rs.type = 'button'; rs.addEventListener('click', function () { proj.mounts[i] = defMount(grip ? 0 : (i || 1)); apply(); closeMenu(); mountMenu(i, anchor); }); pop.appendChild(rs);
+      function apply() { if (world3) world3.setMount(i, proj.mounts[i]); $('camt' + i).textContent = camTitle(i); P['cam' + i].dataset.title = camTitle(i); }
+    });
+  }
+  document.querySelectorAll('.mnt').forEach(function (b) { b.addEventListener('click', function () { mountMenu(+b.dataset.cam, b); }); });
+  function find(id) { for (var c = 0; c < layout.length; c++) for (var i = 0; i < layout[c].items.length; i++) if (layout[c].items[i].id === id) return { c: c, i: i }; return null; }
+  function removePanel(id) { var at = find(id); if (!at) return; layout[at.c].items.splice(at.i, 1); if (!layout[at.c].items.length) layout.splice(at.c, 1); if (layout.length && !layout.some(function (c) { return c.w === null; })) layout.reduce(function (a, b) { return a.w > b.w ? a : b; }).w = null; }
+  function renderDock() {
+    var dock = $('dock'); Object.keys(P).forEach(function (id) { $('stash').appendChild(P[id]); }); dock.innerHTML = '';
+    var cols = maxId ? [{ w: null, items: [{ id: maxId, f: 1 }] }] : layout;
+    cols.forEach(function (c, ci) {
+      if (ci) { var vs = el('div', 'vs'); dock.appendChild(vs); splitter(vs, ci, null); }
+      var col = el('div', 'dcol'); col.style.flex = c.w === null ? '1 1 0' : '0 0 ' + c.w + 'px';
+      var open = c.items.reduce(function (t, it) { return t + (it.min && !maxId ? 0 : it.f); }, 0) || 1;
+      c.items.forEach(function (it, ii) {
+        if (ii && !it.min && !c.items[ii - 1].min) { var hs = el('div', 'hs'); col.appendChild(hs); splitter(hs, ci, ii); }
+        else if (ii) col.appendChild(el('div', 'hgap'));
+        P[it.id].classList.toggle('min', !!it.min && !maxId); P[it.id].style.flex = it.min && !maxId ? '0 0 30px' : (it.f / open) + ' 1 0'; col.appendChild(P[it.id]);
+      });
+      dock.appendChild(col);
+    });
+    if (world3) world3.resize();
+  }
+  function splitter(node, ci, ii) {
+    node.addEventListener('pointerdown', function (e) {
+      e.preventDefault(); node.setPointerCapture(e.pointerId); node.classList.add('on');
+      var x0 = e.clientX, y0 = e.clientY, L = layout[ci - (ii === null ? 1 : 0)], R = layout[ci], a, b, ha, hb, wl = L.w, wr = R.w;
+      if (ii !== null) { a = R.items[ii - 1]; b = R.items[ii]; ha = P[a.id].offsetHeight; hb = P[b.id].offsetHeight; }
+      function mv(ev) {
+        if (ii === null) { var dx = ev.clientX - x0; if (wl !== null) L.w = Math.max(200, wl + dx); else if (wr !== null) R.w = Math.max(200, wr - dx); (wl !== null ? node.previousSibling : node.nextSibling).style.flex = '0 0 ' + (wl !== null ? L.w : R.w) + 'px'; }
+        else { var dy = ev.clientY - y0, na = Math.max(70, ha + dy), nb = Math.max(70, hb - dy), tot = a.f + b.f; a.f = tot * na / (na + nb); b.f = tot - a.f; P[a.id].style.flex = a.f + ' 1 0'; P[b.id].style.flex = b.f + ' 1 0'; }
+        if (world3) world3.resize();
+      }
+      function up() { node.classList.remove('on'); node.removeEventListener('pointermove', mv); node.removeEventListener('pointerup', up); }
+      node.addEventListener('pointermove', mv); node.addEventListener('pointerup', up);
+    });
+  }
+  function startDrag(id, e) {
+    var x0 = e.clientX, y0 = e.clientY, on = false, tgt = null, zone = null;
+    function clear() { document.querySelectorAll('.panel').forEach(function (p) { p.classList.remove('drop-top', 'drop-bottom', 'drop-left', 'drop-right', 'dragging'); }); }
+    function mv(ev) {
+      if (!on && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 7) return;
+      on = true; clear(); P[id].classList.add('dragging');
+      var under = document.elementFromPoint(ev.clientX, ev.clientY), p = under && under.closest('.panel');
+      tgt = null; if (!p || p.dataset.id === id) return;
+      var r = p.getBoundingClientRect(), fx = (ev.clientX - r.left) / r.width, fy = (ev.clientY - r.top) / r.height;
+      zone = fx < 0.3 ? 'left' : fx > 0.7 ? 'right' : fy < 0.5 ? 'top' : 'bottom'; tgt = p.dataset.id; p.classList.add('drop-' + zone);
+    }
+    function up() {
+      window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); clear();
+      if (!on || !tgt || maxId) return;
+      removePanel(id); var at = find(tgt);
+      if (zone === 'top' || zone === 'bottom') layout[at.c].items.splice(at.i + (zone === 'bottom' ? 1 : 0), 0, { id: id, f: 1 });
+      else layout.splice(at.c + (zone === 'right' ? 1 : 0), 0, { w: 320, items: [{ id: id, f: 1 }] });
+      layout.forEach(function (c) { var s = c.items.reduce(function (a, b) { return a + b.f; }, 0); c.items.forEach(function (it) { it.f = it.f / s; }); });
+      renderDock();
+    }
+    window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
+  }
+  /* popup menus */
+  var menuEl = null;
+  function closeMenu() { if (menuEl) { menuEl.remove(); menuEl = null; } }
+  function openMenu(anchor, build) {
+    var same = menuEl && menuEl._a === anchor; closeMenu(); if (same) return;
+    var m = el('div', 'menu'); m._a = anchor; build(m); app.appendChild(m); menuEl = m;
+    var r = anchor.getBoundingClientRect(), ar = app.getBoundingClientRect();
+    m.style.top = (r.bottom - ar.top + 4) + 'px'; m.style.left = Math.max(8, Math.min(r.left - ar.left, ar.width - m.offsetWidth - 8)) + 'px';
+  }
+  document.addEventListener('pointerdown', function (e) { if (menuEl && !menuEl.contains(e.target) && !menuEl._a.contains(e.target)) closeMenu(); });
+  function item(m, text, fn, cls, right) { var b = el('button', cls || ''); b.type = 'button'; b.appendChild(el('span', '', text)); if (right) b.appendChild(el('span', 'muted', right)); b.addEventListener('click', function () { closeMenu(); fn(); }); m.appendChild(b); return b; }
+  $('panels-btn').addEventListener('click', function () {
+    openMenu($('panels-btn'), function (m) {
+      Object.keys(P).forEach(function (id) { if (/^cam/.test(id) && +id.slice(3) >= (proj ? proj.cams.length : 1)) return; var open = !!find(id); item(m, P[id].dataset.title, function () { maxId = null; if (open) removePanel(id); else layout[layout.length - 1].items.push({ id: id, f: 0.5 }); if (!layout.length) layout.push({ w: null, items: [{ id: id, f: 1 }] }); renderDock(); }, '', open ? 'shown' : 'hidden'); });
+    });
+  });
+
+  /* ───────── tasks ───────── */
+  function renderTask() { $('task-name').textContent = tasks[cur].name; renderRecs(); }
+  $('task-btn').addEventListener('click', function () {
+    openMenu($('task-btn'), function (m) {
+      tasks.forEach(function (t, i) { item(m, t.name, function () { cur = i; renderTask(); }, '', t.eps.length + (t.eps.length === 1 ? ' episode' : ' episodes')); });
+      m.appendChild(el('div', 'sep'));
+      var f = document.createElement('form'); f.innerHTML = '<input type="text" placeholder="New task" aria-label="New task"><button class="btn pri" type="submit">Add</button>';
+      f.addEventListener('submit', function (e) { e.preventDefault(); var v = f.querySelector('input').value.trim(); if (!v) return; tasks.push({ name: v, eps: [] }); cur = tasks.length - 1; closeMenu(); renderTask(); });
+      m.appendChild(f);
+    });
+  });
+
+  /* ───────── the 3D world ───────── */
+  var world3 = null;
+  var S = { x: 0.22, y: 0, z: 0.3, yaw: 0, pitch: 50, roll: 0, grip: 1 };
+  var HOME = { x: 0.22, y: 0, z: 0.3, yaw: 0, pitch: 50, roll: 0 };
+  var keys = {}, agentBusy = false, replay = null, recording = null;
+  var seq = { list: [], t: 0, from: null, done: null };
+  var estop = false;
+  function run(list) { if (estop) return Promise.resolve(false); return new Promise(function (res) { if (seq.done) seq.done(false); seq.list = list.slice(); seq.t = 0; seq.from = null; seq.done = res; }); }
+  function cancelSeq() { if (seq.done) { var d = seq.done; seq.list = []; seq.done = null; d(false); } }
+  function stepSeq(dt) {
+    while (seq.list.length && dt > 0) {
+      var s = seq.list[0], dur = s.dur || s.wait || 0.001;
+      if (s.to && !seq.from) { seq.from = {}; for (var k in s.to) seq.from[k] = S[k]; }
+      var left = dur - seq.t, use = Math.min(left, dt); seq.t += use; dt -= use;
+      if (s.to) { var p = Math.min(1, seq.t / dur), e = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2; for (var kk in s.to) S[kk] = seq.from[kk] + (s.to[kk] - seq.from[kk]) * e; }
+      if (seq.t >= dur - 1e-9) { seq.list.shift(); seq.t = 0; seq.from = null; }
+    }
+    if (!seq.list.length && seq.done) { var d = seq.done; seq.done = null; d(true); }
+  }
+
+  function initWorld(armData, objData) {
+    var scene = new T.Scene(), world = new T.Group(); world.rotation.x = -Math.PI / 2; scene.add(world);   // z-up inside `world`
+    var MAINONLY = 1, BOXES = 2, OBJ = 3;
+    function layer(o, n) { o.traverse(function (c) { c.layers.set(n); }); return o; }
+    var main = new T.WebGLRenderer({ canvas: $('main'), antialias: true });
+    tune(main);
+    var envMain = studio(main);
+    scene.fog = new T.Fog(0x000000, 3.2, 7);
+    var keyL = new T.DirectionalLight(0xfff1e0, 1.25); keyL.position.set(0.9, 1.9, 1.1); keyL.castShadow = true; keyL.shadow.mapSize.set(2048, 2048); keyL.shadow.bias = -0.0004; keyL.shadow.normalBias = 0.012; keyL.shadow.radius = 5;
+    var sc = keyL.shadow.camera; sc.left = -0.9; sc.right = 0.9; sc.top = 0.9; sc.bottom = -0.9; sc.near = 0.3; sc.far = 5; keyL.target.position.set(0.3, 0, 0); scene.add(keyL); scene.add(keyL.target);
+    var rim = new T.DirectionalLight(0xbfd8ff, 0.4); rim.position.set(-1.2, 1.0, -1.4); scene.add(rim);
+    scene.add(new T.HemisphereLight(0xffffff, 0x20242a, 0.16));
+
+    // bench
+    var wood = new T.MeshStandardMaterial({ color: srgb([0.5, 0.39, 0.27]), roughness: 0.78, metalness: 0 });
+    var top = new T.Mesh(new T.BoxGeometry(1.15, 0.85, 0.036), wood); top.position.set(0.32, 0, -0.018); top.receiveShadow = true; top.castShadow = true; world.add(top);
+    var steel = new T.MeshStandardMaterial({ color: srgb([0.13, 0.14, 0.16]), roughness: 0.45, metalness: 0.7 });
+    [[-0.2, -0.37], [-0.2, 0.37], [0.84, -0.37], [0.84, 0.37]].forEach(function (p) { var leg = new T.Mesh(new T.BoxGeometry(0.035, 0.035, 0.7), steel); leg.position.set(p[0], p[1], -0.386); leg.castShadow = true; world.add(leg); });
+    var floorM = new T.ShadowMaterial({ opacity: 0.32 });
+    var floor = new T.Mesh(new T.CircleGeometry(7, 64), floorM); floor.position.z = -0.736; floor.receiveShadow = true; world.add(floor);
+
+    // robot
+    var arm = buildArm(armData); world.add(arm.root);
+    var tcp = new T.Group();   // tool frame: z along the approach, y along the fingers' travel; the URDF's end_link sits at the fingertips
+    tcp.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(new T.Vector3(0, 0, -1), new T.Vector3(0, 1, 0), new T.Vector3(1, 0, 0)));
+    arm.links.end_link.add(tcp);
+    // cameras: the first rides on the wrist, the others look at the bench from fixed spots; each draws its frustum in the 3D view
+    var frMat = new T.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9 });
+    var camMat = new T.MeshStandardMaterial({ color: srgb([0.05, 0.055, 0.06]), roughness: 0.35, metalness: 0.5 });
+    var FIX = [null, { p: [1.02, 0, 0.42], t: [0.3, 0, 0.04], u: [0, 0, 1] }, { p: [0.36, 0.78, 0.4], t: [0.32, 0, 0.04], u: [0, 0, 1] }, { p: [0.34, 0, 0.98], t: [0.34, 0, 0], u: [1, 0, 0] }];
+    var views = [0, 1, 2, 3].map(function (i) {
+      var rig = new T.Group(), c = new T.PerspectiveCamera(55, 4 / 3, 0.02, 6); c.layers.enable(OBJ); rig.add(c);
+      var body = new T.Group(); rig.add(body);
+      var d = 0.22, hh = Math.tan(T.MathUtils.degToRad(27.5)) * d, hw = hh * 4 / 3, cs = [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]], pts = [];
+      cs.forEach(function (p, k) { var nx = cs[(k + 1) % 4]; pts.push(0, 0, 0, p[0], p[1], -d, p[0], p[1], -d, nx[0], nx[1], -d); });
+      var g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pts, 3)); rig.add(layer(new T.LineSegments(g, frMat), MAINONLY));
+      world.add(rig); rig.visible = false;
+      return { rig: rig, cam: c, body: body, model: null, box: $('cambox' + i), cv: $('camcv' + i), r: null, env: null, on: false };
+    });
+    var baseG = new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(new T.Vector3(0, -1, 0), new T.Vector3(-1, 0, 0), new T.Vector3(0, 0, -1)));   // on the gripper: looking along it
+    var baseT = new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(new T.Vector3(0, -1, 0), new T.Vector3(0, 0, 1), new T.Vector3(-1, 0, 0)));    // fixed: looking the way the arm faces, level
+    function setMount(i, m) {
+      var rig = views[i].rig, par = m.parent === 'gripper' ? tcp : world; if (rig.parent !== par) par.add(rig);
+      if (m.parent === 'gripper') { rig.position.set(-m.up / 100, m.left / 100, m.fwd / 100); rig.quaternion.copy(baseG); rig.rotateY(T.MathUtils.degToRad(m.pan)); }
+      else { rig.position.set(m.fwd / 100, m.left / 100, m.up / 100); rig.quaternion.setFromAxisAngle(new T.Vector3(0, 0, 1), T.MathUtils.degToRad(m.pan)).multiply(baseT); }
+      rig.rotateX(-T.MathUtils.degToRad(m.tilt)); rig.rotateZ(T.MathUtils.degToRad(m.roll));
+    }
+    views.forEach(function (v, i) { setMount(i, defMount(i)); });
+    var wcam = views[0].cam;
+    function setBody(v, model) {
+      if (v.model === model) return; v.model = model; while (v.body.children.length) v.body.remove(v.body.children[0]);
+      if (model !== 'oak-d-s2') return;   // the only camera whose frame we know: lens along +x, up along +z
+      loadArmData(model).then(function (d) {
+        if (v.model !== model) return; var m = buildArm(d).root;
+        m.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(new T.Vector3(0, 0, -1), new T.Vector3(-1, 0, 0), new T.Vector3(0, 1, 0))); m.position.z = 0.0116; v.body.add(m);
+      });
+    }
+    function setCameras(count, models) {
+      views.forEach(function (v, i) { v.on = i < count; setBody(v, v.on ? (models ? models[i] : 'oak-d-s2') : null); v.rig.visible = v.on; if (v.on && !v.r) { v.r = new T.WebGLRenderer({ canvas: v.cv, antialias: true }); tune(v.r); v.env = studio(v.r); } });
+      resize();
+    }
+
+    // objects
+    var objs = [], OG = {}; objData.meta.objects.forEach(function (g) { OG[g.id] = g; });
+    function addObj(id, label, x, y, yaw, graspZ, gripW, mat) {
+      var g = OG[id], mesh = new T.Mesh(geomOf(g, objData.bin), mat || new T.MeshStandardMaterial(g.c != null ? { vertexColors: true, roughness: 0.38, metalness: 0 } : { color: srgb(g.color), roughness: 0.3, metalness: 0.05 }));
+      mesh.castShadow = true; mesh.receiveShadow = true;
+      var node = new T.Group(); node.add(mesh); node.position.set(x, y, 0); node.rotation.z = yaw; world.add(layer(node, OBJ));
+      var o = { id: id, label: label, node: node, graspZ: graspZ, gripW: gripW, h: g.size[2], held: false, fall: null, inBin: false, home: [x, y, yaw] }; objs.push(o); return o;
+    }
+    addObj('duck', 'rubber duck', 0.44, 0.17, 2.5, 0.05, 0.5);
+    (function () {   // a plain block, 4.5 cm on a side
+      var sz = 0.045, mesh = new T.Mesh(new T.BoxGeometry(sz, sz, sz), new T.MeshStandardMaterial({ color: srgb([0.11, 0.23, 1]), roughness: 0.45, metalness: 0 }));
+      mesh.position.z = sz / 2; mesh.castShadow = true; mesh.receiveShadow = true;
+      var node = new T.Group(); node.add(mesh); node.position.set(0.48, 0, 0); node.rotation.z = 0.5; world.add(layer(node, OBJ));
+      objs.push({ id: 'block', label: 'block', node: node, graspZ: 0.03, gripW: 0.42, h: sz, held: false, fall: null, inBin: false, home: [0.48, 0, 0.5] });
+    })();
+    addObj('bottle', 'bottle', 0.44, -0.17, 0, 0.185, 0.36, new T.MeshPhysicalMaterial({ color: srgb(OG.bottle.color), roughness: 0.12, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.08, transparent: true, opacity: 0.86 }));
+    var BIN = { x: 0.27, y: 0, hx: 0.1, hy: 0.078, floor: 0.007, h: 0.062 };
+    var bin = new T.Group(), binM = new T.MeshStandardMaterial({ color: srgb([0.22, 0.25, 0.3]), roughness: 0.55, metalness: 0.1 });
+    [[0, 0, BIN.floor / 2, BIN.hx * 2, BIN.hy * 2, BIN.floor], [0, BIN.hy, BIN.h / 2, BIN.hx * 2 + 0.006, 0.006, BIN.h], [0, -BIN.hy, BIN.h / 2, BIN.hx * 2 + 0.006, 0.006, BIN.h], [BIN.hx, 0, BIN.h / 2, 0.006, BIN.hy * 2, BIN.h], [-BIN.hx, 0, BIN.h / 2, 0.006, BIN.hy * 2, BIN.h]].forEach(function (s) {
+      var w = new T.Mesh(new T.BoxGeometry(s[3], s[4], s[5]), binM); w.position.set(s[0], s[1], s[2]); w.castShadow = true; w.receiveShadow = true; bin.add(w);
+    });
+    bin.position.set(BIN.x, BIN.y, 0); world.add(layer(bin, OBJ));
+    var boxes = new T.Group(); scene.add(boxes); boxes.visible = false;
+    var helpers = objs.map(function (o) { var h = new T.BoxHelper(o.node, 0xF5A42C); boxes.add(layer(h, BOXES)); return h; }); helpers.push((function () { var h = new T.BoxHelper(bin, 0xF5A42C); boxes.add(layer(h, BOXES)); return h; })());
+
+    var cam = new T.PerspectiveCamera(38, 1, 0.05, 30); cam.position.set(1.12, 0.62, 0.92); cam.layers.enable(MAINONLY); cam.layers.enable(OBJ);
+    var orbit = new T.OrbitControls(cam, $('main')); orbit.target.set(0.3, 0.12, 0); orbit.enableDamping = true; orbit.minDistance = 0.4; orbit.maxDistance = 3.2; orbit.maxPolarAngle = 1.52; orbit.update();
+    // planner, after DimOS's viser Manipulation Panel: a target handle on the gripper, a ghost arm at the target, then plan, preview, execute
+    var gzT = new T.Object3D(); scene.add(gzT);
+    var gzs = [], plOn = false, gzDrag = false;
+    var ghostMat = new T.MeshStandardMaterial({ color: 0x7E9AFF, transparent: true, opacity: 0.36, depthWrite: false, roughness: 0.6, metalness: 0 });
+    var ghost = (function () {
+      var g = buildArm(armData); g.root.traverse(function (o) { if (o.isMesh) { o.material = ghostMat; o.castShadow = false; o.receiveShadow = false; } o.layers.set(MAINONLY); });
+      world.add(g.root); g.root.visible = false; var t = new T.Group(); t.quaternion.copy(tcp.quaternion); g.links.end_link.add(t); return { arm: g, tcp: t, q: null };
+    })();
+    var pl = { feasible: null, plan: null, anim: null, t: 0, dur: 3, speed: 1, mode: 'joint', status: 'Ready', line: null, cb: null };
+    function plNote() { if (pl.cb) pl.cb(); }
+    function withGhost(fn) { var a = arm, qq = q, t = tcp; arm = ghost.arm; q = ghost.q; tcp = ghost.tcp; try { return fn(); } finally { ghost.q = q; arm = a; q = qq; tcp = t; } }
+    function poseToS(pos, quat) {   // a pose in the view's frame back to x y z yaw pitch roll: R = Rz(yaw) Ry(pi - pitch) Rz(roll), z up
+      var p = world.worldToLocal(pos.clone()); S.x = p.x; S.y = p.y; S.z = p.z;
+      var m = new T.Matrix4().makeRotationFromQuaternion(world.quaternion.clone().invert().multiply(quat)).elements, b = Math.acos(Math.max(-1, Math.min(1, m[10])));
+      if (Math.sin(b) > 0.02) { S.yaw = T.MathUtils.radToDeg(Math.atan2(m[9], m[8])); S.roll = T.MathUtils.radToDeg(Math.atan2(m[6], -m[2])); }
+      else { S.yaw = T.MathUtils.radToDeg(Math.atan2(-m[1], -m[0])); S.roll = 0; }
+      S.pitch = 180 - T.MathUtils.radToDeg(b);
+    }
+    function clearPlan() { pl.plan = null; if (pl.line) { scene.remove(pl.line); pl.line.geometry.dispose(); pl.line = null; } }
+    function targetChanged() { clearPlan(); if (!pl.anim) pl.status = 'Ready'; plNote(); }
+    if (T.TransformControls) ['translate', 'rotate'].forEach(function (mode) {
+      var g = new T.TransformControls(cam, $('main')); g.attach(gzT); g.setMode(mode); g.setSpace('world'); g.setSize(mode === 'translate' ? 0.8 : 0.5); g.visible = false; g.enabled = false; scene.add(g);
+      g.addEventListener('dragging-changed', function (e) { gzDrag = e.value; orbit.enabled = !e.value; });
+      g.addEventListener('objectChange', targetChanged); gzs.push(g);
+    });
+    function showGz(on) { gzs.forEach(function (g) { g.visible = on; }); }
+    function toTcp() { tcp.getWorldPosition(gzT.position); tcp.getWorldQuaternion(gzT.quaternion); }
+    var planner = {
+      state: pl, limits: arm.chain.map(function (J) { return [J.j.lower, J.j.upper]; }), joints: function () { return ghost.q || q; },
+      setOn: function (on) { plOn = !!on; showGz(plOn); ghost.arm.root.visible = plOn; if (plOn) { ghost.q = q.slice(); toTcp(); pl.feasible = null; } pl.anim = null; clearPlan(); pl.status = 'Ready'; plNote(); },
+      current: function () { toTcp(); targetChanged(); },
+      setJoint: function (i, v) { if (!ghost.q) return; ghost.q[i] = v; withGhost(function () { applyQ(); arm.root.updateMatrixWorld(true); tcp.getWorldPosition(gzT.position); tcp.getWorldQuaternion(gzT.quaternion); }); targetChanged(); },
+      plan: function () {
+        if (!pl.feasible || pl.anim) return; clearPlan();
+        var q0 = q.slice(), q1 = ghost.q.slice(), N = 60, out = [], pts = [], worst = 0, p0 = new T.Vector3(), r0 = new T.Quaternion(); tcp.getWorldPosition(p0); tcp.getWorldQuaternion(r0);
+        var p1 = gzT.position.clone(), r1 = gzT.quaternion.clone();
+        withGhost(function () {
+          q = q0.slice();
+          for (var i = 0; i <= N; i++) {
+            var f = i / N, e = f < 0.5 ? 2 * f * f : 1 - Math.pow(-2 * f + 2, 2) / 2, k;
+            if (pl.mode === 'joint') { for (k = 0; k < n; k++) q[k] = q0[k] + (q1[k] - q0[k]) * e; }
+            else { tp.lerpVectors(p0, p1, e); tq.copy(r0).slerp(r1, e); var err = 0; for (k = 0; k < 10; k++) err = ikStep(); worst = Math.max(worst, err); }
+            applyQ(); arm.root.updateMatrixWorld(true); out.push(q.slice()); tcp.getWorldPosition(v3); pts.push(v3.x, v3.y, v3.z);
+          }
+          q = q1.slice(); applyQ(); arm.root.updateMatrixWorld(true);
+        });
+        if (worst > 0.012) { pl.status = 'No Cartesian path to the target'; plNote(); return; }
+        var g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pts, 3));
+        pl.line = new T.Line(g, new T.LineBasicMaterial({ color: 0x7E9AFF })); pl.line.layers.set(MAINONLY); scene.add(pl.line);
+        pl.plan = out; pl.status = 'Planned'; plNote();
+      },
+      preview: function () { if (!pl.plan || pl.anim) return; pl.anim = 'preview'; pl.t = 0; pl.dur = 3; pl.status = 'Previewing'; plNote(); },
+      execute: function () { if (!pl.plan || pl.anim) return; cancelSeq(); pl.anim = 'exec'; pl.t = 0; pl.dur = 2.6 / pl.speed; pl.status = 'Executing'; plNote(); },
+      cancel: function () {
+        if (pl.anim === 'exec') { tcp.getWorldPosition(v3); tcp.getWorldQuaternion(cq); poseToS(v3, cq); clearPlan(); }
+        if (pl.anim === 'preview' && pl.plan) { var last = pl.plan[pl.plan.length - 1]; withGhost(function () { q = last.slice(); applyQ(); }); }
+        pl.anim = null; pl.status = pl.plan ? 'Planned' : 'Ready'; plNote();
+      },
+      clear: function () { clearPlan(); pl.status = 'Ready'; plNote(); }
+    };
+    function plTick(dt) {
+      if (!plOn) return;
+      gzs.forEach(function (g) { g.enabled = !agentBusy && !pl.anim; });
+      if (pl.anim) {
+        pl.t += dt; var f = Math.min(1, pl.t / pl.dur), x = f * (pl.plan.length - 1), i0 = Math.floor(x), a = pl.plan[i0], b = pl.plan[Math.min(pl.plan.length - 1, i0 + 1)], w = x - i0, k;
+        if (pl.anim === 'preview') withGhost(function () { for (var j = 0; j < n; j++) q[j] = a[j] + (b[j] - a[j]) * w; applyQ(); });
+        else { for (k = 0; k < n; k++) q[k] = a[k] + (b[k] - a[k]) * w; applyQ(); arm.root.updateMatrixWorld(true); }
+        if (f >= 1) { if (pl.anim === 'exec') { poseToS(gzT.position, gzT.quaternion); clearPlan(); pl.status = 'Ready'; } else pl.status = 'Planned'; pl.anim = null; plNote(); }
+        return;
+      }
+      var err = withGhost(function () { tp.copy(gzT.position); tq.copy(gzT.quaternion); var e = 0; for (var i = 0; i < 4; i++) e = ikStep(); applyQ(); return e; });
+      var ok = err < 0.008; if (ok !== pl.feasible) { pl.feasible = ok; ghostMat.color.set(ok ? 0x7E9AFF : 0xF52C54); plNote(); }
+    }
+    function resize() {
+      var list = [[main, $('mainbox'), cam]]; views.forEach(function (v) { if (v.on && v.r) list.push([v.r, v.box, v.cam]); });
+      list.forEach(function (r) { var w = r[1].clientWidth, h = r[1].clientHeight; if (!w || !h) return; r[0].setSize(w, h, false); r[2].aspect = w / h; r[2].updateProjectionMatrix(); });
+    }
+    if (window.ResizeObserver) { var ro = new ResizeObserver(resize); ro.observe($('mainbox')); views.forEach(function (v) { ro.observe(v.box); }); }
+    window.addEventListener('resize', resize);
+    var bg = new T.Color();
+    function paint() {
+      bg.set(cssv('--view') || '#161a20'); var lin = bg.clone().convertSRGBToLinear();
+      lin.multiplyScalar(1.9); scene.background = lin; scene.fog.color.copy(lin);
+      frMat.color.set(cssv('--frustum') || cssv('--accent') || '#7E9AFF').convertSRGBToLinear();
+    }
+    function setReal(real) { boxes.visible = real; if (real) { cam.layers.disable(OBJ); cam.layers.enable(BOXES); } else { cam.layers.enable(OBJ); cam.layers.disable(BOXES); } paint(); }
+    if (window.matchMedia) window.matchMedia('(prefers-color-scheme: light)').addEventListener('change', function () { setTimeout(paint, 0); });
+    new MutationObserver(function () { setTimeout(paint, 0); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+
+    /* inverse kinematics: damped least squares on the real joint chain, position and orientation */
+    var n = arm.chain.length, q = arm.chain.map(function () { return 0; });
+    var tq = new T.Quaternion(), tp = new T.Vector3(), cq = new T.Quaternion(), cp = new T.Vector3(), eq = new T.Quaternion(), ax = new T.Vector3(), jp = new T.Vector3(), v3 = new T.Vector3();
+    var qy = new T.Quaternion(), qp = new T.Quaternion(), qr = new T.Quaternion(), Zax = new T.Vector3(0, 0, 1), Yax = new T.Vector3(0, 1, 0), WR = 0.25;
+    function applyQ() { for (var i = 0; i < n; i++) arm.setQ(arm.chain[i].j.name, q[i]); arm.setQ('finger_left', S.grip * 0.045); }
+    function target() {
+      qy.setFromAxisAngle(Zax, T.MathUtils.degToRad(S.yaw)); qp.setFromAxisAngle(Yax, Math.PI - T.MathUtils.degToRad(S.pitch)); qr.setFromAxisAngle(Zax, T.MathUtils.degToRad(S.roll));
+      tq.copy(world.quaternion).multiply(qy).multiply(qp).multiply(qr); tp.set(S.x, S.y, S.z).applyQuaternion(world.quaternion);
+    }
+    function solveLin(A, b) {   // Gauss with pivoting, 6 x 6
+      var N = b.length, i, j, k;
+      for (i = 0; i < N; i++) {
+        var p = i; for (j = i + 1; j < N; j++) if (Math.abs(A[j][i]) > Math.abs(A[p][i])) p = j;
+        var t = A[i]; A[i] = A[p]; A[p] = t; var tb = b[i]; b[i] = b[p]; b[p] = tb;
+        var d = A[i][i] || 1e-9;
+        for (j = i + 1; j < N; j++) { var f = A[j][i] / d; b[j] -= f * b[i]; for (k = i; k < N; k++) A[j][k] -= f * A[i][k]; }
+      }
+      var x = new Array(N);
+      for (i = N - 1; i >= 0; i--) { var s = b[i]; for (k = i + 1; k < N; k++) s -= A[i][k] * x[k]; x[i] = s / (A[i][i] || 1e-9); }
+      return x;
+    }
+    function ikStep() {
+      applyQ(); arm.root.updateMatrixWorld(true);
+      tcp.getWorldPosition(cp); tcp.getWorldQuaternion(cq);
+      eq.copy(tq).multiply(cq.invert()); if (eq.w < 0) { eq.x = -eq.x; eq.y = -eq.y; eq.z = -eq.z; eq.w = -eq.w; }
+      var ang = 2 * Math.acos(Math.min(1, eq.w)), sn = Math.sqrt(1 - Math.min(1, eq.w * eq.w)), rx = 0, ry = 0, rz = 0;
+      if (sn > 1e-6) { rx = eq.x / sn * ang; ry = eq.y / sn * ang; rz = eq.z / sn * ang; }
+      var e = [tp.x - cp.x, tp.y - cp.y, tp.z - cp.z, rx * WR, ry * WR, rz * WR];
+      var J = [[], [], [], [], [], []], i, a, b;
+      for (i = 0; i < n; i++) {
+        var node = arm.chain[i].node; ax.copy(arm.chain[i].axis).transformDirection(node.matrixWorld); node.getWorldPosition(jp);
+        v3.copy(cp).sub(jp); v3.crossVectors(ax, v3);
+        J[0][i] = v3.x; J[1][i] = v3.y; J[2][i] = v3.z; J[3][i] = ax.x * WR; J[4][i] = ax.y * WR; J[5][i] = ax.z * WR;
+      }
+      var A = [], lam = 0.0016;
+      for (a = 0; a < 6; a++) { A[a] = []; for (b = 0; b < 6; b++) { var s = 0; for (i = 0; i < n; i++) s += J[a][i] * J[b][i]; A[a][b] = s + (a === b ? lam : 0); } }
+      var y = solveLin(A, e.slice()), mx = 0, dq = [];
+      for (i = 0; i < n; i++) { var d = 0; for (a = 0; a < 6; a++) d += J[a][i] * y[a]; dq[i] = d; mx = Math.max(mx, Math.abs(d)); }
+      var sc = mx > 0.18 ? 0.18 / mx : 1;
+      for (i = 0; i < n; i++) { var jj = arm.chain[i].j; q[i] = Math.max(jj.lower, Math.min(jj.upper, q[i] + dq[i] * sc)); }
+      return Math.hypot(e[0], e[1], e[2]) + Math.hypot(e[3], e[4], e[5]);
+    }
+    function solve(iter) { target(); var err = 0; for (var i = 0; i < iter; i++) err = ikStep(); applyQ(); arm.root.updateMatrixWorld(true); return err; }
+    (function seed() {   // a few starts; keep the one that reaches home with the elbow highest
+      var best = null, seeds = [[0, -1.2, -1.6, 0.4, 0, 0], [0, -0.8, -2.0, 0.8, 0, 0], [0, -1.6, -1.2, -0.4, 0, 0], [0, -2.0, -2.2, 0, 0, 0], [0, -0.5, -1.0, 1.0, 0, 0]];
+      seeds.forEach(function (s0) {
+        q = s0.slice(0, n); while (q.length < n) q.push(0);
+        var err = solve(120); arm.links.link3.getWorldPosition(v3);
+        var score = (err < 0.004 ? 10 : 0) + v3.y - err * 20;
+        if (!best || score > best.s) best = { s: score, q: q.slice() };
+      });
+      q = best.q; solve(10);
+    })();
+    function clampS() {
+      S.z = Math.max(0.012, Math.min(0.66, S.z)); S.pitch = Math.max(-30, Math.min(120, S.pitch)); S.roll = Math.max(-175, Math.min(175, S.roll)); S.yaw = Math.max(-160, Math.min(160, S.yaw));
+      var r = Math.hypot(S.x, S.y); if (r > 0.7) { S.x *= 0.7 / r; S.y *= 0.7 / r; }
+    }
+
+    /* grasping: the fingers stop on an object and carry it; opening lets it fall onto the table or into the bin */
+    var wp = new T.Vector3(), op = new T.Vector3(), lastGrip = 1;
+    function heldObj() { return objs.find(function (o) { return o.held; }); }
+    function gripLogic() {
+      var h = heldObj(), closing = S.grip < lastGrip - 1e-5;
+      if (!h && closing) {
+        tcp.getWorldPosition(wp);
+        objs.forEach(function (o) {
+          if (h) return; o.node.getWorldPosition(op); world.worldToLocal(op); var t = world.worldToLocal(wp.clone());
+          if (Math.hypot(op.x - t.x, op.y - t.y) < 0.035 && t.z > op.z + o.graspZ - 0.045 && t.z < op.z + o.graspZ + 0.03 && S.grip <= o.gripW) { tcp.attach(o.node); o.held = true; o.fall = null; h = o; }
+        });
+      }
+      if (h) {
+        if (S.grip > h.gripW + 0.1) {
+          world.attach(h.node); h.held = false;
+          var p = h.node.position; h.inBin = Math.abs(p.x - BIN.x) < BIN.hx - 0.015 && Math.abs(p.y - BIN.y) < BIN.hy - 0.015;
+          h.fall = h.inBin ? BIN.floor : 0; var yaw = new T.Euler().setFromQuaternion(h.node.quaternion, 'ZYX').z; h.node.rotation.set(0, 0, yaw);
+        } else S.grip = Math.max(S.grip, h.gripW);
+      }
+      lastGrip = S.grip;
+      objs.forEach(function (o) { if (o.fall === null) return; o.node.position.z += (o.fall - o.node.position.z) * 0.3; if (Math.abs(o.node.position.z - o.fall) < 0.0006) { o.node.position.z = o.fall; o.fall = null; } });
+    }
+    function objWorld(o) { o.node.getWorldPosition(op); world.worldToLocal(op); return op.clone(); }
+
+    /* snapshots: what a recording stores per sample, and what replay puts back */
+    var wqi = world.quaternion.clone().invert(), oq = new T.Quaternion();
+    function snap() {
+      return { q: q.slice(), g: S.grip, o: objs.map(function (o) { o.node.getWorldPosition(op); world.worldToLocal(op); o.node.getWorldQuaternion(oq); oq.premultiply(wqi); return [op.x, op.y, op.z, oq.x, oq.y, oq.z, oq.w]; }) };
+    }
+    function show(a, b, f) {
+      for (var i = 0; i < n; i++) q[i] = a.q[i] + (b.q[i] - a.q[i]) * f;
+      S.grip = a.g + (b.g - a.g) * f; applyQ();
+      objs.forEach(function (o, i) { if (o.node.parent !== world) world.attach(o.node); var A = a.o[i], B = b.o[i]; o.node.position.set(A[0] + (B[0] - A[0]) * f, A[1] + (B[1] - A[1]) * f, A[2] + (B[2] - A[2]) * f); o.node.quaternion.set(A[3], A[4], A[5], A[6]).slerp(oq.set(B[3], B[4], B[5], B[6]), f); });
+      arm.root.updateMatrixWorld(true);
+    }
+    function saveLive() { return { S: Object.assign({}, S), snap: snap(), held: objs.map(function (o) { return o.held; }), inBin: objs.map(function (o) { return o.inBin; }) }; }
+    function restoreLive(L) { Object.assign(S, L.S); show(L.snap, L.snap, 0); objs.forEach(function (o, i) { o.held = L.held[i]; o.inBin = L.inBin[i]; o.fall = null; if (o.held) tcp.attach(o.node); }); lastGrip = S.grip; }
+    function resetObjects() { objs.forEach(function (o) { world.attach(o.node); o.node.position.set(o.home[0], o.home[1], 0); o.node.rotation.set(0, 0, o.home[2]); o.held = false; o.inBin = false; o.fall = null; }); }
+
+    /* one step of the live world */
+    function step(dt) {
+      if (pl.anim === 'exec') { gripLogic(); return; }   // the planner's trajectory has the arm
+      if (seq.list.length || seq.done) stepSeq(dt);
+      else if (!agentBusy) {
+        var lin = 0.16 * dt, rot = 60 * dt, sh = keys.shift;
+        if (!sh) { if (keys.w) S.x += lin; if (keys.s) S.x -= lin; if (keys.a) S.y += lin; if (keys.d) S.y -= lin; if (keys.q) S.z += lin; if (keys.e) S.z -= lin; }
+        else { if (keys.w) S.pitch += rot; if (keys.s) S.pitch -= rot; if (keys.a) S.yaw += rot; if (keys.d) S.yaw -= rot; if (keys.q) S.roll += rot; if (keys.e) S.roll -= rot; }
+      }
+      clampS(); solve(5); gripLogic();
+    }
+
+    /* detections drawn over the wrist picture */
+    var dets = objs.concat([{ label: 'bin', node: bin, graspZ: BIN.h }]).map(function (o) { var e = el('span', 'det', o.label); e.hidden = true; views[0].box.appendChild(e); return { o: o, e: e }; });
+    var showDet = false, v = new T.Vector3();
+    function placeDets() {
+      var w = views[0].box.clientWidth, h = views[0].box.clientHeight;
+      dets.forEach(function (d) {
+        if (!showDet || !views[0].on) { d.e.hidden = true; return; }
+        d.o.node.getWorldPosition(v); v.y += d.o.graspZ; v.project(wcam);
+        var vis = v.z > -1 && v.z < 1 && Math.abs(v.x) < 0.94 && Math.abs(v.y) < 0.88; d.e.hidden = !vis;
+        if (vis) { d.e.style.left = ((v.x + 1) / 2 * w) + 'px'; d.e.style.top = ((1 - v.y) / 2 * h) + 'px'; }
+      });
+    }
+    function renderWrist() { showGz(false); views.forEach(function (v) { if (v.on && v.r) { scene.environment = v.env; v.r.render(scene, v.cam); } }); showGz(plOn); }
+    function thumb() { if (!views[0].on) return ''; renderWrist(); try { var c = document.createElement('canvas'); c.width = 240; c.height = 180; var sw = views[0].cv.width, sh = views[0].cv.height, tw = Math.min(sw, sh * 4 / 3), th = tw * 3 / 4; c.getContext('2d').drawImage(views[0].cv, (sw - tw) / 2, (sh - th) / 2, tw, th, 0, 0, 240, 180); return c.toDataURL('image/jpeg', 0.78); } catch (e) { return ''; } }
+
+    var last = performance.now(), poseT = 0, recAcc = 0;
+    function frame(now) {
+      requestAnimationFrame(frame);
+      var dt = Math.min(0.05, (now - last) / 1000); last = now;
+      if (replay) {
+        if (replay.playing) { replay.t += dt; if (replay.t >= replay.ep.secs) { replay.t = replay.ep.secs; replay.playing = false; $('rp-play').textContent = 'Play again'; } }
+        var sm = replay.ep.samples, ft = Math.min(sm.length - 1.001, Math.max(0, replay.t * 20)), i0 = Math.floor(ft);
+        show(sm[i0], sm[Math.min(sm.length - 1, i0 + 1)], ft - i0);
+        if (document.activeElement !== $('rp-seek')) $('rp-seek').value = Math.round(replay.t / replay.ep.secs * 1000);
+        $('rp-time').textContent = fmt(replay.t) + ' / ' + fmt(replay.ep.secs);
+      } else {
+        step(dt); plTick(dt);
+        if (recording) { recAcc += dt; while (recAcc >= 0.05) { recAcc -= 0.05; recording.samples.push(snap()); } }
+      }
+      helpers.forEach(function (h) { h.update(); });
+      orbit.update(); scene.environment = envMain; main.render(scene, cam); renderWrist(); placeDets();
+      if (now - poseT > 110) {
+        poseT = now; var h = heldObj();
+        $('pose').innerHTML = '<span>x <b>' + S.x.toFixed(3) + '</b></span><span>y <b>' + S.y.toFixed(3) + '</b></span><span>z <b>' + S.z.toFixed(3) + '</b></span><span>roll <b>' + S.roll.toFixed(0) + '°</b></span><span>pitch <b>' + S.pitch.toFixed(0) + '°</b></span><span>yaw <b>' + S.yaw.toFixed(0) + '°</b></span><span style="grid-column:1 / -1">gripper <b>' + (h ? 'holding the ' + h.label : S.grip > 0.5 ? 'open' : 'closed') + '</b></span>';
+      }
+    }
+    /* example episodes: the scripted pick runs with nobody watching, sampled like a recording */
+    function offline(list) {
+      seq.list = list.slice(); seq.t = 0; seq.from = null; seq.done = null; var out = [snap()], guard = 0;
+      while (seq.list.length && guard++ < 4000) { step(0.05); out.push(snap()); }
+      for (var i = 0; i < 8; i++) { step(0.05); out.push(snap()); }
+      return out;
+    }
+    resize(); paint(); requestAnimationFrame(frame);
+    return { resize: resize, setReal: setReal, setCameras: setCameras, setMount: setMount, planner: planner, objs: objs, BIN: BIN, objWorld: objWorld, heldObj: heldObj, snap: snap, saveLive: saveLive, restoreLive: restoreLive, resetObjects: resetObjects, offline: offline, thumb: thumb, show: show,
+      setDet: function (on) { showDet = on; $('det-toggle').setAttribute('aria-pressed', String(on)); }, getDet: function () { return showDet; }, solve: solve };
+  }
+  $('det-toggle').addEventListener('click', function () { if (world3) world3.setDet(!world3.getDet()); });
+
+  /* ───────── motions shared by the keyboard and the agent ───────── */
+  function pickMoves(o) {
+    var p = world3.objWorld(o), yaw = T.MathUtils.radToDeg(Math.atan2(p.y, p.x));
+    return [{ to: { grip: 1 }, dur: 0.25 }, { to: { x: p.x, y: p.y, z: p.z + o.graspZ + 0.11, pitch: 0, yaw: yaw, roll: 0 }, dur: 1.2 }, { to: { z: p.z + o.graspZ }, dur: 0.7 }, { to: { grip: 0 }, dur: 0.4 }, { wait: 0.15 }, { to: { z: p.z + o.graspZ + 0.17 }, dur: 0.8 }];
+  }
+  function binMoves() { var B = world3.BIN; return [{ to: { x: B.x, y: B.y, z: 0.26, pitch: 0, yaw: 0, roll: 0 }, dur: 1.2 }, { to: { z: 0.17 }, dur: 0.5 }, { to: { grip: 1 }, dur: 0.35 }, { wait: 0.3 }, { to: Object.assign({}, HOME), dur: 1.1 }]; }
+  function setEstop(on) {
+    estop = on; if (on) { cancelSeq(); if (world3) world3.planner.cancel(); keys = {}; document.querySelectorAll('.k.on[data-k]').forEach(function (k) { k.classList.remove('on'); }); if (agentBusy) say('ai', 'E-STOP. The arm is held where it is.'); }
+    if (on) app.dataset.estop = '1'; else delete app.dataset.estop;
+    $('stop').textContent = on ? 'CLEAR E-STOP' : 'E-STOP'; band();
+  }
+  $('stop').addEventListener('click', function () { setEstop(!estop); });
+  $('home').addEventListener('click', function () { if (!agentBusy && !replay) run([{ to: Object.assign({}, HOME), dur: 1 }]); });
+
+  /* keyboard teleop: W A S D Q E move, the same keys with Shift rotate, [ and ] work the gripper */
+  var TELE = 'wasdqe';
+  function typing(e) { var t = e.target; return t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT'); }
+  function blocked() { return !launched || estop || replay || !$('save').hidden || !$('sheet').hidden || !$('setup').hidden || !$('leave').hidden || !$('lrx').hidden; }
+  function press(k, down) {
+    if (k === '[' || k === ']') { if (down && !agentBusy && !replay) run([{ to: { grip: k === '[' ? 1 : 0 }, dur: 0.3 }]); }
+    else keys[k] = down;
+    var b = document.querySelector('.k[data-k="' + k + '"]'); if (b) b.classList.toggle('on', down);
+    if (k === 'shift') $('kpad').classList.toggle('rot', down);
+  }
+  window.addEventListener('keydown', function (e) {
+    if (typing(e) || e.metaKey || e.ctrlKey || e.altKey || blocked()) return;
+    var k = e.key.toLowerCase();
+    if (k === 'shift' || k === '[' || k === ']' || (k.length === 1 && TELE.indexOf(k) >= 0)) { if (!e.repeat) press(k, true); }
+  });
+  window.addEventListener('keyup', function (e) { var k = e.key.toLowerCase(); if (k === 'shift' || k === '[' || k === ']' || (k.length === 1 && TELE.indexOf(k) >= 0)) press(k, false); });
+  window.addEventListener('blur', function () { Object.keys(keys).forEach(function (k) { press(k, false); }); });
+  document.querySelectorAll('.k[data-k]').forEach(function (b) {
+    var k = b.dataset.k;
+    if (k === 'shift') { b.addEventListener('click', function () { press('shift', !keys.shift); }); return; }
+    b.addEventListener('pointerdown', function (e) { e.preventDefault(); if (!blocked()) press(k, true); });
+    ['pointerup', 'pointerleave', 'pointercancel'].forEach(function (ev) { b.addEventListener(ev, function () { press(k, false); }); });
+  });
+  document.querySelectorAll('[data-tab]').forEach(function (b) { b.addEventListener('click', function () { document.querySelectorAll('[data-tab]').forEach(function (x) { x.setAttribute('aria-selected', String(x === b)); }); document.querySelectorAll('[data-body]').forEach(function (x) { x.hidden = x.dataset.body !== b.dataset.tab; }); if (world3) { world3.planner.setOn(b.dataset.tab === 'gz'); if (b.dataset.tab === 'gz') plJoints(); } }); });
+  function plUI() {
+    if (!world3) return; var p = world3.planner.state, busy = !!p.anim;
+    $('pl-state').textContent = p.status; $('pl-feas').textContent = p.feasible === null ? 'unknown' : p.feasible ? 'feasible' : 'infeasible';
+    $('pl-plan').disabled = !p.feasible || busy; $('pl-preview').disabled = !p.plan || busy; $('pl-exec').disabled = !p.plan || busy;
+    var qs = world3.planner.joints(); document.querySelectorAll('#pl-joints input').forEach(function (r, i) { if (document.activeElement !== r) r.value = qs[i]; });
+  }
+  function plJoints() {
+    if ($('pl-joints').children.length) { plUI(); return; }
+    world3.planner.limits.forEach(function (lim, i) {
+      var row = el('div', 'vrow'), lab = el('label', 'muted', 'joint' + (i + 1)), r = document.createElement('input');
+      r.type = 'range'; r.min = lim[0]; r.max = lim[1]; r.step = 0.01; r.id = 'pl-j' + i; lab.htmlFor = r.id; r.value = world3.planner.joints()[i];
+      r.addEventListener('input', function () { world3.planner.setJoint(i, +r.value); }); row.appendChild(lab); row.appendChild(r); $('pl-joints').appendChild(row);
+    });
+  }
+  $('pl-preset').addEventListener('change', function () { if ($('pl-preset').value === 'Current' && world3) world3.planner.current(); $('pl-preset').selectedIndex = 0; });
+  $('pl-speed').addEventListener('input', function () { if (world3) world3.planner.state.speed = +$('pl-speed').value; $('pl-speed-v').textContent = (+$('pl-speed').value).toFixed(2); });
+  $('pl-mode').addEventListener('change', function () { if (world3) { world3.planner.state.mode = $('pl-mode').value; world3.planner.clear(); } });
+  $('pl-plan').addEventListener('click', function () { if (world3) world3.planner.plan(); });
+  $('pl-preview').addEventListener('click', function () { if (world3) world3.planner.preview(); });
+  $('pl-exec').addEventListener('click', function () { if (world3 && !replay && !estop) world3.planner.execute(); });
+  $('pl-cancel').addEventListener('click', function () { if (world3) world3.planner.cancel(); });
+  $('pl-clear').addEventListener('click', function () { if (world3) world3.planner.clear(); });
+  $('vr-fake').addEventListener('click', function () { $('vr-wait').hidden = true; $('vr-on').hidden = false; });
+
+  /* ───────── mode: simulation or real hardware ───────── */
+  function band() {
+    var real = app.dataset.mode === 'real';
+    var rec = !!recording, busy = !!replay || rec || estop;
+    if (replay) { $('band-what').textContent = 'REPLAY'; $('band-say').textContent = replay.ep.name + ' · ' + replay.task; }
+    else if (estop) { $('band-what').textContent = 'E-STOP'; $('band-say').textContent = 'Everything is stopped and the arm is held. Clear E-STOP to continue.'; }
+    else if (rec) { $('band-what').textContent = 'RECORDING'; $('band-say').textContent = 'Episode ' + (tasks[cur].eps.length + 1) + ' · ' + tasks[cur].name; }
+    else { $('band-what').textContent = real ? 'REAL HARDWARE' : 'SIMULATION'; $('band-say').textContent = real ? 'The arm on your desk moves. (Preview of this mode in the mockup.)' : 'MuJoCo'; }
+    $('rp').hidden = !replay; $('rcb').hidden = !rec || estop; $('band-sp').hidden = busy; $('band-hw').hidden = busy || real; $('to-real').hidden = busy || real; $('to-sim').hidden = busy || !real;
+    for (var ti = 0; ti < 4; ti++) $('camtag' + ti).hidden = !replay;   // the band already says simulation, real or recording; only a replayed picture needs its own mark
+    $('view-sub').textContent = replay ? 'recorded joint states' : real ? 'robot state + detected objects' : 'MuJoCo state';
+  }
+  function flash(text) { var f = el('div', 'flash'); f.appendChild(el('div', '', text)); app.appendChild(f); setTimeout(function () { f.remove(); }, 1050); }
+  function setMode(m) {
+    if (app.dataset.mode === m) return; app.dataset.mode = m; var real = m === 'real';
+    band(); flash(real ? 'REAL HARDWARE' : 'SIMULATION'); if (world3) world3.setReal(real);
+  }
+  $('to-sim').addEventListener('click', function () { setMode('sim'); });
+  $('to-real').addEventListener('click', function () { if (app.dataset.mode !== 'real' && !replay) { $('sheet').hidden = false; $('hold').focus(); } });
+  $('stay').addEventListener('click', function () { $('sheet').hidden = true; });
+  (function () {
+    var t0 = 0, raf = 0;
+    function tick() { var p = Math.min(1, (performance.now() - t0) / 1200); $('hold-fill').style.width = (p * 100) + '%'; if (p >= 1) { cancel(); $('sheet').hidden = true; setMode('real'); return; } raf = requestAnimationFrame(tick); }
+    function start(e) { if (raf) return; if (e) e.preventDefault(); t0 = performance.now(); raf = requestAnimationFrame(tick); }
+    function cancel() { cancelAnimationFrame(raf); raf = 0; $('hold-fill').style.width = '0'; }
+    var h = $('hold'); h.addEventListener('pointerdown', start); ['pointerup', 'pointerleave'].forEach(function (e) { h.addEventListener(e, cancel); });
+    h.addEventListener('keydown', function (e) { if (e.key === ' ' || e.key === 'Enter') start(e); }); h.addEventListener('keyup', cancel);
+  })();
+
+  /* ───────── recording, saving, the recordings list, replay ───────── */
+  var recTimer = 0, pending = null;
+  function setupSlug() { return slug(proj ? proj.name : 'project'); }
+  function recUI(on) {
+    if (on) app.dataset.rec = '1'; else delete app.dataset.rec;
+    $('rec').classList.toggle('on', on); $('rec-txt').textContent = on ? 'Finish episode' : 'Record episode'; $('rec-time').textContent = '0:00'; band();
+  }
+  function toggleRec() {
+    if (!world3 || replay) return;
+    if (!recording) {
+      recording = { t0: performance.now(), samples: [world3.snap()] };
+      recUI(true);
+      recTimer = setInterval(function () { $('rec-time').textContent = fmt((performance.now() - recording.t0) / 1000); }, 250);
+    } else {
+      clearInterval(recTimer);
+      var secs = Math.max(0.1, (recording.samples.length - 1) / 20);
+      pending = { samples: recording.samples, secs: secs, bytes: secs * bytesPerS(), thumb: world3.thumb(), when: new Date() };
+      recording = null; recUI(false);
+      var name = 'Episode ' + (tasks[cur].eps.length + 1);
+      $('save-name').value = name; $('save-note').value = ''; $('save-thumb').src = pending.thumb;
+      $('sv-task').textContent = tasks[cur].name; $('sv-dur').textContent = secs.toFixed(1) + ' s'; $('sv-size').textContent = mb(pending.bytes);
+      $('sv-streams').innerHTML = '';
+      streams().forEach(function (s) { var tr = document.createElement('tr'); [s[0], s[1], s[2] + ' Hz', Math.round(s[2] * secs).toLocaleString('en-US')].forEach(function (c) { tr.appendChild(el('td', '', c)); }); $('sv-streams').appendChild(tr); });
+      pathFor(name); $('save').hidden = false; $('save-name').focus(); $('save-name').select();
+    }
+  }
+  $('rec').addEventListener('click', toggleRec); $('rec-finish').addEventListener('click', toggleRec);
+  $('rec-discard').addEventListener('click', function () { if (!recording) return; clearInterval(recTimer); recording = null; recUI(false); });
+  function pathFor(name) { $('sv-path').textContent = '~/.dimos/recordings/' + setupSlug() + '/' + slug(tasks[cur].name) + '/' + slug(name) + '.db'; }
+  $('save-name').addEventListener('input', function () { pathFor($('save-name').value || 'episode'); });
+  $('save-no').addEventListener('click', function () { pending = null; $('save').hidden = true; });
+  var cloud = { on: false };
+  function cloudUI() { $('cloud-btn').textContent = cloud.on ? 'Dimensional Cloud: signed in' : 'Sign in to Dimensional Cloud'; $('save-up').disabled = !cloud.on; $('save-up').title = cloud.on ? '' : 'Sign in to Dimensional Cloud to upload'; }
+  $('cloud-btn').addEventListener('click', function () { cloud.on = !cloud.on; cloudUI(); renderRecs(); });
+  function upload(e) {
+    if (!cloud.on || e.cloud) return; e.cloud = 'up'; e.up = 0; renderRecs();
+    var t = setInterval(function () { e.up += 0.07; if (e.up >= 1) { clearInterval(t); e.cloud = 'done'; } renderRecs(); }, 180);
+  }
+  $('save-up').addEventListener('click', function () { $('save-yes').click(); var e = tasks[cur].eps[tasks[cur].eps.length - 1]; upload(e); });
+  $('save-yes').addEventListener('click', function () {
+    tasks[cur].eps.push({ id: ++epSeq, name: $('save-name').value.trim() || 'Episode ' + (tasks[cur].eps.length + 1), note: $('save-note').value.trim(), secs: pending.secs, bytes: pending.bytes, thumb: pending.thumb, when: pending.when, samples: pending.samples });
+    pending = null; $('save').hidden = true; renderRecs();
+  });
+  $('r-task').addEventListener('change', renderRecs); $('r-sort').addEventListener('change', renderRecs);
+  function renderRecs() {
+    var all = $('r-task').value === 'all', rows = [];
+    tasks.forEach(function (t, ti) { if (all || ti === cur) t.eps.forEach(function (e) { rows.push({ e: e, t: t }); }); });
+    var by = $('r-sort').value;
+    rows.sort(function (a, b) { return by === 'size' ? b.e.bytes - a.e.bytes : by === 'duration' ? b.e.secs - a.e.secs : by === 'name' ? a.e.name.localeCompare(b.e.name, undefined, { numeric: true }) : b.e.when - a.e.when || b.e.id - a.e.id; });
+    $('recs-sub').textContent = rows.length + (rows.length === 1 ? ' episode' : ' episodes');
+    $('r-path').textContent = '~/.dimos/recordings/' + setupSlug() + '/' + (all ? '' : slug(tasks[cur].name) + '/');
+    var list = $('rlist'); list.innerHTML = '';
+    if (!rows.length) { list.appendChild(el('div', 'empty', 'No episodes for this task yet. Press Record episode, do the task once, then Finish.')); return; }
+    if (by === 'date') list.appendChild(el('div', 'rsec', 'Today'));
+    rows.forEach(function (r) {
+      var e = r.e, row = el('div', 'rrow' + (replay && replay.ep === e ? ' playing' : ''));
+      var im = document.createElement('img'); im.alt = ''; if (e.thumb) im.src = e.thumb; row.appendChild(im);
+      var mid = el('div', ''); mid.style.minWidth = '0';
+      var nm = el('div', 'nm'); nm.appendChild(el('span', '', e.name)); if (all) nm.appendChild(el('span', 'tg', r.t.name)); if (e.example) nm.appendChild(el('span', 'tg', 'example')); mid.appendChild(nm);
+      mid.appendChild(el('div', 'meta', e.when.toTimeString().slice(0, 5) + ' · ' + e.secs.toFixed(1) + ' s · ' + mb(e.bytes) + ' · ' + streams().length + ' streams · 0 warnings' + (e.cloud === 'up' ? ' · uploading ' + Math.round(Math.min(1, e.up) * 100) + '%' : e.cloud === 'done' ? ' · in cloud' : '')));
+      if (e.note) mid.appendChild(el('div', 'note', e.note));
+      row.appendChild(mid);
+      var acts = el('div', 'acts'), cu = el('button', 'ib' + (e.cloud === 'done' ? ' ok' : '')); cu.innerHTML = e.cloud === 'done' ? ICON.done : ICON.up; cu.disabled = !cloud.on || e.cloud === 'up';
+      cu.title = e.cloud === 'done' ? 'In Dimensional Cloud' : cloud.on ? 'Upload to Dimensional Cloud' : 'Sign in to Dimensional Cloud to upload'; cu.setAttribute('aria-label', cu.title + ': ' + e.name); cu.addEventListener('click', function () { upload(e); }); acts.appendChild(cu);
+      var pl = el('button', 'ib'); pl.innerHTML = ICON.play; pl.setAttribute('aria-label', 'Replay ' + e.name); pl.addEventListener('click', function () { startReplay(e, r.t); }); acts.appendChild(pl);
+      var mo = el('button', 'ib'); mo.innerHTML = ICON.more; mo.setAttribute('aria-label', 'More for ' + e.name);
+      mo.addEventListener('click', function () {
+        openMenu(mo, function (m) {
+          item(m, 'Rename', function () { openMenu(mo, function (m2) { var f = document.createElement('form'); f.innerHTML = '<input type="text" aria-label="Name"><button class="btn pri" type="submit">Save</button>'; f.querySelector('input').value = e.name; f.addEventListener('submit', function (ev) { ev.preventDefault(); e.name = f.querySelector('input').value.trim() || e.name; closeMenu(); renderRecs(); band(); }); m2.appendChild(f); setTimeout(function () { f.querySelector('input').select(); }, 0); }); });
+          item(m, 'Edit note', function () { openMenu(mo, function (m2) { var f = document.createElement('form'); f.innerHTML = '<input type="text" aria-label="Note" placeholder="Note"><button class="btn pri" type="submit">Save</button>'; f.querySelector('input').value = e.note; f.addEventListener('submit', function (ev) { ev.preventDefault(); e.note = f.querySelector('input').value.trim(); closeMenu(); renderRecs(); }); m2.appendChild(f); setTimeout(function () { f.querySelector('input').focus(); }, 0); }); });
+          item(m, 'Duplicate', function () { r.t.eps.push(Object.assign({}, e, { id: ++epSeq, name: e.name + ' copy', when: new Date(), example: false })); renderRecs(); });
+          m.appendChild(el('div', 'sep'));
+          ['Open in Replayer', 'Open in Rerun', 'Open in Foxglove', 'Convert to .mcap', 'Export to LeRobot', 'Show file'].forEach(function (t) { item(m, t, function () {}, '', 'Desktop'); });
+          m.appendChild(el('div', 'sep'));
+          item(m, e.cloud === 'done' ? 'Uploaded to Dimensional Cloud' : 'Upload to Dimensional Cloud', function () { upload(e); }, '', cloud.on ? '' : 'sign in').disabled = !cloud.on || !!e.cloud;
+          item(m, 'View in Dimensional Cloud', function () {}, '', e.cloud === 'done' ? '↗' : 'not uploaded').disabled = e.cloud !== 'done';
+          m.appendChild(el('div', 'sep'));
+          item(m, 'Delete', function () { if (replay && replay.ep === e) stopReplay(); r.t.eps.splice(r.t.eps.indexOf(e), 1); renderRecs(); }, 'danger');
+        });
+      });
+      acts.appendChild(mo); row.appendChild(acts); list.appendChild(row);
+    });
+  }
+  function startReplay(e, t) {
+    if (!world3 || recording) return; cancelSeq(); setBusy(false);
+    var live = replay ? replay.live : world3.saveLive();
+    replay = { ep: e, task: t.name, t: 0, playing: true, live: live };
+    app.dataset.replay = '1'; $('rp-play').textContent = 'Pause'; band(); renderRecs(); lock(true); if (!$('rp').dataset.shown) flash('REPLAY'); $('rp').dataset.shown = '1';
+  }
+  function stopReplay() { if (!replay) return; world3.restoreLive(replay.live); replay = null; delete app.dataset.replay; delete $('rp').dataset.shown; band(); renderRecs(); lock(false); }
+  function lock(on) { $('say-in').disabled = on; $('say-in').placeholder = on ? 'Replaying a recording' : 'Ask or tell the robot'; $('rec').disabled = on; $('owner-txt').textContent = on ? 'Replaying: teleop is off' : 'You have the arm'; $('owner').classList.toggle('busy', on); }
+  $('rp-exit').addEventListener('click', stopReplay);
+  $('rp-play').addEventListener('click', function () { if (!replay) return; if (replay.t >= replay.ep.secs) replay.t = 0; replay.playing = !replay.playing || replay.t === 0; $('rp-play').textContent = replay.playing ? 'Pause' : 'Play'; });
+  $('rp-seek').addEventListener('input', function () { if (replay) { replay.t = $('rp-seek').value / 1000 * replay.ep.secs; replay.playing = false; $('rp-play').textContent = 'Play'; } });
+
+  /* ───────── saved poses ───────── */
+  function renderPoses() {
+    var list = $('pose-list'), ps = [{ name: 'Home', s: HOME, fixed: true }].concat(proj ? proj.poses : []); list.innerHTML = ''; $('poses-sub').textContent = ps.length + ' saved';
+    ps.forEach(function (ps1) {
+      var r = el('div', 'prow2'), l = el('div', ''); l.style.minWidth = '0'; l.appendChild(el('div', '', ps1.name));
+      l.appendChild(el('div', 'meta', 'x ' + ps1.s.x.toFixed(2) + ' y ' + ps1.s.y.toFixed(2) + ' z ' + ps1.s.z.toFixed(2) + ' · ' + Math.round(ps1.s.pitch) + '° ' + Math.round(ps1.s.yaw) + '° ' + Math.round(ps1.s.roll) + '°'));
+      r.appendChild(l); var go = el('button', 'btn', 'Go'); go.style.height = '24px'; go.addEventListener('click', function () { if (!agentBusy && !replay) run([{ to: { x: ps1.s.x, y: ps1.s.y, z: ps1.s.z, yaw: ps1.s.yaw, pitch: ps1.s.pitch, roll: ps1.s.roll }, dur: 1.2 }]); }); r.appendChild(go);
+      var x = el('button', 'ib'); x.innerHTML = ICON.x; x.setAttribute('aria-label', 'Delete ' + ps1.name); x.disabled = !!ps1.fixed; x.addEventListener('click', function () { proj.poses.splice(proj.poses.indexOf(ps1), 1); renderPoses(); }); r.appendChild(x);
+      list.appendChild(r);
+    });
+  }
+  $('pose-form').addEventListener('submit', function (e) {
+    e.preventDefault(); if (!proj) return; var n = $('pose-name').value.trim() || 'Pose ' + (proj.poses.length + 1);
+    proj.poses.push({ name: n, s: { x: S.x, y: S.y, z: S.z, yaw: S.yaw, pitch: S.pitch, roll: S.roll } }); $('pose-name').value = ''; renderPoses();
+  });
+
+  /* ───────── LeRobot export of a task's episodes ───────── */
+  $('lr-btn').addEventListener('click', function () {
+    var t = tasks[cur], secs = t.eps.reduce(function (a, e) { return a + e.secs; }, 0), bytes = t.eps.reduce(function (a, e) { return a + e.bytes; }, 0);
+    $('lr-task').textContent = t.name; $('lr-n').textContent = t.eps.length; $('lr-dur').textContent = secs.toFixed(1) + ' s'; $('lr-size').textContent = mb(bytes);
+    $('lr-name').value = slug(proj ? proj.name : 'project') + '-' + slug(t.name); lrPath(); $('lr-prog').hidden = true; $('lr-bar').style.width = '0'; $('lr-yes').hidden = false; $('lr-yes').disabled = !t.eps.length; $('lrx').hidden = false;
+  });
+  function lrPath() { $('lr-path').textContent = '~/.dimos/datasets/' + (slug($('lr-name').value) || 'dataset') + '/  (LeRobot dataset: video, states, actions, task text)'; }
+  $('lr-name').addEventListener('input', lrPath);
+  $('lr-no').addEventListener('click', function () { $('lrx').hidden = true; });
+  $('lr-yes').addEventListener('click', function () {
+    var n = tasks[cur].eps.length, i = 0; $('lr-yes').disabled = true; $('lr-prog').hidden = false;
+    (function next() {
+      $('lr-bar').style.width = Math.round(i / n * 100) + '%';
+      if (i === n) { $('lr-st').textContent = 'Exported ' + n + (n === 1 ? ' episode' : ' episodes'); $('lr-yes').hidden = true; return; }
+      $('lr-st').innerHTML = '<span class="spin"></span>'; $('lr-st').appendChild(document.createTextNode('Converting ' + tasks[cur].eps[i].name)); i++; setTimeout(next, 600);
+    })();
+  });
+
+  /* ───────── agent (scripted) ───────── */
+  function say(who, text) { var m = el('div', who === 'call' ? 'call' : 'msg ' + who, text); $('chat').appendChild(m); $('chat').scrollTop = 1e6; }
+  function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  function setBusy(b) { agentBusy = b; $('agent-state').textContent = b ? 'working' : 'idle'; if (!replay) { $('owner').classList.toggle('busy', b); $('owner-txt').textContent = b ? 'The agent has the arm. E-STOP halts it.' : 'You have the arm'; } }
+  function suggest(list) { $('sugg').innerHTML = ''; list.forEach(function (t) { var b = el('button', 'chip', t); b.type = 'button'; b.addEventListener('click', function () { ask(t); }); $('sugg').appendChild(b); }); }
+  function greet() { say('ai', 'I can see through the wrist camera and move the arm.'); suggest(['What do you see?', 'Pick up the duck', 'Put it in the bin']); }
+  async function ask(text) {
+    text = text.trim(); if (!text) return; say('me', text);
+    if (!world3) { say('ai', 'The scene has not loaded, so I have nothing to look at.'); return; }
+    if (replay) { say('ai', 'A recording is playing. Go back to live first.'); return; }
+    if (estop) { say('ai', 'E-STOP is on. Clear it and I can move again.'); return; }
+    if (agentBusy) { say('ai', 'I am still moving. E-STOP makes me drop this.'); return; }
+    var t = text.toLowerCase(), target = world3.objs.find(function (o) { return t.indexOf(o.id) >= 0 || t.indexOf(o.label) >= 0 || (o.id === 'block' && /cube/.test(t)); });
+    setBusy(true);
+    try {
+      if (/what.*see|look|scan|describe/.test(t)) {
+        say('call', 'scan_objects()'); await wait(700); world3.setDet(true);
+        var inb = world3.objs.filter(function (o) { return o.inBin && !o.held; }).map(function (o) { return o.label; });
+        say('ai', 'A yellow rubber duck, a blue block, a green bottle and a grey bin.' + (inb.length ? ' The ' + inb.join(' and the ') + ' is in the bin.' : ' The bin is empty.'));
+      } else if (/bin|box|put|place|drop/.test(t) && !/pick|grab|lift|take/.test(t)) {
+        var h = world3.heldObj();
+        if (!h && target) { say('call', 'pick_object("' + target.id + '")'); if (await run(pickMoves(target))) h = world3.heldObj(); }
+        if (!h) say('ai', 'I am not holding anything. Tell me what to pick up first.');
+        else { say('call', 'place_at("bin")'); if (await run(binMoves())) say('ai', 'The ' + h.label + ' is in the bin.'); }
+      } else if (/pick|grab|lift|take/.test(t)) {
+        if (!target) say('ai', 'Which one? I can see the ' + world3.objs.map(function (o) { return o.label; }).join(', the ') + '.');
+        else if (world3.heldObj()) say('ai', 'I am already holding the ' + world3.heldObj().label + '.');
+        else { say('call', 'pick_object("' + target.id + '")'); if (await run(pickMoves(target))) say('ai', world3.heldObj() ? 'I have the ' + target.label + '.' : 'I could not get a grip on the ' + target.label + '.'); }
+      } else if (/home|start pose|reset/.test(t)) { say('call', 'go_home()'); await run([{ to: Object.assign({}, HOME), dur: 1 }]); say('ai', 'Back at the start pose.'); }
+      else if (/open|release|let go/.test(t)) { say('call', 'open_gripper()'); await run([{ to: { grip: 1 }, dur: 0.3 }]); say('ai', 'Gripper open.'); }
+      else if (/close/.test(t)) { say('call', 'close_gripper()'); await run([{ to: { grip: 0 }, dur: 0.3 }]); say('ai', 'Gripper closed.'); }
+      else say('ai', 'In this mockup I only know a few moves: what I see, pick up the duck, the block or the bottle, and put it in the bin.');
+    } finally { setBusy(false); }
+  }
+  function agentOn(on) { $('keyask').hidden = on; $('chat').hidden = !on; $('sugg').hidden = !on; $('say').hidden = !on; $('key-err').hidden = true; }
+  $('keyask').addEventListener('submit', function (e) {
+    e.preventDefault(); if (!$('key-in').value.trim()) { $('key-err').hidden = false; return; }
+    $('key-in').value = ''; if (proj) proj.key = true; agentOn(true); $('say-in').focus();
+  });
+  $('say').addEventListener('submit', function (e) { e.preventDefault(); var v = $('say-in').value; $('say-in').value = ''; ask(v); });
+
+  /* ───────── boot ───────── */
+  renderDock(); band(); cloudUI();
+  if (!T) { $('main-load').textContent = 'The 3D view could not load here.'; renderSetup(); renderTask(); return; }
+  initPreviews(); renderSetup(); renderTask();
+  Promise.all([loadArmData('b601'), getJSON('assets/objects.json').then(unpack)]).then(function (d) {
+    world3 = initWorld(d[0], d[1]); $('main-load').hidden = true; world3.setCameras(1); world3.planner.state.cb = plUI;
+    // two example episodes for the default task
+    var live = world3.saveLive(), duck = world3.objs[0], mug = world3.objs[1];   // objs[1] is the block
+    [['Episode 1', 'picked from the side of the table', pickMoves(duck).concat(binMoves()), 9], ['Episode 2', '', pickMoves(mug).concat(binMoves()), 4]].forEach(function (x) {
+      world3.resetObjects(); Object.assign(S, HOME, { grip: 1 }); world3.solve(30);
+      var samples = world3.offline(x[2]), secs = (samples.length - 1) / 20;
+      world3.show(samples[Math.floor(samples.length * 0.45)], samples[Math.floor(samples.length * 0.45)], 0);
+      PROJECTS[0].tasks[0].eps.push({ id: ++epSeq, name: x[0], note: x[1], secs: secs, bytes: secs * bytesPerS(), thumb: world3.thumb(), when: new Date(Date.now() - x[3] * 60000), samples: samples, example: true });
+    });
+    world3.resetObjects(); world3.restoreLive(live); Object.assign(S, HOME, { grip: 1 }); world3.solve(30);
+    world3.setReal(app.dataset.mode === 'real'); world3.setCameras(proj ? proj.cams.length : 1, proj ? proj.cams.map(function (t) { return camOf(t).model; }) : null); if (proj) proj.mounts.forEach(function (m, i) { world3.setMount(i, m); }); renderRecs(); renderOpen();
+  }).catch(function (e) { $('main-load').textContent = 'The scene files could not load here.'; if (window.console) console.error(e); });
+})();
+</script>
+<script type="module" src="bus.js"></script>
+</body>
+</html>

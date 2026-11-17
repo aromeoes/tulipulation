@@ -1,0 +1,55 @@
+# Tulipulation's contract with DimOS Desktop: https://github.com/jeff-hykin/dimos-desktop-mirror/blob/main/docs/apps.md
+title: Tulipulation
+spec-version: v1.5
+uses:
+    "@dimos-gateway":
+        - GET /msgs.js
+        - GET /info
+        # what runs, its launch phase and output (the project's start progress), stopping it when a project is left
+        - GET /active
+        - GET /active/log
+        - POST /active/stop
+        # the running blueprint's modules and their RPCs: the control coordinator (set_estop, task_invoke for the
+        # operator hold), ManipulationModule (the planner), ManipulationSkills, PickAndPlaceModule, the scene
+        # registration, the episode monitor, the calibration module
+        - GET /active/modules
+        - POST /active/modules/{id}/rpcs/{name}
+        - GET /history/recordings
+    "@launcher":
+        # the open project's blueprint (tulipulation.project) with this launch's config
+        - POST launch
+    "@desktop-gateway":
+        - POST /ui/notifications
+        - GET /recordings
+    "@zenoh-gateway": ">=0.5 <0.6"
+# What the page may do on zenoh. Every simulated run lives in its own zenoh domain (dimos-domains/tulipulation-sim/):
+# the page reads and writes only there, so a jog can never reach an un-domained (real) stack on the same bus.
+zenoh:
+    default_permission: deny
+    read:
+        - id: sim-streams
+          messages: [declare_subscriber, put]
+          key_exprs:
+              - "dimos-domains/tulipulation-sim/**"
+          permission: allow
+    write:
+        - id: jog
+          messages: [put]
+          key_exprs:
+              - "dimos-domains/tulipulation-sim/ee_twist_command/geometry_msgs.TwistStamped"
+          permission: allow
+        - id: gripper
+          messages: [put]
+          key_exprs:
+              - "dimos-domains/tulipulation-sim/gripper_command/std_msgs.Float32"
+          permission: allow
+provides:
+    openapi: 3.1.0
+    info:
+        title: Tulipulation
+        version: 0.1.0
+        description: "Tulipulation: robot-arm manipulation projects (arm, cameras, tasks, episodes) on a simulated bench"
+        x-when: you need to work with a Tulipulation manipulation project
+    x-private:
+        - api/*
+    paths: {}
