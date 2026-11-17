@@ -1,0 +1,106 @@
+"""The blueprint generator: a project (arm, cameras, mounts, task) becomes a DimOS blueprint.
+
+Everything here is stock DimOS, composed per project: the control coordinator with the
+twist jog, trajectory, gripper and operator-hold tasks; MujocoSimModule with the bench and
+the arm; the stock planner (ManipulationModule) and its skills; and, by feature flag, the
+perception and pick stack, the episode recorder and the agent.
+"""
+
+from __future__ import annotations
+
+import os
+from typing import Any
+
+from dimos.control.components import HardwareComponent, HardwareType
+from dimos.control.coordinator import TaskConfig
+from dimos.control.tasks.operator_hold_task.operator_hold_task import operator_hold_task
+from dimos.control.tasks.trajectory_task.trajectory_task import joint_trajectory_task
+from dimos.core.coordination.blueprints import Blueprint, autoconnect
+from dimos.manipulation.manipulation_module import ManipulationModule
+from dimos.manipulation.manipulation_skills import ManipulationSkills
+from dimos.robot.manipulators.common.coordinators import ArmTwistCoordinator
+from dimos.robot.manipulators.common.topics import EEF_TWIST_TASK_NAME
+from dimos.simulation.engines.mujoco_sim_module import MujocoSimModule
+from tulipulation import arms, bench
+
+#: What a project turns on unless it says otherwise.
+DEFAULT_FEATURES = {"perception": True, "recorder": True, "agent": True}
+
+
+def build(project: dict[str, Any]) -> Blueprint:
+    """The simulated bench for `project` (see tulipulation.project for its fields)."""
+    os.environ.setdefault("MUJOCO_GL", "egl")
+    bench.build_tag()
+    features = {**DEFAULT_FEATURES, **(project.get("features") or {})}
+    arm = arms.spec(project.get("arm") or "b601")
+    tasks = [
+        # Twist jog preempts a planned trajectory and lets go 0.3 s after the last twist.
+        TaskConfig(
+            name=EEF_TWIST_TASK_NAME,
+            type="eef_twist",
+            joint_names=arm.arm_joints,
+            priority=20,
+            params={"robot_model": arm.model, "target_frame": arm.tip_frame},
+        ),
+        joint_trajectory_task(arm.arm_joints, priority=10),
+        arm.gripper_task,
+        # The e-stop latch the DimOS demos use: set_estop + this task's acknowledge.
+        operator_hold_task(),
+    ]
+    hardware = HardwareComponent(
+        hardware_id="arm",
+        hardware_type=HardwareType.MANIPULATOR,
+        joints=[*arm.arm_joints, arm.gripper_joint],
+        adapter_type="sim_mujoco",  # attaches to the MujocoSimModule below: no real device
+    )
+    parts: list[Blueprint] = [
+        ArmTwistCoordinator.blueprint(
+            instance_name="ControlCoordinator", hardware=[hardware], tasks=tasks
+        ),
+        MujocoSimModule.blueprint(
+            scene_xml=str(bench.BENCH_XML),
+            robot_mjcf=str(bench.ARM_XML[arm.arm]),
+            robot_meshdir=str(bench.arm_meshdir(arm.arm)),
+            spawn_z=bench.MOUNT_Z[arm.arm],
+            headless=True,
+            dof=len(arm.arm_joints),
+            camera_name=bench.CAMERA_NAME,
+            fps=30,  # DimOS's dataset preparation wants 30 Hz pictures
+            base_frame_id="world",  # the simulator's own camera pose, in the planning frame
+            reset_joint_positions=list(arm.ready_joints),
+            tracked_bodies=list(bench.OBJECTS),
+        ),
+        ManipulationModule.blueprint(
+            gripper_tasks={"manipulator": arm.gripper_task.name},
+            model=arm.model,
+            planning_timeout=10.0,
+            visualization={"backend": "none"},
+            world_frame="world",
+            trajectory_parametrization={"backend": "simple_trapezoid"},
+        ),
+        ManipulationSkills.blueprint(),
+    ]
+    if features["perception"]:
+        from dimos.manipulation.grasping.heuristic_grasp import HeuristicGraspModule
+        from dimos.manipulation.pick_and_place_module import PickAndPlaceModule
+        from dimos.perception.experimental.object_scene_registration import (
+            ObjectSceneRegistrationModule,
+        )
+
+        parts += [
+            PickAndPlaceModule.blueprint(planning_frame="world", robot=arm.model),
+            # DimOS's stock grasp provider, aimed with the arm's gripper measurements.
+            HeuristicGraspModule.blueprint(**arm.grasp_aim),
+            # DimOS's simulation settings (dimos/robot/manipulators/xarm/blueprints/grasp.py).
+            ObjectSceneRegistrationModule.blueprint(
+                target_frame="world",
+                detector_backend="owlv2",
+                segmentation_backend="yolo",
+                detector_confidence=0.07,
+                segmentation_confidence=0.05,
+                distance_threshold=0.05,
+                detect_on_request=True,
+                min_detections_for_permanent=1,
+            ),
+        ]
+    return autoconnect(*parts).global_config(n_workers=6)

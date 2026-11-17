@@ -1,0 +1,115 @@
+<!-- Seeed reBot B601-DM for the Tulipulation bench (robot only: no table, no objects).
+
+     Kinematics, inertias and meshes are the vendor's (reBot-DevArm, DM/mjcf/rebotarm_b601_stl.xml),
+     as assembled in seeed-arm-web/sim/scene.template.xml. Added for DimOS: position actuators
+     (six arm joints, then the gripper: the sim adapter's order), gravity compensation, a wrist
+     camera and the finger coupling. The mesh folder is given at load time (robot_meshdir). -->
+<mujoco model="seeed_b601_dm">
+  <compiler angle="radian"/>
+  <option timestep="0.002" integrator="implicitfast" noslip_iterations="10"/>
+
+  <asset>
+    <mesh name="base_link_mesh" file="collision/base_link.STL"/>
+    <mesh name="link1_mesh" file="collision/link1.STL"/>
+    <mesh name="link2_mesh" file="collision/link2.STL"/>
+    <mesh name="link3_mesh" file="collision/link3.STL"/>
+    <mesh name="link4_mesh" file="collision/link4.STL"/>
+    <mesh name="link5_mesh" file="collision/link5.STL"/>
+    <mesh name="link6_mesh" file="collision/link6.STL"/>
+    <mesh name="gripper_base_mesh" file="collision/gripper_base.stl"/>
+    <mesh name="finger_left_mesh" file="collision/left_finger.stl"/>
+    <mesh name="finger_right_mesh" file="collision/right_finger.stl"/>
+    <material name="base_mat" rgba="0.46 0.48 0.48 1"/>
+    <material name="link_mat" rgba="0.78 0.80 0.78 1"/>
+    <material name="gripper_mat" rgba="0.24 0.28 0.27 1"/>
+  </asset>
+
+  <default>
+    <default class="b601">
+      <joint damping="2.0" armature="0.05" frictionloss="0.05"/>
+      <geom contype="0" conaffinity="0"/>
+      <default class="arm_act">
+        <position kp="400" kv="40" forcerange="-40 40"/>
+      </default>
+      <default class="wrist_act">
+        <position kp="120" kv="12" forcerange="-12 12"/>
+      </default>
+      <default class="pad">
+        <geom contype="1" conaffinity="1" condim="4" friction="2.5 0.05 0.01" solref="0.004 1" rgba="0.2 0.2 0.2 0"/>
+      </default>
+    </default>
+  </default>
+
+  <worldbody>
+    <body name="base_link" pos="0 0 0" childclass="b601">
+      <inertial pos="-0.000007849 -0.0000011531 0.029841" mass="0.8366" diaginertia="0.00133040 0.00213119 0.00275877"/>
+      <geom type="mesh" mesh="base_link_mesh" material="base_mat"/>
+      <body name="link1" pos="-0.00008416 0 0.08465" gravcomp="1">
+        <joint name="joint1" type="hinge" axis="0 0 1" range="-2.8 2.8"/>
+        <inertial pos="0.0001136146 -0.0006163195 0.0236476373" mass="0.1613" diaginertia="0.00025207 0.00015464 0.00023416"/>
+        <geom type="mesh" mesh="link1_mesh" material="link_mat"/>
+        <body name="link2" pos="0.020084 0.031625 0.05555" quat="0.7071054825 -0.7071080799 0 0" gravcomp="1">
+          <joint name="joint2" type="hinge" axis="0 0 -1" range="-3.14 0.02"/>
+          <inertial pos="-0.1322562231 -0.0030617036 -0.0308306967" mass="1.3266" diaginertia="0.00073374 0.01255987 0.01281387"/>
+          <geom type="mesh" mesh="link2_mesh" material="link_mat"/>
+          <body name="link3" pos="-0.264 0 0" gravcomp="1">
+            <joint name="joint3" type="hinge" axis="0 0 1" range="-3.14 0"/>
+            <inertial pos="0.1210400358 -0.0536211077 -0.0310137855" mass="0.8353" diaginertia="0.00046807 0.00632695 0.00648221"/>
+            <geom type="mesh" mesh="link3_mesh" material="link_mat"/>
+            <body name="link4" pos="0.2426 -0.054 -0.001625" gravcomp="1">
+              <joint name="joint4" type="hinge" axis="0 0 1" range="-1.87 1.57"/>
+              <inertial pos="0.0608200956 -0.0511711907 -0.0302994586" mass="0.52" diaginertia="0.00045986 0.00075258 0.00066742"/>
+              <geom type="mesh" mesh="link4_mesh" material="link_mat"/>
+              <body name="link5" pos="0.078308 -0.0375 -0.03" quat="0.7071054825 -0.7071080799 0 0" gravcomp="1">
+                <joint name="joint5" type="hinge" axis="0 0 1" range="-1.57 1.57"/>
+                <inertial pos="-0.0050280206 0.0000017387 0.0386233236" mass="0.383" diaginertia="0.00019772 0.00021737 0.00017191"/>
+                <geom type="mesh" mesh="link5_mesh" material="link_mat"/>
+                <body name="link6" pos="0.028008 0 0.04" quat="0.7071054825 0 0.7071080799 0" gravcomp="1">
+                  <joint name="joint6" type="hinge" axis="0 0 1" range="-3.14 3.14"/>
+                  <inertial pos="0.0000037642 -0.0001009088 0.0253308606" mass="0.3663" diaginertia="0.00015554 0.00015554 0.00013966"/>
+                  <geom type="mesh" mesh="link6_mesh" material="link_mat"/>
+                  <!-- Wrist camera, beside the gripper, looking along the approach (link6 +z) and
+                       tilted 20 deg toward the fingers. MuJoCo cameras look along their -z. -->
+                  <camera name="wrist_camera" pos="0.075 0 0.05" xyaxes="0.940 0 0.342 0 -1 0" fovy="60"/>
+                  <body name="end_link" pos="0 0 0.15539" quat="0.0000327579 0.7071080791 -0.0000327581 0.7071054818" gravcomp="1">
+                    <inertial pos="-0.0737654296 -0.0000095081 0.0000070433" mass="0.5" diaginertia="0.00037354 0.00015830 0.00045353"/>
+                    <geom type="mesh" mesh="gripper_base_mesh" material="gripper_mat"/>
+                    <geom class="pad" type="box" pos="-0.090 0 0" size="0.018 0.085 0.030"/>
+                    <!-- MujocoSimModule treats a gripper joint as running opposite to its command, so
+                         these joints are 0 when OPEN and 0.0285 when closed (see seeed-arm-web notes). -->
+                    <body name="finger_left_link" pos="0 0.0285 0" gravcomp="1">
+                      <joint name="finger_left" type="slide" axis="0 -1 0" range="0 0.0285" damping="20"/>
+                      <inertial pos="-0.03 0.01 0" mass="0.03" diaginertia="0.00001 0.00001 0.00001"/>
+                      <geom type="mesh" mesh="finger_left_mesh" material="gripper_mat"/>
+                      <geom class="pad" type="box" pos="-0.032 0.006 0" size="0.032 0.006 0.018"/>
+                    </body>
+                    <body name="finger_right_link" pos="0 -0.0285 0" gravcomp="1">
+                      <joint name="finger_right" type="slide" axis="0 1 0" range="0 0.0285" damping="20"/>
+                      <inertial pos="-0.03 -0.01 0" mass="0.03" diaginertia="0.00001 0.00001 0.00001"/>
+                      <geom type="mesh" mesh="finger_right_mesh" material="gripper_mat"/>
+                      <geom class="pad" type="box" pos="-0.032 -0.006 0" size="0.032 0.006 0.018"/>
+                    </body>
+                  </body>
+                </body>
+              </body>
+            </body>
+          </body>
+        </body>
+      </body>
+    </body>
+  </worldbody>
+
+  <equality>
+    <joint joint1="finger_right" joint2="finger_left" polycoef="0 1 0 0 0" solref="0.004 1"/>
+  </equality>
+
+  <actuator>
+    <position name="act1" joint="joint1" class="arm_act" ctrlrange="-2.8 2.8"/>
+    <position name="act2" joint="joint2" class="arm_act" ctrlrange="-3.14 0.02"/>
+    <position name="act3" joint="joint3" class="arm_act" ctrlrange="-3.14 0"/>
+    <position name="act4" joint="joint4" class="wrist_act" ctrlrange="-1.87 1.57"/>
+    <position name="act5" joint="joint5" class="wrist_act" ctrlrange="-1.57 1.57"/>
+    <position name="act6" joint="joint6" class="wrist_act" ctrlrange="-3.14 3.14"/>
+    <position name="gripper" joint="finger_left" kp="600" kv="30" forcerange="-25 25" ctrlrange="0 0.0285"/>
+  </actuator>
+</mujoco>
