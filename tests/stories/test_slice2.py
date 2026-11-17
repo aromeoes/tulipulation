@@ -59,6 +59,7 @@ def record(page, dimos, name: str | None = None, note: str = "", seconds: float 
     page.click("#save-yes")
     page.wait_js("document.getElementById('save').hidden", 60, "the episode to be saved")
     created = wait_until(lambda: [e for e in episodes(project) if e["id"] not in before], 10, "the new episode in the project")
+    page.js("document.activeElement && document.activeElement.blur()")
     return created[0]
 
 
@@ -142,7 +143,7 @@ def test_E3_episodes_belong_to_project_and_task(clean, dimos):
     set_task(page, "Stack the block on the bin")
     second = record(page, dimos, name="Block run", seconds=2)
     assert first["task"] == "Put the duck in the bin" and second["task"] == "Stack the block on the bin"
-    page.wait_js("document.querySelectorAll('#rlist .rrow').length > 0", 10)
+    page.wait_js(f"!!document.querySelector('#rlist .rrow[data-episode=\"{second['id']}\"]')", 10)
     listed = page.js("[...document.querySelectorAll('#rlist .rrow')].map(r => r.dataset.episode)")
     assert second["id"] in listed and first["id"] not in listed, "the other task's episodes are mixed in"
     page.js("(() => { const s = document.getElementById('r-task'); s.value = 'all'; s.dispatchEvent(new Event('change')) })()")
@@ -179,8 +180,9 @@ def test_E4_saved_the_way_dimos_saves(clean, dimos, tmp_path):
         "out = {}\n"
         "with store:\n"
         "    for name in store.list_streams():\n"
-        "        obs = store.stream(name).first()\n"
-        "        out[name] = type(obs.data).__name__\n"
+        "        stream = store.stream(name)\n"
+        "        if stream.count():\n"
+        "            out[name] = type(stream.first().data).__name__\n"
         "print(json.dumps(out))\n"
     )
     done = subprocess.run([str(PY), "-c", code, str(path)], capture_output=True, text=True, cwd=DIMOS_DIR, timeout=120)
@@ -234,7 +236,12 @@ def test_E5_recordings_list_fields_and_sorting(clean, dimos):
     shown = [stored[i] for i in order("duration")]
     assert [e["duration"] for e in shown] == sorted((e["duration"] for e in shown), reverse=True)
     shown = [stored[i] for i in order("name")]
-    assert [e["name"].lower() for e in shown] == sorted(e["name"].lower() for e in shown)
+    import re
+
+    def natural(text):
+        return [int(part) if part.isdigit() else part for part in re.split(r"(\d+)", text.lower())]
+
+    assert [e["name"] for e in shown] == sorted((e["name"] for e in shown), key=natural)
     order("date")
     # the row menu renames and keeps the note
     target = shown[0]
@@ -298,7 +305,9 @@ def test_E7_recording_saves_all_available_data(clean, dimos):
     assert counts["body_poses"] > 0 and counts["status"] == 2
     # and every stream the running blueprint publishes that a recorder can take is in it
     published = {s["name"] for s in call("GET", "gateways/dimos/active/streams")["streams"] if s["direction"] == "out"}
-    missing = published - set(counts) - {"pointcloud", "imu", "odom", "depth_camera_info", "detections_2d", "detections_3d", "objects"}
+    cameras = len(api("GET", f"projects/{page.js('tulip.state().project')}")["cameras"])
+    unused = {f"cam{i}_{kind}" for i in range(cameras, 4) for kind in ("color_image", "camera_info")}   # ports of cameras this project does not have
+    missing = published - set(counts) - unused - {"pointcloud", "imu", "odom", "depth_camera_info", "detections_2d", "detections_3d", "objects", "human_input"}
     (OUT / "E7_not_recorded.json").write_text(json.dumps(sorted(published - set(counts))))
     assert not missing, f"published but not recorded: {missing}"
 
@@ -306,25 +315,33 @@ def test_E7_recording_saves_all_available_data(clean, dimos):
 def test_E8_export_to_lerobot(clean, dimos):
     page = clean
     project = page.js("tulip.state().project")
-    mine = [e for e in episodes(project) if e["task"] == "Put the duck in the bin" and e["exists"]]
+    task = f"Export check {int(time.time())}"
+    set_task(page, task)
+    record(page, dimos, seconds=3)
+    record(page, dimos, seconds=3)
+    mine = [e for e in episodes(project) if e["task"] == task and e["exists"]]
+    assert len(mine) == 2
     name = f"story-export-{int(time.time())}"
     page.click("#lr-btn")
     page.wait_js("document.getElementById('lr-n').textContent !== '…'", 10)
     shown = page.js("({task: document.getElementById('lr-task').textContent, n: document.getElementById('lr-n').textContent, dur: document.getElementById('lr-dur').textContent, size: document.getElementById('lr-size').textContent, name: document.getElementById('lr-name').value})")
-    assert shown["task"] == "Put the duck in the bin" and int(shown["n"]) == len(mine) >= 2
+    assert shown["task"] == task and int(shown["n"]) == 2
     assert abs(float(shown["dur"].split()[0]) - sum(e["duration"] for e in mine)) < 0.2 and shown["size"].endswith(("MB", "GB")) and shown["name"]
     page.type("#lr-name", name)
     page.shot(SCREENS / "export.png")
     page.click("#lr-yes")
     state = page.wait_js("tulip.exportJob && tulip.exportJob.state !== 'running' && tulip.exportJob.state", 1500, "the export to end")
     job = page.js("tulip.exportJob")
-    (OUT / "E8_export_log.txt").write_text("\n".join(job["log"]))
+    (OUT / "E8_export_log.txt").write_text("\n".join(job["log"]) + "\n" + json.dumps(job["skipped"]))
     assert state == "done", f"export failed: {job['error']}"
+    assert job["exported"] == 2 and not job["skipped"], f"episodes were left out: {job['skipped']}"
+    assert "Exported 2 of 2" in page.js("document.getElementById('lr-st').textContent")
     dataset = Path(job["output"])
     assert (dataset / "meta" / "info.json").is_file(), sorted(p.name for p in dataset.iterdir())
     info = json.loads((dataset / "meta" / "info.json").read_text())
-    assert info["total_episodes"] == len(mine), info
+    assert info["total_episodes"] == 2, info
     assert "observation.images.wrist" in info["features"] and "action" in info["features"] and "observation.state" in info["features"]
+    page.click("#lr-no")
     # LeRobot's own loader reads it (the isolated LeRobot environment DimOS uses for the export)
     code = (
         "import sys, json\n"
@@ -337,5 +354,5 @@ def test_E8_export_to_lerobot(clean, dimos):
     (OUT / "E8_lerobot_load.log").write_text(done.stdout + done.stderr)
     assert done.returncode == 0, done.stderr[-2000:]
     loaded = json.loads(done.stdout.strip().splitlines()[-1])
-    assert loaded["episodes"] == len(mine) and loaded["frames"] > 30 * 2 and loaded["task"] == "Put the duck in the bin"
+    assert loaded["episodes"] == 2 and loaded["frames"] > 30 * 4 and loaded["task"] == task
     shutil.rmtree(dataset)

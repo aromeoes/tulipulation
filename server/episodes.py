@@ -90,8 +90,12 @@ def warnings_of(info: dict) -> list[str]:
     return out
 
 
+#: Seconds of data kept on each side of an episode, so the first and last frame of a dataset have samples around them.
+PAD = 0.25
+
+
 def cut(session_db: Path, out: Path, start: float, end: float, task: str) -> None:
-    """Copy [start, end] of every stream of the session into a new recording at `out`."""
+    """Copy [start, end] of every stream of the session (and PAD seconds around it) into a new recording at `out`."""
     out.parent.mkdir(parents=True, exist_ok=True)
     tmp = out.with_suffix(".db.part")
     if tmp.exists():
@@ -109,9 +113,11 @@ def cut(session_db: Path, out: Path, start: float, end: float, task: str) -> Non
         for name in streams_of(db, "src"):
             if name == "status":
                 continue
-            db.execute(f'insert into "{name}" select * from src."{name}" where ts between ? and ?', (start, end))
-            db.execute(f'insert into "{name}_blob" select b.* from src."{name}_blob" b join src."{name}" s on s.id = b.id where s.ts between ? and ?', (start, end))
-            db.execute(f'insert into "{name}_rtree" select r.* from src."{name}_rtree" r join src."{name}" s on s.id = r.id where s.ts between ? and ?', (start, end))
+            span = (start - PAD, end + PAD)
+            db.execute(f'insert into "{name}" select * from src."{name}" where ts between ? and ?', span)
+            db.execute(f'insert into "{name}_blob" select b.* from src."{name}_blob" b join src."{name}" s on s.id = b.id where s.ts between ? and ?', span)
+            db.execute(f'insert into "{name}_rtree" select r.* from src."{name}_rtree" r join src."{name}" s on s.id = r.id where s.ts between ? and ?', span)
+        _carry_commands(db, start - PAD)
         # the episode's two events, in the monitor's own JSON, with this episode's task
         template = db.execute('select b.data, json(s.tags) from src.status s join src.status_blob b on b.id = s.id order by s.id desc limit 1').fetchone()
         base = json.loads(template[0]) if template else {"schema_version": 1}
@@ -124,6 +130,57 @@ def cut(session_db: Path, out: Path, start: float, end: float, task: str) -> Non
     finally:
         db.close()
     tmp.replace(out)
+
+
+def joint_names(blob: bytes) -> tuple[str, ...]:
+    """The joint names of an LCM-encoded sensor_msgs.JointState (hash, four lengths, header, names...)."""
+    import struct
+
+    count = struct.unpack_from(">i", blob, 8)[0]
+    at = 8 + 16 + 12  # hash, 4 lengths, header seq + stamp
+    frame = struct.unpack_from(">i", blob, at)[0]
+    at += 4 + frame
+    names = []
+    for _ in range(count):
+        size = struct.unpack_from(">i", blob, at)[0]
+        names.append(blob[at + 4 : at + 4 + size - 1].decode("utf-8", "replace"))
+        at += 4 + size
+    return tuple(names)
+
+
+def _carry_commands(db: sqlite3.Connection, start: float, stream: str = "coordinator_joint_command") -> None:
+    """Carry the last command of every joint into the episode's start.
+
+    The coordinator's command stream is sparse: a message names only the joints a task is commanding at that
+    moment, and DimOS's dataset preparation keeps a joint's last command until the next one. Cut out of the
+    session, an episode would lose the commands given before it began (an arm that is being held has none
+    inside the episode), so the latest earlier message for each joint is copied to the episode's first instant.
+    """
+    if not db.execute("select 1 from src.sqlite_master where name = ?", (stream,)).fetchone():
+        return
+    wanted: set[str] = set()
+    for (blob,) in db.execute(f'select b.data from src."{stream}" s join src."{stream}_blob" b on b.id = s.id where s.ts <= ? order by s.ts limit 2000', (start,)):
+        wanted.update(joint_names(bytes(blob)))
+    covered: set[str] = set()
+    picked: list[int] = []
+    cursor = db.execute(f'select s.id, b.data from src."{stream}" s join src."{stream}_blob" b on b.id = s.id where s.ts < ? order by s.ts desc', (start,))
+    scanned = 0
+    for ident, blob in cursor:
+        scanned += 1
+        names = set(joint_names(bytes(blob)))
+        if names - covered:
+            picked.append(ident)
+            covered |= names
+        if (wanted and covered >= wanted and len(covered) >= 2) or scanned > 400000:
+            break
+    cursor.close()
+    # oldest first, each a hair before the next, all at the episode's start
+    for offset, ident in enumerate(reversed(picked)):
+        ts = start + offset * 1e-4
+        columns = [row[1] for row in db.execute(f'pragma src.table_info("{stream}")')]
+        listed = ", ".join(f'"{c}"' for c in columns if c != "ts")
+        db.execute(f'insert into "{stream}" (ts, {listed}) select ?, {listed} from src."{stream}" where id = ?', (ts, ident))
+        db.execute(f'insert into "{stream}_blob" select * from src."{stream}_blob" where id = ?', (ident,))
 
 
 def jpeg_at(path: Path, fraction: float = 0.5, stream: str = "color_image", t: float | None = None) -> bytes | None:

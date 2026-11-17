@@ -27,12 +27,15 @@ from dimos.msgs.tf2_msgs.TFMessage import TFMessage
 class BenchRecorder(CollectionModule):
     depth_image: In[Image]
     camera_info: In[CameraInfo]
+    cam1_camera_info: In[CameraInfo]
+    cam2_camera_info: In[CameraInfo]
+    cam3_camera_info: In[CameraInfo]
     ee_twist_command: In[TwistStamped]
     gripper_command: In[Float32]
     body_poses: In[TFMessage]
 
 
-def bench_recorder(joints: list[str], recording: Path, *, robot_type: str) -> Blueprint:
+def bench_recorder(joints: list[str], recording: Path, *, robot_type: str, cameras: int = 1) -> Blueprint:
     """The recorder blueprint. `recording` is a new directory; it must not exist yet."""
     state = FeatureSpec(
         stream="coordinator_joint_state",
@@ -42,19 +45,21 @@ def bench_recorder(joints: list[str], recording: Path, *, robot_type: str) -> Bl
         shape=(len(joints),),
         names=joints,
     )
+    names = ("wrist", "cam1", "cam2", "cam3")
+    pictures = {
+        f"observation.images.{names[index]}": FeatureSpec(
+            stream="color_image" if index == 0 else f"{names[index]}_color_image",
+            message_type=Image,
+            field="data",
+            dtype="video",
+            shape=(480, 640, 3),
+            names=["height", "width", "channels"],
+        )
+        for index in range(cameras)
+    }
     profile = CollectionProfile(
         metadata={"name": f"tulipulation-{robot_type}", "robot_type": robot_type},
-        observations={
-            "observation.images.wrist": FeatureSpec(
-                stream="color_image",
-                message_type=Image,
-                field="data",
-                dtype="video",
-                shape=(480, 640, 3),
-                names=["height", "width", "channels"],
-            ),
-            "observation.state": state,
-        },
+        observations={**pictures, "observation.state": state},
         # The coordinator's intended position commands, as DimOS's OpenYAM collection does.
         actions={
             "action": state.model_copy(

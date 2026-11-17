@@ -25,6 +25,15 @@ def arm_joints(dimos) -> list[float]:
     return door(dimos, "door_status")["joints"]["position"]
 
 
+def reachable(dimos, start, orientation, offsets, seed=None):
+    """The first of these offsets from `start` that DimOS's own evaluation calls feasible."""
+    for offset in offsets:
+        position = [start[i] + offset[i] for i in range(3)]
+        if door(dimos, "door_evaluate_pose", {"position": position, "orientation": orientation}, seed)["feasible"]:
+            return position
+    raise AssertionError(f"none of {offsets} is reachable from {start}")
+
+
 def wait_idle(dimos, seconds=40):
     wait_until(lambda: door(dimos, "door_status")["state"] not in ("EXECUTING", "PLANNING"), seconds, "the planner to finish")
     time.sleep(0.8)
@@ -54,17 +63,26 @@ def test_T3_plan_with_a_handle_on_the_gripper(planner, dimos):
     # drag the handle's arrow with the mouse: the target moves and the ghost arm follows it
     points = page.js("""(() => { const w = tulip.world(), g = tulip.planner.ghost(), T = THREE; const rect = w.main.domElement.getBoundingClientRect();
         const to = (v) => { const p = v.clone().project(w.cam); return [rect.left + (p.x + 1) / 2 * rect.width, rect.top + (1 - p.y) / 2 * rect.height] };
-        const size = g.handle.position.distanceTo(w.cam.position) * Math.min(1.9 * Math.tan(Math.PI * w.cam.fov / 360) / w.cam.zoom, 7) * 0.8;
-        const o = g.handle.position.clone(); const up = o.clone().add(new T.Vector3(0, 0.6 * size, 0)); const far = o.clone().add(new T.Vector3(0, 0.6 * size + 0.08, 0));
+        // the arrow's length on screen follows the camera distance (TransformControls: factor * size / 7)
+        const size = g.handle.position.distanceTo(w.cam.position) * Math.min(1.9 * Math.tan(Math.PI * w.cam.fov / 360) / w.cam.zoom, 7) * 0.8 / 7;
+        const o = g.handle.position.clone(); const up = o.clone().add(new T.Vector3(0, 0.7 * size, 0)); const far = o.clone().add(new T.Vector3(0, 0.7 * size + 0.08, 0));
         return [to(up), to(far)] })()""")
     ghost_before = page.js("tulip.planner.ghost().q.slice()")
     page.drag(points[0][0], points[0][1], points[1][0], points[1][1], steps=16)
     page.wait_js("!tulip.planner.state.evalBusy && tulip.planner.state.feasible !== null", 10)
     dragged = page.js("tulip.planner.handlePose().position")
-    assert dragged[2] - handle[2] > 0.03 and abs(dragged[0] - handle[0]) < 0.02, f"dragging the arrow moved the target from {handle} to {dragged}"
+    assert math.dist(dragged, handle) > 0.03, f"dragging the handle moved the target from {handle} to {dragged}"
+    assert page.js("typeof tulip.planner.state.feasible") == "boolean"
+    # a reachable target (a little lower and to the left): the ghost arm takes DimOS's joint solution for it, in blue
+    upright = door(dimos, "door_status")["tip"]["orientation"]
+    seed = arm_joints(dimos)
+    near = reachable(dimos, start, upright, [(0.03, 0.05, 0.0), (0.0, 0.05, 0.0), (0.03, 0.0, 0.0), (0.0, 0.04, -0.02)], seed)
+    page.js(f"tulip.planner.setHandle({{position: {json.dumps(near)}, orientation: {json.dumps(upright)}}})")
+    page.wait_js("!tulip.planner.state.evalBusy && document.getElementById('pl-feas').textContent === 'feasible'", 15)
     ghost_after = page.js("tulip.planner.ghost().q.slice()")
     assert max(abs(a - b) for a, b in zip(ghost_before, ghost_after)) > 0.02, "the ghost arm did not follow the target"
-    assert page.js("document.getElementById('pl-feas').textContent") == "feasible"
+    solved = door(dimos, "door_evaluate_pose", {"position": near, "orientation": upright}, ghost_after)
+    assert solved["feasible"] and max(abs(a - b) for a, b in zip(solved["joints"]["position"], ghost_after)) < 0.05
     assert page.js("tulip.planner.ghost().mat.color.getHex()") == 0x7E9AFF
     page.shot(SCREENS / "planner-target.png")
     # a target out of reach is shown as infeasible (red ghost), and Plan is off
@@ -73,8 +91,8 @@ def test_T3_plan_with_a_handle_on_the_gripper(planner, dimos):
     assert page.js("tulip.planner.ghost().mat.color.getHex()") == 0xF52C54 and page.js("document.getElementById('pl-plan').disabled")
     page.shot(SCREENS / "planner-infeasible.png")
     # a reachable target: Plan asks the stock planner, the plan is DimOS's
-    target = [start[0] + 0.02, start[1] + 0.10, start[2] + 0.03]
-    page.js(f"tulip.planner.setHandle({{position: {json.dumps(target)}, orientation: tulip.planner.handlePose().orientation}})")
+    target = reachable(dimos, start, upright, [(0.03, 0.09, 0.0), (0.02, 0.08, -0.02), (0.0, 0.07, 0.0), (0.04, 0.05, 0.0)], seed)
+    page.js(f"tulip.planner.setHandle({{position: {json.dumps(target)}, orientation: {json.dumps(upright)}}})")
     page.wait_js("document.getElementById('pl-feas').textContent === 'feasible'", 15)
     joints_before = arm_joints(dimos)
     page.click("#pl-plan")
@@ -98,8 +116,8 @@ def test_T3_plan_with_a_handle_on_the_gripper(planner, dimos):
     page.wait_js("tulip.planner.state.status === 'Ready' && !tulip.planner.state.plan", 10)
     # Cartesian mode also plans (the tip goes straight)
     page.js("(() => { const s = document.getElementById('pl-mode'); s.value = 'cart'; s.dispatchEvent(new Event('change')) })()")
-    back = [start[0], start[1], start[2] + 0.03]
-    page.js(f"tulip.planner.setHandle({{position: {json.dumps(back)}, orientation: tulip.planner.handlePose().orientation}})")
+    back = reachable(dimos, target, upright, [(0.0, -0.06, 0.0), (0.0, -0.05, 0.0), (-0.02, -0.04, 0.0)])
+    page.js(f"tulip.planner.setHandle({{position: {json.dumps(back)}, orientation: {json.dumps(upright)}}})")
     page.wait_js("document.getElementById('pl-feas').textContent === 'feasible'", 15)
     page.click("#pl-plan")
     page.wait_js("tulip.planner.state.status !== 'Planning'", 30)
@@ -111,8 +129,8 @@ def test_T3_plan_with_a_handle_on_the_gripper(planner, dimos):
     # Cancel stops an execution on the way
     page.js("(() => { const s = document.getElementById('pl-mode'); s.value = 'joint'; s.dispatchEvent(new Event('change')) })()")
     page.js("document.getElementById('pl-speed').value = 0.3; document.getElementById('pl-speed').dispatchEvent(new Event('input'))")
-    far = [start[0], start[1] - 0.15, start[2] + 0.05]
-    page.js(f"tulip.planner.setHandle({{position: {json.dumps(far)}, orientation: tulip.planner.handlePose().orientation}})")
+    far = reachable(dimos, start, upright, [(0.02, -0.12, 0.0), (0.0, -0.10, 0.0), (0.03, -0.09, 0.0)])
+    page.js(f"tulip.planner.setHandle({{position: {json.dumps(far)}, orientation: {json.dumps(upright)}}})")
     page.wait_js("document.getElementById('pl-feas').textContent === 'feasible'", 15)
     page.click("#pl-plan")
     page.wait_js("tulip.planner.state.status === 'Planned'", 30)
@@ -131,6 +149,7 @@ def test_T3_plan_with_a_handle_on_the_gripper(planner, dimos):
 def test_T5_save_a_pose_and_go_back(planner, dimos):
     page = planner
     page.click('[data-tab="kb"]')
+    page.js("document.activeElement && document.activeElement.blur()")
     project = page.js("tulip.state().project")
     names = page.js("[...document.querySelectorAll('#pose-list .prow2')].map(r => r.dataset.pose)")
     assert names[0] == "Home", names

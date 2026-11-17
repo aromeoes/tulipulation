@@ -95,7 +95,15 @@ def _xarm7() -> ArmSpec:
     )
 
 
+#: Where the OpenYAM gripper's parts sit along its approach from the tip frame (spike: measured on the vendor meshes).
+OPENYAM_AIM = {"pad_behind_tcp": 0.005, "fingertip_reach": 0.021, "palm_behind_tcp": 0.05}
+#: The OpenYAM hand's collision meshes that overlap at every pose (siblings: the planner's adjacent-link rule misses them).
+OPENYAM_HAND_EXCLUSIONS = [("hand", "hand_right_finger"), ("hand", "hand_left_finger"), ("hand_right_finger", "hand_left_finger")]
+
+
 def _openyam() -> ArmSpec:
+    """The OpenYAM as the spike fixed it: DimOS's model alone is refused by the planner at every pose
+    (the finger joint sits outside its URDF limits in the planner's world, and the hand meshes always collide)."""
     from dimos.control.coordinator import TaskConfig
     from dimos.msgs.geometry_msgs.PoseStamped import PoseStamped
     from dimos.msgs.geometry_msgs.Vector3 import Vector3
@@ -105,14 +113,16 @@ def _openyam() -> ArmSpec:
 
     view = [0.0, 0.3, 1.35, -1.6, 0.0, 0.0]
     vendor = make_openyam_model_config(robot="arm", home_joints=view)
-    # The model's tip (arm_tcp) has X along the approach; grasping wants Z along it.
+    robot_model = vendor.model.with_joint_position_limits("joint7", lower=0.0, upper=0.0594641)
+    # The model's tip (arm_tcp) has X along the approach; grasping wants Z along it and the jaws closing
+    # along Y: a quarter turn about Y, then half a turn about the approach so a top-down grasp keeps the
+    # wrist roll inside its limits.
     model = vendor.model_copy(
         update={
-            "model": vendor.model.with_fixed_frame("tcp", "arm_tcp", rpy=(0.0, math.pi / 2, 0.0)),
+            "model": robot_model.with_fixed_frame("tcp", "arm_tcp", rpy=(math.pi, -math.pi / 2, 0.0)),
             "planning_groups": [replace(group, tip_link="tcp") for group in vendor.planning_groups],
-            "base_pose": PoseStamped(
-                frame_id="world", position=Vector3(z=bench.MOUNT_Z["openyam"])
-            ),
+            "base_pose": PoseStamped(frame_id="world", position=Vector3(z=bench.MOUNT_Z["openyam"])),
+            "collision_exclusion_pairs": list(OPENYAM_HAND_EXCLUSIONS),
         }
     )
     return ArmSpec(
@@ -120,16 +130,12 @@ def _openyam() -> ArmSpec:
         model=model,
         arm_joints=list(model.joint_names),
         gripper_joint=OPENYAM_GRIPPER_JOINT,
-        gripper_task=TaskConfig(
-            name="arm_gripper",
-            type="gripper",
-            joint_names=[OPENYAM_GRIPPER_JOINT],
-            priority=20,
-            params={"open_at": "lower"},
-        ),
+        # In this simulation joint7 is open at its upper end (the vendor model's geometry).
+        gripper_task=TaskConfig(name="arm_gripper", type="gripper", joint_names=[OPENYAM_GRIPPER_JOINT], priority=20),
         tip_frame="tcp",
         ready_joints=view,
         view_joints=view,
+        grasp_aim=dict(OPENYAM_AIM),
         robot_type="openyam",
     )
 

@@ -69,6 +69,32 @@ ARMS = [
     {"id": "openyam", "name": "OpenYAM", "model": "openyam", "sim": True, "mount_z": 0.0764,
      "tcp": {"link": "arm_tcp", "xyz": [0.0, 0.0, 0.0], "rpy": [0.0, 1.5707963, 0.0]}, "gripper_joint": "arm/joint7", "jog": {"lin": 0.05, "ang": 0.5}},
 ]
+#: The bench as tulipulation/bench.py builds it (kept in step by tests/stories/test_slice4.py).
+SCENE = {
+    "objects": ["duck", "block", "bottle"],
+    "bin_centre": [0.17, 0.0],
+    "bin_inner": [[0.092, 0.248], [-0.100, 0.100]],
+    "tag": {"position": [0.17, -0.21, 0.001], "size": 0.06},
+    # what the agent stories ask for: the object DimOS's stock pick skill takes with every arm
+    "pick_target": {"body": "block", "say": "cube"},
+}
+WRIST_MOUNT = {
+    "b601": {"parent": "gripper", "fwd": -10.5, "left": -7.5, "up": 0.0, "tilt": 0.0, "pan": 20.0, "roll": 0.0},
+    "xarm7": {"parent": "gripper", "fwd": -7.4, "left": 2.0, "up": 5.0, "tilt": 0.0, "pan": 0.0, "roll": 0.0},
+    "openyam": {"parent": "gripper", "fwd": -7.0, "left": 0.0, "up": 7.0, "tilt": 15.0, "pan": 0.0, "roll": 0.0},
+}
+TABLE_MOUNTS = [
+    {"parent": "table", "fwd": 95, "left": 0, "up": 42, "tilt": 30, "pan": 180, "roll": 0},
+    {"parent": "table", "fwd": 95, "left": 0, "up": 42, "tilt": 30, "pan": 180, "roll": 0},
+    {"parent": "table", "fwd": 30, "left": 70, "up": 40, "tilt": 28, "pan": -90, "roll": 0},
+    {"parent": "table", "fwd": 28, "left": 0, "up": 95, "tilt": 90, "pan": 0, "roll": 0},
+]
+
+
+def default_mount(arm: str, index: int) -> dict:
+    return dict(WRIST_MOUNT.get(arm, WRIST_MOUNT["b601"])) if index == 0 else dict(TABLE_MOUNTS[min(index, 3)])
+
+
 CAMERAS = [
     {"id": "oak", "name": "OAK-D S2", "model": "oak-d-s2"},
     {"id": "d435i", "name": "RealSense D435i", "model": "d435i"},
@@ -149,7 +175,7 @@ def create_project(body: dict) -> dict:
             "id": project_id,
             "name": name,
             "arm": arm,
-            "cameras": [{"type": c["type"], "mount": c.get("mount")} for c in cameras],
+            "cameras": [{"type": c["type"], "mount": c.get("mount") or default_mount(arm, i)} for i, c in enumerate(cameras)],
             "tasks": [{"id": uuid.uuid4().hex[:8], "name": task}],
             "task": 0,
             "poses": [],
@@ -214,7 +240,7 @@ def activate(project_id: str, body: dict) -> dict:
         "id": project["id"],
         "name": project["name"],
         "arm": project["arm"],
-        "cameras": project["cameras"],
+        "cameras": [{**c, "mount": c.get("mount") or default_mount(project["arm"], i)} for i, c in enumerate(project["cameras"])],
         "task": task["name"],
         "features": body.get("features") or {},
     }
@@ -319,6 +345,7 @@ def create_episode(project_id: str, body: dict) -> dict:
         while (root / file).exists():
             n += 1
             file = f"{folder}/{base}-{n}.db"
+        time.sleep(ep.PAD + 0.35)  # the recorder commits in batches: wait for the moments after the end
         ep.cut(session_db(), root / file, start, end, task["name"])
         info = ep.stats(root / file)
         item = {
@@ -418,7 +445,9 @@ def start_export(project_id: str, body: dict) -> dict:
     project = load_project(project_id)
     task_id = body.get("task_id")
     root = _recordings()
-    files = [root / item["file"] for item in load_episodes(project_id) if item["task_id"] == task_id and (root / item["file"]).exists()]
+    chosen = sorted((item for item in load_episodes(project_id) if item["task_id"] == task_id and (root / item["file"]).exists()), key=lambda item: item["start"])
+    files = [root / item["file"] for item in chosen]
+    names = [item["name"] for item in chosen]
     if not files:
         raise ApiError(400, "this task has no episodes to export")
     name = ep.slug(str(body.get("name") or "dataset"))
@@ -437,7 +466,7 @@ def start_export(project_id: str, body: dict) -> dict:
     if schema is None:
         raise ApiError(409, "the recording schema is not known yet: open the project once")
     job_id = ep.new_id()
-    job = {"id": job_id, "state": "running", "step": "Collecting the episodes", "done": 0, "total": len(files), "log": [], "output": str(out), "error": None}
+    job = {"id": job_id, "state": "running", "step": "Collecting the episodes", "done": 0, "total": len(files), "log": [], "output": str(out), "error": None, "skipped": [], "exported": 0}
     JOBS[job_id] = job
 
     def run() -> None:
@@ -447,10 +476,19 @@ def start_export(project_id: str, body: dict) -> dict:
             schema["payload"] = "recording.db"
             (work / "schema.json").write_text(json.dumps(schema, indent=2))
             ep.merge(files, work / "recording.db")
-            job["step"] = "Converting with dimos imitation prepare"
             out.parent.mkdir(parents=True, exist_ok=True)
             dimos = str(Path(CONFIG.dimos_python).parent / "dimos")
             env = {k: v for k, v in os.environ.items() if k != "DIMOS_APP"}
+            # DimOS's own quality check first: an episode that fails it is left out of the dataset by `prepare`
+            job["step"] = "Checking the episodes (dimos imitation inspect)"
+            checked = subprocess.run([dimos, "imitation", "inspect", str(work), "-v"], cwd=CONFIG.dimos_dir, env=env, capture_output=True, text=True, timeout=1800)
+            text = re.sub(r"\s*\n\s*", " ", checked.stdout)
+            for found in re.finditer(r"ep_(\d+) · (PASS|FAIL)", checked.stdout):
+                index, verdict = int(found.group(1)), found.group(2)
+                if verdict == "FAIL" and index < len(names):
+                    why = re.search(rf"ep_{found.group(1)}: (.*?)(?= ep_\d+ ·|$)", text)
+                    job["skipped"].append({"episode": names[index], "why": (why.group(1).strip() if why else "failed DimOS's quality check")[:300]})
+            job["step"] = "Converting with dimos imitation prepare"
             process = subprocess.Popen([dimos, "imitation", "prepare", str(work), "--output", str(out)], cwd=CONFIG.dimos_dir, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
             assert process.stdout is not None
             for line in process.stdout:
@@ -464,7 +502,13 @@ def start_export(project_id: str, body: dict) -> dict:
             code = process.wait()
             if code != 0 or not out.exists():
                 raise RuntimeError(next((l for l in reversed(job["log"]) if "rror" in l), f"dimos imitation prepare ended with code {code}"))
-            job["done"], job["state"], job["step"] = len(files), "done", f"Exported {len(files)} episode" + ("" if len(files) == 1 else "s")
+            try:
+                exported = int(json.loads((out / "meta" / "info.json").read_text())["total_episodes"])
+            except (OSError, ValueError, KeyError):
+                exported = len(files) - len(job["skipped"])
+            job["exported"] = exported
+            job["done"], job["state"] = len(files), "done"
+            job["step"] = f"Exported {exported} of {len(files)} episode" + ("" if len(files) == 1 else "s")
         except Exception as error:
             job["state"], job["error"] = "failed", str(error)[:600]
         finally:
@@ -483,7 +527,9 @@ def route(method: str, path: str, query: dict, body: dict):
         found = hardware.scan()
         arms = [{**arm, "found": bool(found["arms"].get(arm["id"], {}).get("found")), "found_how": found["arms"].get(arm["id"], {}).get("how", "")} for arm in ARMS]
         cameras = [{**camera, "found": bool(found["cameras"].get(camera["id"], {}).get("found")), "found_how": found["cameras"].get(camera["id"], {}).get("how", "")} for camera in CAMERAS]
-        return {"arms": arms, "cameras": cameras, "projects": list_projects(), "blueprint": BLUEPRINT, "domain": SIM_DOMAIN}
+        return {"arms": arms, "cameras": cameras, "projects": list_projects(), "blueprint": BLUEPRINT, "domain": SIM_DOMAIN, "scene": SCENE, "wrist_mount": WRIST_MOUNT, "table_mounts": TABLE_MOUNTS}
+    if parts == ["scene"] and method == "GET":
+        return SCENE
     if parts == ["active"] and method == "GET":
         try:
             return json.loads((state_dir() / "active-project.json").read_text())

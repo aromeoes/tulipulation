@@ -1,0 +1,128 @@
+"""The bench's simulator: DimOS's MujocoSimModule plus what a multi-camera bench needs.
+
+`MujocoSimModule` publishes one camera. Its engine can render several (it takes a list of
+cameras), so `BenchSim` registers the project's other cameras with the same engine and
+publishes each on its own streams (`cam1_color_image`, `cam1_camera_info`, tf frame
+`cam1_color_optical_frame`, ...). The first camera stays on DimOS's stock streams.
+
+Two scene tools for the app and its checks: `move_body` puts a free object somewhere, and
+`reset` (stock) puts everything back.
+"""
+
+from __future__ import annotations
+
+import math
+import threading
+import time
+from typing import Any
+
+import numpy as np
+from scipy.spatial.transform import Rotation
+
+from dimos.core.core import rpc
+from dimos.core.stream import Out
+from dimos.msgs.sensor_msgs.CameraInfo import CameraInfo
+from dimos.msgs.sensor_msgs.Image import Image, ImageFormat
+from dimos.msgs.tf2_msgs.TFMessage import TFMessage
+from dimos.simulation.engines import mujoco_sim_module as stock
+from dimos.simulation.engines.mujoco_engine import CameraConfig
+from dimos.simulation.engines.mujoco_sim_module import MujocoSimModule, MujocoSimModuleConfig
+
+_RX180 = Rotation.from_euler("x", 180, degrees=True)
+
+
+class BenchSimConfig(MujocoSimModuleConfig):
+    #: Names of the MJCF cameras beyond the first (camera_name), each published on <name>_* streams.
+    extra_cameras: list[str] = []
+
+
+class BenchSim(MujocoSimModule):
+    config: BenchSimConfig
+
+    cam1_color_image: Out[Image]
+    cam1_camera_info: Out[CameraInfo]
+    cam2_color_image: Out[Image]
+    cam2_camera_info: Out[CameraInfo]
+    cam3_color_image: Out[Image]
+    cam3_camera_info: Out[CameraInfo]
+
+    @rpc
+    def start(self) -> None:
+        extra = [
+            CameraConfig(name=name, width=self.config.width, height=self.config.height, fps=float(self.config.fps), base_body_name=self.config.base_frame_id)
+            for name in self.config.extra_cameras
+        ]
+        # MujocoSimModule builds its engine with the one camera it publishes; the engine takes a list.
+        original = stock.MujocoEngine
+
+        def engine_with_cameras(**kwargs: Any):
+            kwargs["cameras"] = [*kwargs.get("cameras", []), *extra]
+            return original(**kwargs)
+
+        stock.MujocoEngine = engine_with_cameras  # type: ignore[assignment]
+        try:
+            super().start()
+        finally:
+            stock.MujocoEngine = original  # type: ignore[assignment]
+        self._extra_threads = []
+        for name in self.config.extra_cameras:
+            thread = threading.Thread(target=self._publish_extra, args=(name,), daemon=True, name=f"bench-sim-{name}")
+            thread.start()
+            self._extra_threads.append(thread)
+
+    def _publish_extra(self, name: str) -> None:
+        engine = self._engine
+        color: Out[Image] = getattr(self, f"{name}_color_image")
+        info_out: Out[CameraInfo] = getattr(self, f"{name}_camera_info")
+        frame_id = f"{name}_color_optical_frame"
+        interval = 1.0 / self.config.fps
+        last, last_info, info = 0.0, 0.0, None
+        while not self._stop_event.is_set() and engine is not None:
+            try:
+                frame = engine.read_camera(name) if engine.connected else None
+            except RuntimeError:
+                return
+            if frame is None or frame.timestamp <= last:
+                self._stop_event.wait(timeout=interval * 0.25)
+                continue
+            last = frame.timestamp
+            color.publish(Image(data=frame.rgb, format=ImageFormat.RGB, frame_id=frame_id, ts=frame.timestamp))
+            rotation = Rotation.from_matrix(frame.cam_mat.reshape(3, 3)) * _RX180
+            matrix = np.eye(4)
+            matrix[:3, :3] = rotation.as_matrix()
+            matrix[:3, 3] = frame.cam_pos
+            self.tf.publish(TFMessage(stock._transform_from_matrix(matrix, frame_id="world", child_frame_id=frame_id, ts=frame.timestamp)))
+            if info is None:
+                height, width = self.config.height, self.config.width
+                focal = height / (2.0 * math.tan(math.radians(frame.fovy) / 2.0))
+                info = CameraInfo.from_intrinsics(fx=focal, fy=focal, cx=width / 2.0, cy=height / 2.0, width=width, height=height, frame_id=frame_id)
+            if time.monotonic() - last_info > 1.0:
+                last_info = time.monotonic()
+                info_out.publish(CameraInfo(height=info.height, width=info.width, distortion_model=info.distortion_model, D=info.D, K=info.K, P=info.P, frame_id=frame_id, ts=frame.timestamp))
+            self._stop_event.wait(timeout=interval * 0.5)
+
+    @rpc
+    def move_body(self, name: str, position: list[float]) -> bool:
+        """Put a free object (duck, block, ...) at [x, y, z] in the world, upright and at rest."""
+        import mujoco
+
+        engine = self._engine
+        if engine is None:
+            return False
+        model, data = engine.model, engine.data
+        body = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, name)
+        if body < 0 or model.body_jntnum[body] != 1:
+            return False
+        joint = model.body_jntadr[body]
+        if model.jnt_type[joint] != mujoco.mjtJoint.mjJNT_FREE:
+            return False
+        q, v = model.jnt_qposadr[joint], model.jnt_dofadr[joint]
+        with engine._lock:
+            data.qpos[q : q + 3] = [float(x) for x in position]
+            data.qvel[v : v + 6] = 0.0
+        return True
+
+    @rpc
+    def camera_views(self) -> list[str]:
+        """The cameras this simulator publishes, first one first."""
+        return [self.config.camera_name, *self.config.extra_cameras]

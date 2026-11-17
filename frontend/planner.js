@@ -176,7 +176,7 @@
     e.preventDefault(); if (!C.proj || !tulip.world()) return;
     var js = armJoints(); if (!js.name.length) return;
     var n = $('pose-name').value.trim() || 'Pose ' + (C.proj.poses.length + 1), t = tulip.world().tcpPose();
-    C.proj.poses.push({ name: n, joints: js.position, joint_names: js.name, tip: { x: t.x, y: t.y, z: t.z, roll: t.roll, pitch: t.pitch, yaw: t.yaw } }); $('pose-name').value = '';
+    C.proj.poses.push({ name: n, joints: js.position, joint_names: js.name, tip: { x: t.x, y: t.y, z: t.z, roll: t.roll, pitch: t.pitch, yaw: t.yaw } }); $('pose-name').value = ''; $('pose-name').blur();   // keys go back to teleop
     C.saveProject({ poses: C.proj.poses }); renderPoses();
   });
   tulip.onProject = (tulip.onProject || []).concat([function () {

@@ -189,7 +189,11 @@
     api.post('projects/' + C.proj.id + '/export', { task_id: exTask.id, name: $('lr-name').value }).then(function follow(job) {
       tulip.exportJob = job;
       if (job.state === 'running') { $('lr-st').innerHTML = '<span class="spin"></span>'; $('lr-st').appendChild(document.createTextNode(job.step)); $('lr-bar').style.width = Math.max(5, Math.round(job.done / job.total * 90)) + '%'; return C.wait(700).then(function () { return api.get('jobs/' + job.id); }).then(follow); }
-      if (job.state === 'done') { $('lr-bar').style.width = '100%'; $('lr-st').textContent = job.step + ' to ' + job.output; $('lr-yes').hidden = true; return; }
+      if (job.state === 'done') {
+        $('lr-bar').style.width = '100%'; $('lr-st').textContent = job.step + ' to ' + job.output; $('lr-yes').hidden = true;
+        (job.skipped || []).forEach(function (k) { $('lr-st').appendChild(el('div', 'muted', 'Left out: ' + k.episode + ' (' + k.why + ')')); });
+        return;
+      }
       throw new Error(job.error || 'the export failed');
     }).catch(function (e) { $('lr-prog').dataset.failed = '1'; $('lr-st').textContent = 'Export failed: ' + e.message; $('lr-yes').disabled = false; });
   });

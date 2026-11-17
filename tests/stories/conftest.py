@@ -172,6 +172,8 @@ def bench(page, dimos) -> Page:
     if hold.get("estopped") or hold.get("on"):
         dimos.clear_estop()
         page.wait_js("!tulip.state().estop", 10)
+    # nothing left open by an earlier check: dialogs, menus, a replay
+    page.js("(() => { for (const id of ['lr-no', 'leave-no', 'stay']) { const b = document.getElementById(id); if (b && b.offsetParent) b.click() } if (tulip.state().replay) document.getElementById('rp-exit').click(); if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur(); document.body.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true})) })()")
     return page
 
 

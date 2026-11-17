@@ -47,7 +47,7 @@
         if (has('go_home') && has('move_to_joints')) mods.skills = m.id;
         if (has('pick_object')) mods.pick = m.id;
         if (has('get_detected_objects')) mods.scene = m.id;
-        if (m['class'] === 'MujocoSimModule') mods.sim = m.id;
+        if (has('scene_path')) mods.sim = m.id;
         if (m['class'] === 'EpisodeMonitorModule') mods.episodes = m.id;
         if (has('calibration_capture')) mods.calibration = m.id;
         if (has('camera_views')) mods.cameras = m.id;
@@ -69,14 +69,11 @@
   var busReady = new Promise(function (res) { if (window.tulipBus) res(window.tulipBus); else window.addEventListener('tulip-bus', function () { res(window.tulipBus); }); }).then(function (b) { bus = b; return b; });
 
   /* ───────── data ───────── */
-  var ARMS = [], CAMCAT = [], PROJECTS = [];
+  var ARMS = [], CAMCAT = [], PROJECTS = [], SCENE = { tag: { position: [0.17, -0.21, 0.001] } }, WRIST = {}, TABLEM = [];
   var MOUNTS = ['Wrist', 'Front', 'Side', 'Top'];
   // where a camera sits: on the gripper (centimetres from the fingertips, tilt relative to looking along the gripper)
   // or fixed (centimetres from the arm's base; pan 0 looks the way the arm faces)
-  function defMount(i) {
-    return [{ parent: 'gripper', fwd: -8.8, left: 0, up: 6.2, tilt: 11.5, pan: 0, roll: 0 }, { parent: 'table', fwd: 102, left: 0, up: 42, tilt: 27.8, pan: 180, roll: 0 },
-      { parent: 'table', fwd: 36, left: 78, up: 40, tilt: 24.8, pan: -90, roll: 0 }, { parent: 'table', fwd: 34, left: 0, up: 98, tilt: 90, pan: 0, roll: 0 }][i];
-  }
+  function defMount(i, arm) { var m = i === 0 ? WRIST[arm || (proj && proj.arm) || 'b601'] : TABLEM[Math.min(i, 3)]; return Object.assign({}, m || { parent: 'table', fwd: 95, left: 0, up: 42, tilt: 30, pan: 180, roll: 0 }); }
   function camTitle(i) { var m = proj && proj.cameras[i] && proj.cameras[i].mount; return (m ? (m.parent === 'gripper' ? 'Wrist' : i === 0 ? 'Fixed' : MOUNTS[i]) : MOUNTS[i]) + ' camera'; }
   var draft = { arm: 'b601', cams: ['oak'] };
   var proj = null, tasks = [], cur = 0;
@@ -84,7 +81,7 @@
   function armOf(id) { return ARMS.find(function (a) { return a.id === id; }) || { id: id, name: id }; }
   function loadCatalog() {
     return api.get('state').then(function (s) {
-      ARMS = s.arms; CAMCAT = s.cameras; PROJECTS = s.projects; if (bus) bus.setDomain(s.domain); else busReady.then(function (b) { b.setDomain(s.domain); });
+      ARMS = s.arms; CAMCAT = s.cameras; PROJECTS = s.projects; SCENE = s.scene; WRIST = s.wrist_mount; TABLEM = s.table_mounts; if (bus) bus.setDomain(s.domain); else busReady.then(function (b) { b.setDomain(s.domain); });
       tulip.blueprint = s.blueprint; return s;
     });
   }
@@ -323,7 +320,7 @@
   function resetSetupFooter() { launchRun++; tulip.launching = null; $('prog').hidden = true; $('logt').hidden = true; $('launch-again').hidden = true; $('prog-bar').style.width = '0'; tab($('tab-open').getAttribute('aria-selected') === 'true' ? 'open' : 'new'); }
   function openProject(p) {
     proj = p; tasks = p.tasks; cur = Math.min(p.task || 0, tasks.length - 1);
-    p.cameras.forEach(function (c, i) { c.mount = c.mount || defMount(i); }); p.poses = p.poses || [];
+    p.cameras.forEach(function (c, i) { c.mount = c.mount || defMount(i, p.arm); }); p.poses = p.poses || [];
     var a = armOf(p.arm);
     $('setup-name').textContent = p.name;
     $('band-hw-txt').textContent = a.found ? a.name + ' connected' : 'No real ' + a.name + ' connected'; $('band-hw').classList.toggle('none', !a.found); $('to-real').disabled = true;
@@ -479,8 +476,8 @@
     [[-0.11, -0.36], [-0.11, 0.36], [0.71, -0.36], [0.71, 0.36]].forEach(function (p) { var leg = new T.Mesh(new T.BoxGeometry(0.04, 0.04, 0.7), steel); leg.position.set(p[0], p[1], -0.39); leg.castShadow = true; world.add(leg); });
     var floor = new T.Mesh(new T.CircleGeometry(7, 64), new T.ShadowMaterial({ opacity: 0.32 })); floor.position.z = -0.74; floor.receiveShadow = true; world.add(floor);
     // the calibration tag's plate
-    var tagM = new T.Mesh(new T.BoxGeometry(0.075, 0.075, 0.001), new T.MeshStandardMaterial({ color: 0xf4f4f0, roughness: 0.9 })); tagM.position.set(0.27, -0.21, 0.0006); world.add(tagM);
-    var tagK = new T.Mesh(new T.BoxGeometry(0.06, 0.06, 0.001), new T.MeshStandardMaterial({ color: 0x111111, roughness: 0.9 })); tagK.position.set(0.27, -0.21, 0.0012); world.add(tagK);
+    var tagM = new T.Mesh(new T.BoxGeometry(0.075, 0.075, 0.001), new T.MeshStandardMaterial({ color: 0xf4f4f0, roughness: 0.9 })); tagM.position.set(SCENE.tag.position[0], SCENE.tag.position[1], 0.0006); world.add(tagM);
+    var tagK = new T.Mesh(new T.BoxGeometry(0.06, 0.06, 0.001), new T.MeshStandardMaterial({ color: 0x111111, roughness: 0.9 })); tagK.position.set(SCENE.tag.position[0], SCENE.tag.position[1], 0.0012); world.add(tagK);
 
     // robot, at its mount height
     var arm = buildArm(armData); arm.root.position.z = armInfo.mount_z || 0; world.add(arm.root);

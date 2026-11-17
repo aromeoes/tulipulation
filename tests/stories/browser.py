@@ -104,6 +104,7 @@ class Page:
         self.call("Input.dispatchMouseEvent", {"type": kind, "x": x, "y": y, **extra})
 
     def click(self, selector: str) -> None:
+        self.js(f"(() => {{ const e = document.querySelector({json.dumps(selector)}); if (e && e.scrollIntoView) e.scrollIntoView({{block: 'nearest', inline: 'nearest'}}) }})()")
         r = self.rect(selector)
         x, y = r["x"] + r["w"] / 2, r["y"] + r["h"] / 2
         self.mouse("mouseMoved", x, y)

@@ -20,8 +20,9 @@ from dimos.core.coordination.blueprints import Blueprint, autoconnect
 from dimos.manipulation.manipulation_skills import ManipulationSkills
 from dimos.robot.manipulators.common.coordinators import ArmTwistCoordinator
 from dimos.robot.manipulators.common.topics import EEF_TWIST_TASK_NAME
-from dimos.simulation.engines.mujoco_sim_module import MujocoSimModule
-from tulipulation import arms, bench
+from tulipulation import arms, bench, mounts
+from tulipulation.bench_sim import BenchSim
+from tulipulation.primer import Primer
 from tulipulation.planner import PlannerDoor
 
 #: What a project turns on unless it says otherwise.
@@ -36,6 +37,7 @@ def build(project: dict[str, Any]) -> Blueprint:
     bench.build_tag()
     features = {**DEFAULT_FEATURES, **(project.get("features") or {})}
     arm = arms.spec(project.get("arm") or "b601")
+    cameras = mounts.resolve(arm.arm, list(project.get("cameras") or []))
     tasks = [
         # Twist jog preempts a planned trajectory and lets go 0.3 s after the last twist.
         TaskConfig(
@@ -60,19 +62,25 @@ def build(project: dict[str, Any]) -> Blueprint:
         ArmTwistCoordinator.blueprint(
             instance_name="ControlCoordinator", hardware=[hardware], tasks=tasks
         ),
-        MujocoSimModule.blueprint(
-            scene_xml=str(bench.BENCH_XML),
-            robot_mjcf=str(bench.ARM_XML[arm.arm]),
+        # DimOS's MuJoCo module, publishing every camera of the project (see bench_sim.py).
+        BenchSim.blueprint(
+            instance_name="MujocoSimModule",
+            scene_xml=str(bench.write_scene(cameras)),
+            robot_mjcf=str(bench.write_arm(arm.arm, cameras)),
             robot_meshdir=str(bench.arm_meshdir(arm.arm)),
             spawn_z=bench.MOUNT_Z[arm.arm],
             headless=True,
             dof=len(arm.arm_joints),
-            camera_name=bench.CAMERA_NAME,
+            camera_name=bench.CAMERA_NAMES[0],
+            extra_cameras=[bench.CAMERA_NAMES[i] for i in range(1, len(cameras))],
+            enable_color=bool(cameras),
+            enable_depth=bool(cameras),
             fps=30,  # DimOS's dataset preparation wants 30 Hz pictures
             base_frame_id="world",  # the simulator's own camera pose, in the planning frame
             reset_joint_positions=list(arm.ready_joints),
-            tracked_bodies=list(bench.OBJECTS),
+            tracked_bodies=bench.tracked(),
         ),
+        Primer.blueprint(),
         # The stock planner, with JSON RPCs over its operator facade for the app's Planner tab.
         PlannerDoor.blueprint(
             instance_name="ManipulationModule",
@@ -85,7 +93,7 @@ def build(project: dict[str, Any]) -> Blueprint:
         ),
         ManipulationSkills.blueprint(),
     ]
-    if features["perception"]:
+    if features["perception"] and cameras:
         from dimos.manipulation.grasping.heuristic_grasp import HeuristicGraspModule
         from dimos.manipulation.pick_and_place_module import PickAndPlaceModule
         from dimos.perception.experimental.object_scene_registration import (
@@ -131,6 +139,7 @@ def build(project: dict[str, Any]) -> Blueprint:
                 [*arm.arm_joints, arm.gripper_joint],
                 Path(project["session_dir"]),
                 robot_type=arm.robot_type,
+                cameras=len(cameras),
             ),
             EpisodeMonitorModule.blueprint(
                 instance_name="episodes", task=project.get("task") or "Task"
