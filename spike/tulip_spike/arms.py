@@ -151,6 +151,56 @@ def xarm7_bench(
     )
 
 
+#: The OpenYAM hand's collision meshes that overlap at every pose. They are siblings (the hand
+#: and both fingers hang off arm_link_6), so the planner's adjacent-link rule does not cover them.
+OPENYAM_HAND_EXCLUSIONS = [
+    ("hand", "hand_right_finger"),
+    ("hand", "hand_left_finger"),
+    ("hand_right_finger", "hand_left_finger"),
+]
+
+
+def openyam_model(scan_joints: list[float], *, fixed: bool | str = True):
+    """The OpenYAM planning model for the bench.
+
+    fixed=False gives DimOS's model with only the bench's mount height and tip frame, which
+    the planner refuses at every pose ("Invalid start configuration"), for two reasons that
+    `scripts/diag_openyam_planner.py` shows:
+
+    1. The planner's world holds the six arm joints only. The finger joint (arm/joint7) stays
+       at 0 in its scene, and the URDF limits it to 0.0108 .. 0.0595 m: out of limits.
+    2. The hand and finger collision meshes overlap each other at every finger position and
+       no exclusion is configured: always in collision.
+
+    fixed=True widens the finger joint's lower limit to 0 and excludes the three hand pairs.
+    fixed="limits" or "exclusions" applies one of the two (each alone still fails).
+    """
+    from dimos.robot.manipulators.openyam.config import make_openyam_model_config
+
+    vendor = make_openyam_model_config(robot="arm", home_joints=list(scan_joints))
+    robot_model = vendor.model
+    update = {}
+    if fixed in (True, "limits"):
+        # "joint7", not "arm/joint7": on a view that renames joints, the limits are applied
+        # before the rename (RobotModel._materialize).
+        robot_model = robot_model.with_joint_position_limits("joint7", lower=0.0, upper=0.0594641)
+    if fixed in (True, "exclusions"):
+        update["collision_exclusion_pairs"] = list(OPENYAM_HAND_EXCLUSIONS)
+    # The model's tip (arm_tcp) has X along the approach; the grasp and pick modules expect Z
+    # along the approach and the jaws closing along Y: a quarter turn about Y.
+    return vendor.model_copy(
+        update={
+            "model": robot_model.with_fixed_frame("tcp", "arm_tcp", rpy=(0.0, math.pi / 2, 0.0)),
+            "planning_groups": [replace(group, tip_link="tcp") for group in vendor.planning_groups],
+            # The arm's origin is 7.6 cm above the underside of its base.
+            "base_pose": PoseStamped(
+                frame_id="world", position=Vector3(z=bench.MOUNT_Z["openyam"])
+            ),
+            **update,
+        }
+    )
+
+
 def openyam_bench(
     *,
     positions: dict[str, tuple[float, float]] | None = None,
@@ -158,37 +208,26 @@ def openyam_bench(
     grasp_depth_search: float = 0.0,
     grasp: str = "stock",
     scan_joints: list[float] | None = None,
+    fixed: bool = True,
 ) -> Blueprint:
     """The bench with the OpenYAM (scene/arms/openyam.xml, built from the vendor MJCF)."""
-    from dimos.robot.manipulators.openyam.config import make_openyam_model_config
     from dimos.robot.manipulators.openyam.joints import OPENYAM_GRIPPER_JOINT
 
     scan = list(scan_joints or OPENYAM_SCAN_JOINTS)
-    vendor = make_openyam_model_config(robot="arm", home_joints=scan)
-    # The model's tip (arm_tcp) has X along the approach; the grasp and pick modules expect Z
-    # along the approach and the jaws closing along Y: a quarter turn about Y.
-    model = vendor.model_copy(
-        update={
-            "model": vendor.model.with_fixed_frame("tcp", "arm_tcp", rpy=(0.0, math.pi / 2, 0.0)),
-            "planning_groups": [replace(group, tip_link="tcp") for group in vendor.planning_groups],
-            # The arm's origin is 7.6 cm above the underside of its base.
-            "base_pose": PoseStamped(
-                frame_id="world", position=Vector3(z=bench.MOUNT_Z["openyam"])
-            ),
-        }
-    )
+    model = openyam_model(scan, fixed=fixed)
     return _assemble(
         "openyam",
         model,
         list(model.joint_names),
         OPENYAM_GRIPPER_JOINT,
-        # joint7 is open at its lower end (DimOS's OpenYAM teleop blueprints).
+        # In this simulation joint7 is open at its upper end (0.0595 m, the vendor model's
+        # geometry). DimOS's OpenYAM teleop blueprints say open_at="lower", which is the real
+        # motor's convention: with it here, "open" closed the jaws.
         TaskConfig(
             name="arm_gripper",
             type="gripper",
             joint_names=[OPENYAM_GRIPPER_JOINT],
             priority=20,
-            params={"open_at": "lower"},
         ),
         "tcp",
         scan,

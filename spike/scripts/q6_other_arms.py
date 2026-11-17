@@ -39,6 +39,8 @@ def main() -> None:
                         help="command this gripper opening (0..1) before the planner moves")
     parser.add_argument("--depth-search", type=float, default=0.0,
                         help="PickAndPlaceModule.grasp_depth_search, metres (stock: 0)")
+    parser.add_argument("--unfixed", action="store_true",
+                        help="OpenYAM only: DimOS's planning model without the spike's fix")
     args = parser.parse_args()
 
     from dimos.manipulation.manipulation_module import ManipulationModule
@@ -50,10 +52,12 @@ def main() -> None:
 
     positions = {args.pick: tuple(float(v) for v in args.at.split(","))} if args.at else None
     images = session.SPIKE_DIR / "images"
+    extra = {"fixed": False} if args.unfixed else {}
     blueprint = BENCHES[args.arm](
         positions=positions, pregrasp_offset=args.pregrasp, grasp_depth_search=args.depth_search,
         grasp=args.grasp,
         scan_joints=[float(v) for v in args.joints.split(",")] if args.joints else None,
+        **extra,
     )
     with session.running(blueprint) as coordinator:
         probe = coordinator.get_instance(BenchProbe)
@@ -86,6 +90,17 @@ def main() -> None:
             print(f"move_to_joints(joint1 +0.4): {getattr(value, 'message', value)}; joint1 now {probe.joints()[arm_names[0]]:+.4f}")
             value = skills.move_to_joints(",".join(f"{v:.5f}" for v in start))
             print(f"move_to_joints(back): {getattr(value, 'message', value)}; joint1 now {probe.joints()[arm_names[0]]:+.4f}")
+            # A pose goal (IK + joint-space plan) and a straight Cartesian line, then back.
+            xyz, rpy = session.tcp_pose(manipulation)
+            goal = [xyz[0] + 0.05, xyz[1] + 0.05, xyz[2] - 0.03]
+            value = skills.move_to_pose(*goal)
+            reached, _ = session.tcp_pose(manipulation)
+            print(f"move_to_pose({np.round(goal, 3).tolist()}): {getattr(value, 'message', value)}; tcp now {np.round(reached, 3).tolist()}, error {np.linalg.norm(np.array(reached) - goal) * 1000:.1f} mm")
+            value = manipulation.move_linear(dz=0.05, check_collision=True)
+            after, _ = session.tcp_pose(manipulation)
+            print(f"move_linear(dz=+0.05): {value}; tcp moved {np.round((np.array(after) - reached) * 100, 2).tolist()} cm")
+            value = skills.move_to_joints(",".join(f"{v:.5f}" for v in start))
+            print(f"move_to_joints(back): {getattr(value, 'message', value)}")
             for label, linear, angular in (("linear +z 3 cm/s", [0, 0, 0.03], [0, 0, 0]), ("linear +y 3 cm/s", [0, 0.03, 0], [0, 0, 0]), ("angular +z 0.3 rad/s", [0, 0, 0], [0, 0, 0.3])):
                 before, rpy_before = session.tcp_pose(manipulation)
                 probe.jog([float(v) for v in linear], [float(v) for v in angular], 2.0)

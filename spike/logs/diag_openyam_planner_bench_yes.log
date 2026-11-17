@@ -1,0 +1,19 @@
+22:32:23.548 [inf][nning/monitor/world_monitor.py] World finalized
+world backend roboplan planner RoboPlanPlanner
+model joint names ['arm/yam_joint1', 'arm/yam_joint2', 'arm/yam_joint3', 'arm/yam_joint4', 'arm/yam_joint5', 'arm/yam_joint6']
+scene joints ['arm/yam_joint1', 'arm/yam_joint2', 'arm/yam_joint3', 'arm/yam_joint4', 'arm/yam_joint5', 'arm/yam_joint6', 'arm/joint7']
+scene joints with mimics ['arm/yam_joint1', 'arm/yam_joint2', 'arm/yam_joint3', 'arm/yam_joint4', 'arm/yam_joint5', 'arm/yam_joint6', 'arm/joint7', 'arm/joint8']
+position limits low  [-2.618, 0.0, 0.0, -1.6581, -1.5708, -2.3562, 0.0]
+position limits high [3.1416, 3.6652, 4.0143, 1.6581, 1.5708, 1.8326, 0.0595]
+live context q [0.0, 0.3, 1.35, -1.6, 0.0, 0.0] for ['arm/yam_joint1', 'arm/yam_joint2', 'arm/yam_joint3', 'arm/yam_joint4', 'arm/yam_joint5', 'arm/yam_joint6']
+full scene q [0.0, 0.3, 1.35, -1.6, 0.0, 0.0, 0.0]
+hasCollisions False
+isValidConfiguration True
+outside position limits: none
+finger 0.0: isValidConfiguration True  hasCollisions False
+finger 0.01081: isValidConfiguration True  hasCollisions False
+finger 0.011: isValidConfiguration True  hasCollisions False
+finger 0.035: isValidConfiguration True  hasCollisions False
+finger 0.0594: isValidConfiguration True  hasCollisions False
+finger 0.0594641: isValidConfiguration True  hasCollisions False
+plan joint1 +0.4: PlanningStatus.SUCCESS RoboPlan path found waypoints 2
