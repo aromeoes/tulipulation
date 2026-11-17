@@ -30,6 +30,7 @@
     <mesh name="bench_marker" file="marker.obj"/>
     <mesh name="bench_can" file="can.obj" scale="0.65 0.65 0.65"/>
     <mesh name="bench_can_full" file="can.obj"/>
+    <mesh name="bench_can_small" file="can.obj" scale="0.5 0.5 0.5"/>
     <mesh name="bench_box" file="box.obj" scale="0.4 0.4 0.4"/>
     <material name="bench_marker_mat" rgba="0.85 0.33 0.10 1" specular="0.3" shininess="0.5"/>
     <material name="bench_can_mat" rgba="0.75 0.12 0.12 1" specular="0.4" shininess="0.6"/>
@@ -113,6 +114,12 @@
       <freejoint name="can_free"/>
       <geom class="bench_visual" mesh="bench_can" material="bench_can_mat"/>
       <geom class="bench_collision" type="cylinder" size="0.02145 0.03965" pos="0 0 0.03965" mass="0.10"/>
+    </body>
+    <!-- Smaller can: 3.3 cm across, 6.1 cm tall. -->
+    <body name="can_small" pos="0.30 -0.15 0">
+      <freejoint name="can_small_free"/>
+      <geom class="bench_visual" mesh="bench_can_small" material="bench_can_mat"/>
+      <geom class="bench_collision" type="cylinder" size="0.0165 0.0305" pos="0 0 0.0305" mass="0.06"/>
     </body>
     <!-- DimOS's can at full size: 6.6 cm across, 12.2 cm tall (too wide for the B601). -->
     <body name="can_full" pos="0.30 -0.15 0">

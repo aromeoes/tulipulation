@@ -8,7 +8,7 @@ settings (pre-grasp 10 cm, no grasp depth search) and DimOS's HeuristicGraspModu
 with each gripper's measurements. For each object in turn: go to the scan pose, scan with
 the catalog prompts of the objects on the table, pick the best-scoring detection carrying
 the object's prompt, check against the simulator's true pose that it left the table, place
-it over the bin, check that it ended inside. Prints one RESULT line per object.
+it in the bin (each object at its own spot), check that it ended inside. Prints one RESULT line per object.
 
 pick_object is called again (up to --retries times in all) only when it reports that the
 planner found no path: DimOS's IK starts from random seeds and fails now and then at poses
@@ -38,6 +38,7 @@ def main() -> None:
     parser.add_argument("--place-above", type=float, default=0.03,
                         help="release with the tool tip this far above its grasp height, metres")
     parser.add_argument("--tag", default="")
+    parser.add_argument("--trace", action="store_true", help="print the tip, object and gripper at 10 Hz during each pick")
     args = parser.parse_args()
 
     from dimos.manipulation.manipulation_skills import ManipulationSkills
@@ -89,6 +90,8 @@ def main() -> None:
             if error > 5.0:
                 line += " [best-scoring detection is NOT the object]"
 
+            probe.lowest()
+            probe.history()
             message, tries = "", 0
             for tries in range(1, args.retries + 1):
                 started = time.time()
@@ -100,8 +103,17 @@ def main() -> None:
             for candidate in pick.get_grasp_candidates().candidates[:1]:
                 p = candidate.pose.position
                 grasp_z = p.z
-                print(f"  grasp: tcp at ({p.x:.3f}, {p.y:.3f}, {p.z:.3f}); true centre {np.round(true_centre, 3).tolist()}")
+                yaw = np.degrees(candidate.pose.orientation.to_euler().z)
+                print(f"  grasp: tcp at ({p.x:.3f}, {p.y:.3f}, {p.z:.3f}), jaw yaw {yaw:.0f} deg; true centre {np.round(true_centre, 3).tolist()}")
             time.sleep(1.0)
+            low = probe.lowest()
+            print("  lowest point of the arm's tip body during the pick:", {k: np.round(v, 3).tolist() for k, v in low.items() if k in bench.TIP_BODIES})
+            if args.trace:
+                t0 = None
+                for stamp, bodies, joint_values in probe.history():
+                    t0 = t0 or stamp
+                    tip = next((bodies[k] for k in bench.TIP_BODIES if k in bodies), [0, 0, 0])
+                    print(f"    t {stamp - t0:5.1f}  tip {np.round(tip, 3).tolist()}  {name} {np.round(bodies.get(name, [0, 0, 0]), 3).tolist()}  gripper {joint_values.get(gripper_joint, 0):.4f}")
             held = probe.truth()[name]
             lifted = held[2] - start[2]
             print(f"  after pick: {name} at {np.round(held[:3], 3).tolist()}, lifted {lifted * 100:.1f} cm, gripper {probe.joints()[gripper_joint]:.4f}")
@@ -118,9 +130,16 @@ def main() -> None:
                 continue
             line += f"; picked yes (try {tries}, lifted {lifted * 100:.1f} cm)"
 
-            place = (bench.BIN_CENTRE[0], bench.BIN_CENTRE[1], grasp_z + args.place_above)
+            # Each object gets its own spot in the bin (6 cm apart along y): released on top of
+            # one already there, the jaws cannot open fully and place_at stops.
+            spot = bench.BIN_CENTRE[1] + 0.06 * (targets.index(name) % 3 - 1)
+            place = (bench.BIN_CENTRE[0], spot, grasp_z + args.place_above)
             result = pick.place_at(*place)
             print(f"  place_at{tuple(round(v, 3) for v in place)}: {result.message}")
+            if result.message != "Place complete":
+                # PickAndPlaceModule still counts the object as held: a second place_at clears it.
+                again = pick.place_at(place[0], place[1], place[2] + 0.02)
+                print(f"  place_at again, 2 cm higher: {again.message}")
             time.sleep(2.0)
             end = probe.truth()[name]
             inside = bench.in_bin(end)

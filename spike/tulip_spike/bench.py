@@ -27,10 +27,13 @@ CAMERA_OPTICAL_FRAME = f"{CAMERA_NAME}_color_optical_frame"
 #: box relative to its body origin (the origin is on the table, under the object).
 CATALOG = {
     "duck": {"prompt": "rubber duck", "centre": (0.0, 0.003, 0.0425)},
-    "block": {"prompt": "blue block", "centre": (0.0, 0.0, 0.0225)},
+    # "cube" scores 0.59 and gets the whole block; "blue block" scores 0.17, gets only its top
+    # face, and scores higher on the bin and the tag.
+    "block": {"prompt": "cube", "centre": (0.0, 0.0, 0.0225)},
     "bottle": {"prompt": "bottle", "centre": (0.0, 0.0, 0.10)},
     "marker": {"prompt": "orange marker", "centre": (0.0, 0.0, 0.016)},
     "can": {"prompt": "red can", "centre": (0.0, 0.0, 0.0397)},
+    "can_small": {"prompt": "red can", "centre": (0.0, 0.0, 0.0305)},
     "can_full": {"prompt": "red can", "centre": (0.0, 0.0, 0.061)},
     "box": {"prompt": "brown box", "centre": (0.0, 0.0, 0.015)},
 }
@@ -52,9 +55,21 @@ def in_bin(position) -> bool:
     return x0 < position[0] < x1 and y0 < position[1] < y1 and position[2] < 0.06
 
 
+#: The arms' tip bodies in the composed model (MjSpec.attach prefixes robot names with "/"),
+#: tracked so a script can compare where the planner thinks the hand is with where it is.
+#: Names that an arm does not have are skipped by MujocoSimModule.
+TIP_BODIES = ("/arm_tcp", "/link_tcp", "/link6")
+#: Finger bodies of the three arms, tracked to measure the real jaw opening.
+FINGER_BODIES = (
+    ("/hand_right_finger", "/hand_left_finger"),  # OpenYAM
+    ("/finger_left_link", "/finger_right_link"),  # B601
+    ("/left_finger", "/right_finger"),  # xArm Gripper
+)
+
+
 def tracked(layout: dict[str, tuple[float, ...]] | None = None) -> list[str]:
     """Bodies whose true pose the simulator reports on `body_poses`."""
-    return [*(layout or LAYOUT), "bin"]
+    return [*(layout or LAYOUT), "bin", *TIP_BODIES, *(name for pair in FINGER_BODIES for name in pair)]
 
 
 def parse_layout(text: str) -> dict[str, tuple[float, ...]]:

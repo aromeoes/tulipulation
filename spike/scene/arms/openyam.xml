@@ -7,10 +7,10 @@
     <default class="openyam">
       <joint damping="2.0" armature="0.05" frictionloss="0.05" />
       <default class="openyam_arm_act">
-        <position kp="400" kv="40" forcerange="-30 30" />
+        <position kp="4000" kv="120" forcerange="-80 80" />
       </default>
       <default class="openyam_wrist_act">
-        <position kp="120" kv="12" forcerange="-12 12" />
+        <position kp="1000" kv="30" forcerange="-25 25" />
       </default>
     </default>
   </default>

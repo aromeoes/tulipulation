@@ -46,6 +46,9 @@ class BenchProbe(Module):
         self._color: Image | None = None
         self._depth: Image | None = None
         self._bodies: dict[str, list[float]] = {}
+        self._lowest: dict[str, list[float]] = {}
+        self._history: list[tuple[float, dict[str, list[float]], dict[str, float]]] = []
+        self._history_at = 0.0
         self._joints: dict[str, float] = {}
         self._boxes: list[dict[str, Any]] = []
         self._objects: dict[str, dict[str, Any]] = {}
@@ -77,9 +80,18 @@ class BenchProbe(Module):
 
     def _on_bodies(self, message: TFMessage) -> None:
         with self._lock:
+            now = time.time()
+            if now - self._history_at >= 0.1:
+                self._history_at = now
+                row = {t.child_frame_id: [t.translation.x, t.translation.y, t.translation.z] for t in message.transforms}
+                self._history.append((now, row, dict(self._joints)))
+                del self._history[:-3000]
             for transform in message.transforms:
                 t, q = transform.translation, transform.rotation
                 self._bodies[transform.child_frame_id] = [t.x, t.y, t.z, q.x, q.y, q.z, q.w]
+                low = self._lowest.get(transform.child_frame_id)
+                if low is None or t.z < low[2]:
+                    self._lowest[transform.child_frame_id] = [t.x, t.y, t.z]
 
     def _on_joints(self, state: JointState) -> None:
         with self._lock:
@@ -130,6 +142,24 @@ class BenchProbe(Module):
         """The simulator's true body poses: name -> [x, y, z, qx, qy, qz, qw] in the world."""
         with self._lock:
             return {name: list(pose) for name, pose in self._bodies.items()}
+
+    @rpc
+    def lowest(self, reset: bool = True) -> dict[str, list[float]]:
+        """Each tracked body's position when it was lowest since the last call: name -> [x, y, z]."""
+        with self._lock:
+            lowest = {name: list(pose) for name, pose in self._lowest.items()}
+            if reset:
+                self._lowest = {}
+        return lowest
+
+    @rpc
+    def history(self, reset: bool = True) -> list[tuple[float, dict[str, list[float]], dict[str, float]]]:
+        """Samples at 10 Hz since the last call: (time, body positions, joint positions)."""
+        with self._lock:
+            history = list(self._history)
+            if reset:
+                self._history = []
+        return history
 
     @rpc
     def joints(self) -> dict[str, float]:

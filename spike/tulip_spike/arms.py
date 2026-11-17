@@ -192,10 +192,14 @@ def openyam_model(scan_joints: list[float], *, fixed: bool | str = True):
     if fixed in (True, "exclusions"):
         update["collision_exclusion_pairs"] = list(OPENYAM_HAND_EXCLUSIONS)
     # The model's tip (arm_tcp) has X along the approach; the grasp and pick modules expect Z
-    # along the approach and the jaws closing along Y: a quarter turn about Y.
+    # along the approach and the jaws closing along Y: a quarter turn about Y. Then a half
+    # turn about the approach, so that a top-down grasp with jaw yaw 0 has the wrist roll
+    # (joint 6, limits -135 .. +105 degrees) at 0. HeuristicGraspModule gives yaws from -90 to
+    # +90 degrees and never the same grasp turned half a turn: without this half turn, yaws
+    # between about -45 and +75 degrees need joint 6 beyond its limits and IK fails.
     return vendor.model_copy(
         update={
-            "model": robot_model.with_fixed_frame("tcp", "arm_tcp", rpy=(0.0, math.pi / 2, 0.0)),
+            "model": robot_model.with_fixed_frame("tcp", "arm_tcp", rpy=(math.pi, -math.pi / 2, 0.0)),
             "planning_groups": [replace(group, tip_link="tcp") for group in vendor.planning_groups],
             # The arm's origin is 7.6 cm above the underside of its base.
             "base_pose": PoseStamped(

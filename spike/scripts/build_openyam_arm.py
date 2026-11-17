@@ -41,8 +41,12 @@ root.insert(1, option)
 default = ET.Element("default")
 arm_class = ET.SubElement(default, "default", {"class": "openyam"})
 ET.SubElement(arm_class, "joint", damping="2.0", armature="0.05", frictionloss="0.05")
-ET.SubElement(ET.SubElement(arm_class, "default", {"class": "openyam_arm_act"}), "position", kp="400", kv="40", forcerange="-30 30")
-ET.SubElement(ET.SubElement(arm_class, "default", {"class": "openyam_wrist_act"}), "position", kp="120", kv="12", forcerange="-12 12")
+# Stiff position servos (time constant kv / kp = 30 ms). With the B601's kp 400 / kv 40
+# (100 ms) the OpenYAM, which DimOS drives at up to 3 rad/s, was still 2 cm short of a
+# trajectory's end when the coordinator reported it done; pick_object's last leg is a move
+# relative to the measured pose, so the hand stopped 2 cm above the grasp every time.
+ET.SubElement(ET.SubElement(arm_class, "default", {"class": "openyam_arm_act"}), "position", kp="4000", kv="120", forcerange="-80 80")
+ET.SubElement(ET.SubElement(arm_class, "default", {"class": "openyam_wrist_act"}), "position", kp="1000", kv="30", forcerange="-25 25")
 root.insert(2, default)
 
 base = world.find("body")
