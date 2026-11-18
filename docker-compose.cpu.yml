@@ -1,6 +1,6 @@
-# For a host without a GPU or without nvidia-container-toolkit:
+# For a host without a GPU, or without nvidia-container-toolkit and its CDI spec:
 #   docker compose -f docker-compose.yml -f docker-compose.cpu.yml up -d --build
-# It only takes the GPU request out of docker-compose.yml. MuJoCo then renders in software.
+# It only takes the GPU device out of docker-compose.yml. MuJoCo then renders in software.
 services:
   tulipulation:
-    deploy: !reset null
+    devices: !reset []

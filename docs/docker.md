@@ -1,9 +1,9 @@
 # Tulipulation in Docker (simulation)
 
 One image runs what `desktop/run.sh start` runs: the app's own DimOS Desktop, the DimOS gateway it starts, the zenoh
-hub, and the app. Written and tested on 2026-11-18 on `omarchy` (20 cores, RTX 3070 Ti, Docker 29.7.2), **without a
-GPU in the container**: that host has no nvidia-container-toolkit yet. Everything about the GPU below is marked as
-not checked.
+hub, and the app. Written and tested on 2026-11-18 on `omarchy` (20 cores, RTX 3070 Ti 8 GB, Docker 29.7.2), in two
+rounds: first without a GPU in the container, then with the GPU after nvidia-container-toolkit 1.20.1 was installed
+(NVIDIA driver 615.78.08, CDI spec in `/etc/cdi/nvidia.yaml`). Each number below says which round it is from.
 
 ## What is in the image
 
@@ -26,7 +26,7 @@ there is no `sudo` in the image, and the compose file gives the limits DimOS che
 ## Build and run
 
 ```bash
-docker compose up -d --build                                              # with a GPU (needs nvidia-container-toolkit)
+docker compose up -d --build                                              # with the GPU, as a CDI device (see "GPU")
 docker compose -f docker-compose.yml -f docker-compose.cpu.yml up -d --build   # without
 # then http://127.0.0.1:5575/?app=tulipulation
 docker compose logs -f        # the entrypoint's lines start with "tulipulation:"
@@ -36,10 +36,10 @@ docker compose down           # stops and removes the container; the volumes sta
 Plain Docker, the same thing:
 
 ```bash
-# (run once on omarchy without --gpus: healthy after 5 s, page 200, exit code 0 on stop)
+# (run once on omarchy without the --device line: healthy after 5 s, page 200, exit code 0 on stop)
 docker build -t tulipulation .
 docker network create tulipulation-net
-docker run -d --name tulipulation --network tulipulation-net --gpus all \
+docker run -d --name tulipulation --network tulipulation-net --device nvidia.com/gpu=all \
   --shm-size 2g --ulimit memlock=-1:-1 --stop-timeout 60 \
   -p 127.0.0.1:5575:5575 -v tulipulation-data:/data -v tulipulation-cache:/cache tulipulation
 ```
@@ -50,7 +50,7 @@ docker run -d --name tulipulation --network tulipulation-net --gpus all \
 | Rebuild after a change in the app or the entrypoint | 2 to 3 s |
 | Image size | 8.9 GB compressed; about 17.5 GB unpacked (Python environment 13 GB, CUDA base 3.1 GB). `docker images` shows 26.6 GB because Docker's containerd store counts both |
 | Start to healthy | about 5 s, also on empty volumes |
-| Project launch (B601, one camera), no GPU | 25 to 30 s |
+| Project launch (B601, one camera) | 25 to 40 s, with or without the GPU |
 | `docker stop` | 1.9 s with a project running, 0.7 s idle; exit code 0 |
 
 The CUDA `runtime` base repeats libraries that torch's wheels already carry. `--build-arg CUDA_IMAGE=nvidia/cuda:12.8.1-base-ubuntu24.04`
@@ -84,14 +84,14 @@ form with a Docker secret to avoid that.
 
 | Volume | Mounted at | Holds | Size seen |
 |---|---|---|---|
-| `tulipulation-data` | `/data` | `desktop-home/` (config.yaml, secrets.yaml, `data/apps/tulipulation/projects`, `recordings/`, `datasets/`, Desktop's state), `logs/dimos` | 370 MB after the tests |
-| `tulipulation-cache` | `/cache` | `home/.cache/dimos/robot_assets` (arm models, fetched at the first launch of each arm), Hugging Face models (`HF_HOME=/cache/huggingface`, OWLv2), `ultralytics/mobileclip_blt.ts` (572 MB) | 1.2 GB after the tests (no perception model was loaded) |
+| `tulipulation-data` | `/data` | `desktop-home/` (config.yaml, secrets.yaml, `data/apps/tulipulation/projects`, `recordings/`, `datasets/`, Desktop's state), `logs/dimos` | 4.6 GB after the GPU tests (most of it recordings and the last session) |
+| `tulipulation-cache` | `/cache` | `home/.cache/dimos/robot_assets` (arm models, fetched at the first launch of each arm, 1.1 GB), `home/.cache/dimos/isolated-python` and `home/.cache/uv` (Python environments DimOS makes at run time, about 18 GB between them), Hugging Face models (`HF_HOME=/cache/huggingface`, OWLv2, 0.6 GB), `ultralytics/mobileclip_blt.ts` (0.6 GB) | 20 GB after the GPU tests |
 
 The recorder writes about 11 MB/s into the data volume while a project runs (build-notes, problem 11). The session
 file is deleted at the next launch.
 
 `/opt/dimos/mobileclip_blt.ts` is a link into the cache volume, because ultralytics downloads that file into the
-working folder. Whether the download follows the link was not checked (perception did not run).
+working folder. Checked: the download followed the link and the file is in the volume.
 
 ## Networking
 
@@ -185,17 +185,49 @@ Not done: a zenoh peer on the host looking for the container. It would have join
 
 ## GPU
 
-| | |
-|---|---|
-| Host needs | NVIDIA driver (omarchy has 610.57) and **nvidia-container-toolkit**. NVIDIA's documented setup is `nvidia-ctk runtime configure --runtime=docker` and a Docker restart, which restarts every container on the host. Docker 29 finds GPUs through CDI, so `nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml` may be enough without the restart (inferred from the error message below, not checked) |
-| Run with | `--gpus all`, or the `deploy.resources.reservations.devices` block that `docker-compose.yml` already has |
-| The image sets | `NVIDIA_VISIBLE_DEVICES=all`, `NVIDIA_DRIVER_CAPABILITIES=all`. "graphics" is what gives MuJoCo EGL on the GPU; "compute" is torch |
-| Memory | build-notes: the detector and the segmenter fit in 8 GB; the optional "watch" feature's moondream model does not fit beside them |
+The host needs the NVIDIA driver and **nvidia-container-toolkit**. There are two ways to hand the GPU to a container,
+and which one works depends on how the toolkit was set up:
 
-**Not checked, because the toolkit is missing on omarchy:** that torch sees the GPU in the container, that MuJoCo's
-EGL picks the NVIDIA device (the image has both the NVIDIA and the Mesa EGL vendor files; `MUJOCO_EGL_DEVICE_ID`
-chooses if it picks wrong), perception, calibration, pick and place, the agent. `docker run --gpus all` fails today
-with "failed to discover GPU vendor from CDI: no known GPU vendor found".
+| Form | Plain Docker | Compose | Works when |
+|---|---|---|---|
+| **CDI device** (what `docker-compose.yml` uses) | `--device nvidia.com/gpu=all` | `devices: ["nvidia.com/gpu=all"]` on the service | A CDI spec exists (`nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml`). Nothing in Docker's configuration changes and Docker is not restarted. **This is omarchy's setup** |
+| NVIDIA runtime | `--gpus all` | `deploy.resources.reservations.devices` with `driver: nvidia` | Docker's runtime was configured (`nvidia-ctk runtime configure --runtime=docker`) and Docker was restarted, which restarts every container on the host |
+
+On omarchy `--gpus all` fails with "AMD CDI spec not found" (before the toolkit was installed: "failed to discover GPU
+vendor from CDI: no known GPU vendor found"). For a host set up the other way, replace the `devices:` line in the
+compose file with:
+
+```yaml
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+```
+
+The CDI spec lists the driver's files by version. After a driver update on the host, generate it again, or the
+container will not start.
+
+The image sets `NVIDIA_VISIBLE_DEVICES=all` and `NVIDIA_DRIVER_CAPABILITIES=all` (they matter for the runtime form;
+the CDI spec carries everything by itself). It has both the NVIDIA and the Mesa EGL vendor files; MuJoCo picked the
+NVIDIA device without help (`MUJOCO_EGL_DEVICE_ID` chooses, should it ever pick wrong).
+
+| Measured on omarchy with the GPU (RTX 3070 Ti, 8 GB) | |
+|---|---|
+| Entrypoint | `GPU: NVIDIA GeForce RTX 3070 Ti, 8192 MiB; MuJoCo renders with egl` |
+| torch | `2.7.1+cu128`, `cuda.is_available()` true |
+| MuJoCo's EGL context | vendor "NVIDIA Corporation", renderer "NVIDIA GeForce RTX 3070 Ti/PCIe/SSE2" (llvmpipe without the GPU) |
+| One 640x480 colour + depth picture | 2.9 ms (85 ms in software) |
+| Simulation speed | real time: a 6.0 s planned move has settled 7.2 s after the call. Keyboard jog: 1.8 to 3.4 cm per 2.5 s key hold, as on the Legion |
+| Camera | 30 pictures a second published in the container; about 10 a second drawn in the page for one camera, 8 in 3 s each for three (the same limit as on the Legion: raw pictures through the gateway) |
+| GPU memory of the container | 844 MiB with a project running; 2.7 GB with perception loaded (OWLv2 and the segmenter). The host's other DimOS stack held about 0.95 GB; the whole card peaked at 4.4 GB of 8 |
+| CPU | about 1.3 cores with a project running and no page open |
+| Calibration (H5) | 12 views, reprojection 0.38 px; 0.8 mm and 0.2 degrees from the simulator's truth |
+| Pick (V5, no agent) | `scan_objects` finds the bench's things, `pick_object` on the block: "Pick complete" in 18 s, then `place_at` over the bin |
+
+The "watch" project setting loads a 3.9 GB moondream model on top. It was left off.
 
 ### Without a GPU
 
@@ -220,18 +252,50 @@ The story checks drive the page in a Chromium, which is not in the app's image. 
 
 ```bash
 docker build -f docker/Dockerfile.tests -t tulipulation-tests .
-# a short end-to-end check that does not depend on the simulation's speed
-docker run --rm --network container:<app container> --shm-size 1g \
+# the story checks. Needs the app container to have the GPU (they expect real time)
+docker run --rm --network container:<app> --volumes-from <app> -e HOME=/cache/home --shm-size 2g \
+  --device nvidia.com/gpu=all -e TULIP_TEST_GPU=1 \
+  tulipulation-tests -k "not A2 and not A3 and not A4 and not A5 and not other_arm and not test_C1 and not test_C2 and not test_C3 and not E8"
+# a short end-to-end check that does not depend on the simulation's speed (works without a GPU)
+docker run --rm --network container:<app> --shm-size 1g \
   --entrypoint /opt/dimos/.venv/bin/python tulipulation-tests docker/smoke_check.py
-# the story checks (they expect real time: run them with a GPU)
-docker run --rm --network container:<app container> --shm-size 1g tulipulation-tests -k slice1
 # does a browser on THIS machine get the live link of a container elsewhere?
 python docker/webrtc_probe.py http://<host>:<port>      # needs chromium and the websockets package
 ```
 
-The checks container shares the app container's network namespace, so it reaches Desktop on the loopback.
+The checks container shares the app container's network namespace (it reaches Desktop on the loopback, no login) and
+its volumes (some checks read the app's files).
 
-## Test record (omarchy, 2026-11-18, no GPU in the container)
+**Give the checks' browser the GPU** (`--device nvidia.com/gpu=all -e TULIP_TEST_GPU=1`). Without it the page's 3D
+view is drawn by SwiftShader on about 10 cores, the host's load went to 20, and the page fell behind: it missed
+heartbeats, Desktop's zenoh-gateway fired the jog publisher's deadman, and every later key press did nothing
+("publisher ... is tripped (deadman fired: heartbeat); create a new publisher" in the page's console). Six checks
+failed that way and all of them passed with the browser on the GPU. This is also a gap in the page: once its jog
+publisher is tripped, only a reload brings the keyboard back. A person's browser with a slow or sleeping tab could hit it.
+
+The agent checks (A2 to A5, and the other-arms check) read an OpenAI key from the Legion's keyring. They were not run.
+
+## Test record (omarchy, 2026-11-18)
+
+### With the GPU (CDI device, compose file as committed)
+
+| What | Result | How |
+|---|---|---|
+| Container starts with the GPU | passed | `docker compose up`, entrypoint's GPU line, healthy |
+| torch sees CUDA, MuJoCo renders on NVIDIA EGL | passed | see "GPU" |
+| Simulation at real time, camera rate | passed | see "GPU" |
+| `docker/smoke_check.py` | 8 of 8 passed | project up in 28 s, 10 pictures a second in the page |
+| Story checks, keyless selection (30 checks) | **28 passed, 2 failed** in 15.5 min | browser on the GPU |
+| ... passed | | H5 calibration; the open-page-follows check; T4 headset page and injected controller (2); V4, V5 (scan, grasp proposals, pick and place by RPC); P4 (2), S1, S2, V1, V2, V3, T1, T2, S4; E1 to E7; T3; H1/H3/H4 form, P1/P3/P2/P5, V1/H6/H7 three cameras and mounts, S5 (B601, xArm7, OpenYAM), H2 every arm |
+| ... `test_T5_save_a_pose_and_go_back` | failed in the full run, passed twice alone | right after T3 the saved pose is in the page but not yet in the project file the check reads. Not diagnosed |
+| ... `test_H3_arm_cards_show_the_model_and_sway_on_hover` | failed with the browser on the GPU, passed with SwiftShader | it compares pixel hashes of a canvas before and after a hover; the GPU's picture is not bit-identical |
+| The same selection with the browser on SwiftShader (29 checks, H5 run separately and passed) | 23 passed, 6 failed | T1, T2, S4, E2, T5, H2: the tripped jog publisher described under "Checks" |
+| Agent (A2 to A5), other-arms check | **not run** | need an OpenAI key |
+| Cloud (C1 to C3), LeRobot export (E8) | **not run** | cloud login state; E8 downloads a LeRobot environment |
+| The host's DimOS units before and after | identical: state, start time, PID, restart count | `microduck-world` logged 4 "sim loop behind real time" warnings (6 camera renders skipped), all while the checks' browser ran on SwiftShader; none in the 15 minutes with the browser on the GPU |
+| `docker compose down` | 3.2 s | |
+
+### Without a GPU (first round, CPU override)
 
 | What | Result | How |
 |---|---|---|
@@ -244,42 +308,47 @@ The checks container shares the app container's network namespace, so it reaches
 | Keyboard jog moves the arm | passed, slowly | Q held 12 s: about 600 twists sent, DimOS reports the joints moved, tip rose 10 mm |
 | Stop | passed | through the gateway; `docker stop` 1.9 s, exit code 0, nothing killed |
 | Data survives a restart | passed | projects listed again after the container was recreated |
-| Stock story checks, slice 1 | 5 passed, 4 failed | passed: P4 (start progress), S1, S2, V1, V3. Failed on speed limits only: V2, T1, T2, S4 (the arm moves too slowly without a GPU). `test_P4_a_failure_says_what_failed` edits the data folder at a path of the Legion and cannot run here |
+| Stock story checks, slice 1 | 5 passed, 4 failed | failed on speed: V2, T1, T2, S4 |
 | Login mode (`TULIP_PASSWORD`) | passed | 401 without the cookie, 200 after login, 401 for a wrong password |
 | Live link from the Docker host, from another machine with and without STUN | see "Networking" | `docker/webrtc_probe.py` |
 | No cross-talk with the host's DimOS stacks | passed | see "Isolation" |
-| GPU: torch, EGL on the GPU | **not attempted** | no nvidia-container-toolkit on the host |
-| Perception, calibration, pick and place | **not attempted** | need the GPU (and a calibration run that is far too slow in software) |
-| Agent | **not attempted** | no key was given to the container. Checked only: the environment of the blueprint process is inherited from the container (`MUJOCO_GL`, `ZENOH_SCOUT_ADDR`), so `OPENAI_API_KEY` would be too (inferred) |
-| Headset teleop, cloud upload, LeRobot export, the other arms | **not attempted** | |
 | Coolify, a real domain, TURN | **not attempted** | |
 
 ## Deploying with Coolify
 
-Not tried: there is no Coolify on omarchy yet. What the files are built for:
+Not tried. Coolify 4.7.5 runs on omarchy now; nothing was deployed through it. What the files are built for:
 
 | Setting | Value |
 |---|---|
-| Build pack | **Docker Compose**, file `docker-compose.yml`. It carries what a plain Dockerfile deploy would need as custom options: the GPU, `shm_size: 2gb`, `memlock`, the two volumes, the 60 s stop grace period |
-| Build | On the server, from the repository (private: Coolify needs a GitHub App or a deploy key). 12 minutes the first time, about 18 GB of disk |
-| GPU | The `deploy.resources.reservations.devices` block in the compose file. The host needs nvidia-container-toolkit first. With the Dockerfile build pack instead: custom Docker options `--gpus all --shm-size=2g --ulimit memlock=-1:-1` |
-| Volumes | `tulipulation-data` -> `/data`, `tulipulation-cache` -> `/cache` (named in the compose file) |
+| Build pack | **Docker Compose**, file `docker-compose.yml`. It carries what a plain Dockerfile deploy would need as custom options: the GPU device, `shm_size: 2gb`, `memlock`, the two volumes, the 60 s stop grace period |
+| Build | On the server, from the repository (private: Coolify needs a GitHub App or a deploy key). 12 minutes the first time, about 18 GB of disk. The image `tulipulation:latest` and the build cache are already on omarchy |
+| GPU | The `devices: ["nvidia.com/gpu=all"]` line in the compose file (CDI). Whether Coolify keeps that line when it rewrites the compose file was not checked: after the first deploy, look for the entrypoint's "GPU:" line in the logs. With the Dockerfile build pack instead: custom Docker options `--device nvidia.com/gpu=all --shm-size=2g --ulimit memlock=-1:-1`. Do not use `--gpus all` on this host |
+| Volumes | `tulipulation-data` -> `/data`, `tulipulation-cache` -> `/cache` (named in the compose file; they exist on omarchy with the test projects and 20 GB of caches, so a deploy that keeps the names starts warm) |
+| Disk | image 17.5 GB, cache volume 20 GB after every arm and perception ran once, data volume grows with recordings (about 11 MB/s while a project runs) |
 | Health check | In the image (`HEALTHCHECK`) and in the compose file: `/usr/local/bin/tulip-healthcheck`. From outside, `GET /healthz` on 5575 answers 200 without a login |
 | Domain | Point the service's domain at container port 5575. Coolify's proxy carries the page and the signalling. The `ports:` line can go when a domain is used |
 | Environment | `TULIP_PASSWORD` (set one for anything public), `OPENAI_API_KEY`, and for viewers outside the host `TULIP_ICE_SERVERS` or the Cloudflare TURN pair. Mark them as secrets in Coolify |
 | Live video for remote viewers | Needs STUN or TURN, whatever the proxy is. See "Networking" |
+| GPU memory | 0.85 GB idle project, 2.7 GB with perception, beside the 0.95 GB of the host's other stack. Leave the "watch" setting off (3.9 GB more) |
+| After a driver update on the host | regenerate the CDI spec before restarting the container |
 
-On omarchy, `ufw` drops the published port for other machines today: a port published on the Tailscale address
-(`TULIP_PUBLISH=100.123.173.11`) answered on omarchy itself and timed out from the Legion. Reaching it over the
-tailnet without Coolify's proxy needs a firewall rule from the owner.
+The forwarder (no-password mode) listens on the addresses the container has at start, so Coolify's proxy network must
+be attached when the container starts, which is what a compose deploy does.
+
+On omarchy, `ufw` dropped a port published on the Tailscale address in the first round (it answered on omarchy
+itself and timed out from the Legion). Reaching the container over the tailnet without Coolify's proxy needs a
+firewall rule from the owner.
 
 ## Open points
 
 | | |
 |---|---|
-| GPU path | Nothing on the GPU was run. First thing to check after the toolkit is installed: the entrypoint's "GPU:" log line, then the story checks |
+| Jog publisher | A page that misses heartbeats loses its keyboard jog until reload (see "Checks"). Fix belongs in `frontend/app.js`: make a new publisher when the old one is tripped |
+| T5 in the full run | Fails after T3, passes alone. Not diagnosed |
+| Agent | Not run in the container (no key used). The blueprint process inherits the container's environment, so `OPENAI_API_KEY` should arrive (inferred) |
 | TURN | Configuration is written into Desktop's config (`api/zenoh-gateway` reports the server count); no connection through a relay was made |
+| Coolify | Not deployed. Open: whether it keeps `devices:`, and how it treats the fixed volume and network names |
 | Software rendering | 20 to 30 times slower than real time. A lower camera rate or size for GPU-less runs would need a change in the app's blueprint |
 | Desktop updates | The image pins 0.2.279 and DimOS `desktop-gateway-v8.5.1`. Desktop logs that this pair is "not a matching set" for two catalog routes the app does not use (the same on the Legion) |
-| First launch needs the internet | Arm models are fetched into the cache volume (1.1 GB for the B601), perception models later. The page also loads three.js, dim-app and fonts from CDNs in the browser |
+| First launch needs the internet | Arm models, run-time Python environments and perception models are fetched into the cache volume (20 GB in the end). The page also loads three.js, dim-app and fonts from CDNs in the browser |
 | Image size | 8.9 GB compressed. The `base` CUDA image and leaving out unused extras would shrink it |

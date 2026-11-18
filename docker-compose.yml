@@ -47,15 +47,11 @@ services:
       timeout: 10s
       start_period: 120s
       retries: 3
-    # The GPU (perception, fast rendering). Needs nvidia-container-toolkit on the host. Without it,
-    # remove this block (or use docker-compose.cpu.yml, which does) and the bench still runs.
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: all
-              capabilities: [gpu]
+    # The GPU (perception, fast rendering), as a CDI device: needs nvidia-container-toolkit and a CDI
+    # spec on the host (/etc/cdi/nvidia.yaml), no change to Docker's configuration. Without a GPU, add
+    # docker-compose.cpu.yml, which takes this line out. docs/docker.md, "GPU", has the other form.
+    devices:
+      - nvidia.com/gpu=all
 
 volumes:
   tulipulation-data:
