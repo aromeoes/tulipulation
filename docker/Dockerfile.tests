@@ -1,0 +1,28 @@
+# The story checks (tests/stories) for a running Tulipulation container: the image plus a Chromium.
+# Not part of the app's image. docs/docker.md, "Checks", has the commands.
+#
+#   docker build -f docker/Dockerfile.tests -t tulipulation-tests .
+#   docker run --rm --network container:<the running container> --shm-size 1g tulipulation-tests -k "test_S1 or test_V1"
+#
+# It shares the app container's network namespace, so the checks reach Desktop on the loopback
+# (no login) and the page's WebRTC link is local.
+ARG IMAGE=tulipulation:latest
+FROM ${IMAGE}
+
+ARG PLAYWRIGHT_VERSION=1.58.0
+USER root
+ENV PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright
+# Playwright only as the way to get a pinned Chromium and its system libraries; in a
+# environment of its own, so DimOS's stays as the app's image has it.
+RUN --mount=type=cache,target=/root/.cache/uv \
+    cd / && uv venv --python /opt/dimos/.venv/bin/python /opt/playwright \
+    && uv pip install --python /opt/playwright/bin/python "playwright==${PLAYWRIGHT_VERSION}" \
+    && /opt/playwright/bin/python -m playwright install --with-deps chromium \
+    && rm -rf /var/lib/apt/lists/* \
+    # the checks start "chromium"; in a container its sandbox cannot start (no user namespaces)
+    && printf '#!/bin/sh\nexec "$(ls -d /opt/ms-playwright/chromium-*/chrome-linux*/chrome | head -1)" --no-sandbox --disable-dev-shm-usage "$@"\n' > /usr/local/bin/chromium \
+    && chmod 755 /usr/local/bin/chromium
+USER tulip
+ENV HOME=/tmp/tulip-tests
+WORKDIR /opt/tulipulation
+ENTRYPOINT ["/opt/dimos/.venv/bin/python", "-m", "pytest", "tests/stories", "-q", "-p", "no:cacheprovider"]

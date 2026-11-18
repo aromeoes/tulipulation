@@ -1,0 +1,6 @@
+# For a host without a GPU or without nvidia-container-toolkit:
+#   docker compose -f docker-compose.yml -f docker-compose.cpu.yml up -d --build
+# It only takes the GPU request out of docker-compose.yml. MuJoCo then renders in software.
+services:
+  tulipulation:
+    deploy: !reset null

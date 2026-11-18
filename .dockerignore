@@ -1,0 +1,21 @@
+# Everything the image does not need. The image copies: pyproject.toml, README.md, src/, dimos.yaml,
+# icon.svg, flake.*, dev-result/, server/, frontend/, desktop/, tools/, tests/, docker/.
+.git
+.gitignore
+.cache
+.state
+result
+docs
+spike
+tests/out
+**/__pycache__
+**/*.pyc
+**/*.egg-info
+recordings
+logs
+Dockerfile
+docker-compose.yml
+docker/Dockerfile.tests
+.dockerignore
+.env
+.env.*

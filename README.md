@@ -9,6 +9,7 @@ the DimOS agent. Simulation only for now.
 | `docs/build-notes.md` | how it is put together, how to run it and its checks, decisions, problems found in DimOS and Desktop |
 | `docs/qa-headset.md`, `docs/qa-cloud.md` | steps for the owner's tests with a Quest and with Dimensional Cloud |
 | `spike/README.md` | the step-0 spike: what the simulated bench can do with stock DimOS |
+| `docs/docker.md` | the Docker image (simulation): build, run, variables, volumes, ports, GPU, Coolify, what was tested |
 
 | Path | What |
 |---|---|
@@ -18,5 +19,6 @@ the DimOS agent. Simulation only for now.
 | `src/tulipulation/` | the DimOS package: bench scene, arms, blueprint generator (`tulipulation.project`) |
 | `desktop/` | start / stop the app's own Desktop (`desktop/run.sh start`) and its zenoh hub |
 | `tests/stories/` | the story checks |
+| `Dockerfile`, `docker-compose.yml`, `docker/` | the image, its entrypoint and its checks |
 
 Run: `desktop/run.sh start`, then `http://127.0.0.1:5575/?app=tulipulation`. Stop: `desktop/run.sh stop`.
