@@ -23,7 +23,7 @@
 
     <texture name="bench_duck_tex" type="2d" file="duck.png"/>
     <material name="bench_duck_mat" texture="bench_duck_tex" specular="0.2" shininess="0.3"/>
-    <material name="bench_block_mat" rgba="0.13 0.33 0.78 1" specular="0.3" shininess="0.5"/>
+    <material name="bench_block_mat" rgba="0.13 0.33 0.78 1" specular="0.1" shininess="0.2" emission="0.5"/>
     <material name="bench_bottle_mat" rgba="0.10 0.45 0.25 1" specular="0.3" shininess="0.5"/>
     <!-- DimOS's simulation objects (data/xarm_grasp_sim/assets/manip), its colours. The can is
          6.6 cm across there: 0.65 makes it 4.3 cm across and 7.9 cm tall, inside the B601's jaw. -->
@@ -32,6 +32,9 @@
     <mesh name="bench_can_full" file="can.obj"/>
     <mesh name="bench_can_small" file="can.obj" scale="0.5 0.5 0.5"/>
     <mesh name="bench_box" file="box.obj" scale="0.4 0.4 0.4"/>
+    <mesh name="bench_box_tall" file="box.obj" scale="0.4286 0.4 0.6"/>
+    <mesh name="bench_box_slim" file="box.obj" scale="0.4286 0.32 0.6"/>
+    <mesh name="bench_can_squat" file="can.obj" scale="0.55 0.55 0.42"/>
     <material name="bench_marker_mat" rgba="0.85 0.33 0.10 1" specular="0.3" shininess="0.5"/>
     <material name="bench_can_mat" rgba="0.75 0.12 0.12 1" specular="0.4" shininess="0.6"/>
     <material name="bench_box_mat" rgba="0.505 0.341 0.153 1"/>
@@ -101,6 +104,13 @@
       <geom class="bench_collision" type="cylinder" size="0.034 0.10" pos="0 0 0.10" mass="0.45"/>
     </body>
 
+    <!-- A smaller block: 3.5 cm cube. Its diagonal (4.9 cm) fits the B601's 5.7 cm jaw at any
+         jaw angle; the 4.5 cm block's (6.4 cm) does not. -->
+    <body name="block35" pos="0.36 0 0">
+      <freejoint name="block35_free"/>
+      <geom name="block35_geom" class="bench_collision" group="0" type="box" size="0.0175 0.0175 0.0175" pos="0 0 0.0175" mass="0.035" material="bench_block_mat"/>
+    </body>
+
     <!-- Candidates from DimOS's own simulation scene. Which objects are on the table, and
          where, is tulip_spike/bench.py LAYOUT: bodies not in the layout are left out. -->
     <!-- Marker: 14 cm long, 3.2 cm square section, lying along world y. -->
@@ -132,6 +142,26 @@
       <freejoint name="box_free"/>
       <geom class="bench_visual" mesh="bench_box" material="bench_box_mat"/>
       <geom class="bench_collision" type="box" size="0.028 0.020 0.015" pos="0 0 0.015" mass="0.05"/>
+    </body>
+
+    <!-- Taller box: 6.0 x 4.0 x 4.5 cm, long side along world y. -->
+    <body name="box_tall" pos="0.30 0.15 0" quat="0.7071068 0 0 0.7071068">
+      <freejoint name="box_tall_free"/>
+      <geom class="bench_visual" mesh="bench_box_tall" material="bench_box_mat"/>
+      <geom class="bench_collision" type="box" size="0.030 0.020 0.0225" pos="0 0 0.0225" mass="0.06"/>
+    </body>
+    <!-- Slim box: 6.0 x 3.2 x 4.5 cm, long side along world y. 3.2 cm is what the B601's 5.7 cm
+         jaw takes with the stock grasp's 1 to 2 cm aiming error. -->
+    <body name="box_slim" pos="0.30 0.15 0" quat="0.7071068 0 0 0.7071068">
+      <freejoint name="box_slim_free"/>
+      <geom class="bench_visual" mesh="bench_box_slim" material="bench_box_mat"/>
+      <geom class="bench_collision" type="box" size="0.030 0.016 0.0225" pos="0 0 0.0225" mass="0.05"/>
+    </body>
+    <!-- Squat can: 3.6 cm across, 5.1 cm tall. -->
+    <body name="can_squat" pos="0.30 -0.15 0">
+      <freejoint name="can_squat_free"/>
+      <geom class="bench_visual" mesh="bench_can_squat" material="bench_can_mat"/>
+      <geom class="bench_collision" type="cylinder" size="0.01815 0.0256" pos="0 0 0.0256" mass="0.06"/>
     </body>
 
     <!-- Open bin fixed to the table: inside 15.6 cm (x) by 20 cm (y), walls 6 cm high and

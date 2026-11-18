@@ -1,6 +1,6 @@
 """Question 4: record an episode with every stream, then list what is in the recording.
 
-    ./run.sh scripts/q4_record.py [--format mcap|sqlite] [--task "Put the duck in the bin"]
+    ./run.sh scripts/q4_record.py [--format mcap|sqlite] [--task "Put the block in the bin"]
 
 Runs the bench with CollectionModule (as `BenchRecorder`, see tulip_spike/recorder.py) and
 EpisodeMonitorModule, starts an episode over RPC, jogs the hand and works the gripper for a
@@ -64,7 +64,7 @@ def describe(recording: Path) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--format", default="mcap")
-    parser.add_argument("--task", default="Put the duck in the bin")
+    parser.add_argument("--task", default="Put the block in the bin")
     parser.add_argument("--fps", type=int, default=15, help="simulated camera rate")
     parser.add_argument("--prime-gripper", action="store_true",
                         help="command the gripper once before the first episode")

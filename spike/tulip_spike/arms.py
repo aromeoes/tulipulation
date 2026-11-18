@@ -29,8 +29,11 @@ from tulip_spike import bench
 from tulip_spike.grasp import TopGraspModule
 from tulip_spike.probe import BenchProbe
 
-#: DimOS's scan pose for its xArm grasp scene: the hand above the table, camera straight down.
-XARM7_SCAN_JOINTS = [0.0, -0.04609, 0.0, 1.83940, 0.0, 1.87106, 0.0]
+#: The hand 45 cm above the table at x 0.15, camera straight down: objects, bin and tag in one
+#: picture. DimOS's own scan pose for its xArm grasp scene ([0, -0.046, 0, 1.839, 0, 1.871, 0])
+#: is over x 0.42 and its gripper hides everything nearer than x 0.36, where this bench's
+#: objects are (within the B601's reach).
+XARM7_SCAN_JOINTS = [0.0, -0.8866, 0.0, 1.162, 0.0, 2.047, 0.0]
 #: Wrist camera view of the whole bench (scripts/find_scan_pose.py logic, OpenYAM joints).
 OPENYAM_SCAN_JOINTS = [0.0, 0.3, 1.35, -1.6, 0.0, 0.0]
 
@@ -49,6 +52,7 @@ def _assemble(
     grasp_depth_search: float,
 ) -> Blueprint:
     os.environ.setdefault("MUJOCO_GL", "egl")
+    layout = bench.layout_for(arm) if layout is None else layout
     robot_mjcf, meshdir = bench.arm_files(arm)
     tasks = [
         TaskConfig(
@@ -156,6 +160,9 @@ def xarm7_bench(
 #: the pads run from 3 cm behind the tip frame to 2.1 cm past it, the carriage's front face
 #: is 5 cm behind it. DimOS has no such numbers for the OpenYAM (it has them for the xArm).
 OPENYAM_AIM = {"pad_behind_tcp": 0.005, "fingertip_reach": 0.021, "palm_behind_tcp": 0.05}
+#: Which way round the OpenYAM's `tcp` frame sits about the approach axis (see openyam_model).
+#: TULIP_OPENYAM_HALF_TURN=0 gives the other way, for comparison.
+OPENYAM_HALF_TURN = os.environ.get("TULIP_OPENYAM_HALF_TURN", "1") != "0"
 #: The OpenYAM hand's collision meshes that overlap at every pose. They are siblings (the hand
 #: and both fingers hang off arm_link_6), so the planner's adjacent-link rule does not cover them.
 OPENYAM_HAND_EXCLUSIONS = [
@@ -199,7 +206,9 @@ def openyam_model(scan_joints: list[float], *, fixed: bool | str = True):
     # between about -45 and +75 degrees need joint 6 beyond its limits and IK fails.
     return vendor.model_copy(
         update={
-            "model": robot_model.with_fixed_frame("tcp", "arm_tcp", rpy=(math.pi, -math.pi / 2, 0.0)),
+            "model": robot_model.with_fixed_frame(
+                "tcp", "arm_tcp", rpy=(math.pi, -math.pi / 2, 0.0) if OPENYAM_HALF_TURN else (0.0, math.pi / 2, 0.0)
+            ),
             "planning_groups": [replace(group, tip_link="tcp") for group in vendor.planning_groups],
             # The arm's origin is 7.6 cm above the underside of its base.
             "base_pose": PoseStamped(

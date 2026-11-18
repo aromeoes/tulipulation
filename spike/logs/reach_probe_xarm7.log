@@ -1,0 +1,700 @@
+23:24:00.890 [inf][dination/module_coordinator.py] Building the blueprint
+23:24:00.891 [war][ce/system_configurator/base.py] System configuration changes are recommended/required:
+
+23:24:00.891 [war][ce/system_configurator/base.py] Zenoh shared memory: locked-memory limit is 8MB, below the 64MB its SHM pool needs. Without it zenoh logs 'Unable to create POSIX shm segment: OS error 12' and falls back to a slower same-host transport.
+- This run: sudo prlimit --pid=83228 --memlock=67108864:67108864
+- Future logins: write /etc/security/limits.d/99-dimos-memlock.conf for user tule (needs a re-login to take effect)
+23:24:00.891 [inf][dination/module_coordinator.py] Starting the modules
+23:24:00.936 [inf][ation/worker_manager_python.py] Worker pool started. n_workers=6
+23:24:01.478 [inf][/coordination/python_worker.py] Deployed module. module=HeuristicGraspModule module_id=5 worker_id=5
+23:24:01.482 [inf][/coordination/python_worker.py] Deployed module. module=ManipulationSkills module_id=3 worker_id=4
+23:24:01.703 [inf][dimos/control/coordinator.py  ] ControlCoordinator initialized at 100.0Hz
+23:24:01.735 [inf][/coordination/python_worker.py] Deployed module. module=PickAndPlaceModule module_id=4 worker_id=0
+23:24:01.791 [inf][ulation/manipulation_module.py] ManipulationModule initialized
+23:24:01.793 [inf][/coordination/python_worker.py] Deployed module. module=ManipulationModule module_id=2 worker_id=3
+23:24:01.836 [inf][/coordination/python_worker.py] Deployed module. module=MujocoSimModule module_id=1 worker_id=2
+23:24:01.837 [inf][/coordination/python_worker.py] Deployed module. module=BenchProbe module_id=7 worker_id=2
+23:24:04.360 [inf][/coordination/python_worker.py] Deployed module. module=ArmTwistCoordinator module_id=0 worker_id=1
+23:24:04.360 [inf][/coordination/python_worker.py] Deployed module. module=ObjectSceneRegistrationModule module_id=6 worker_id=1
+23:24:04.564 [inf][n/engines/mujoco_sim_module.py] MujocoSimModule: gripper detected ctrl_range=(0.0, 255.0) idx=7 joint_range=(0.0, 0.85)
+23:24:04.565 [inf][ation/engines/mujoco_engine.py] connect() cls=MujocoEngine
+23:24:04.565 [inf][ation/engines/mujoco_engine.py] sim loop started cls=MujocoEngine
+23:24:04.587 [inf][n/engines/mujoco_sim_module.py] MujocoSimModule started address= camera=wrist_camera dof=7 robot_mjcf=/home/tule/dimos/dim-playground/tulipulation/spike/scene/arms/xarm7.xml scene_xml=/home/tule/dimos/dim-playground/tulipulation/spike/scene/bench.variant.xml shm_key=f63417f79efc
+23:24:04.958 [war][n/engines/mujoco_sim_module.py] MujocoSimModule: tracked body not in model body=/arm_tcp
+23:24:04.958 [war][n/engines/mujoco_sim_module.py] MujocoSimModule: tracked body not in model body=/link_tcp
+23:24:04.958 [war][n/engines/mujoco_sim_module.py] MujocoSimModule: tracked body not in model body=/hand_right_finger
+23:24:04.958 [war][n/engines/mujoco_sim_module.py] MujocoSimModule: tracked body not in model body=/hand_left_finger
+23:24:04.959 [war][n/engines/mujoco_sim_module.py] MujocoSimModule: tracked body not in model body=/finger_left_link
+23:24:04.959 [war][n/engines/mujoco_sim_module.py] MujocoSimModule: tracked body not in model body=/finger_right_link
+23:24:04.960 [inf][n/engines/mujoco_sim_module.py] MujocoSimModule first frame published depth_shape=(480, 640) rgb_shape=(480, 640, 3)
+23:24:05.056 [inf][re/manipulators/sim/adapter.py] ShmMujocoAdapter connected dof=8 gripper_dof=1 gripper_range=(0.0, 0.85)
+23:24:05.063 [inf][dimos/control/coordinator.py  ] Added hardware arm with joints: ['joint1', 'joint2', 'joint3', 'joint4', 'joint5', 'joint6', 'joint7', 'arm/gripper']
+23:24:07.336 [inf][nning/monitor/world_monitor.py] World finalized
+23:24:07.336 [inf][itor/world_obstacle_monitor.py] World obstacle monitor started
+23:24:07.336 [inf][nning/monitor/world_monitor.py] Obstacle monitor started
+23:24:07.337 [inf][ulation/manipulation_module.py] TF publishing thread started
+23:24:07.337 [inf][ulation/manipulation_module.py] Subscribed to coordinator_joint_state port
+23:24:07.337 [inf][ulation/manipulation_module.py] ManipulationModule started
+23:24:08.258 [inf][dimos/control/coordinator.py  ] Added task eef_twist_arm
+23:24:08.259 [inf][ectory_task/trajectory_task.py] JointTrajectoryTask joint_trajectory initialized for joints: ('joint1', 'joint2', 'joint3', 'joint4', 'joint5', 'joint6', 'joint7')
+23:24:08.259 [inf][dimos/control/coordinator.py  ] Added task joint_trajectory
+23:24:08.262 [inf][dimos/control/coordinator.py  ] Added task arm_gripper
+23:24:08.265 [inf][dimos/control/coordinator.py  ] Added task operator_hold
+23:24:08.266 [inf][dimos/control/tick_loop.py    ] TickLoop started at 100.0Hz
+23:24:08.266 [inf][dimos/control/coordinator.py  ] Subscribed to stream for card-bound tasks stream=joint_command
+23:24:08.267 [inf][dimos/control/coordinator.py  ] Subscribed to stream for card-bound tasks stream=gripper_command
+23:24:08.267 [inf][dimos/control/coordinator.py  ] Subscribed to stream for card-bound tasks stream=ee_twist_command
+23:24:08.267 [inf][dimos/control/coordinator.py  ] ControlCoordinator started at 100.0Hz
+23:24:09.670 [inf][n/detection/detectors/yoloe.py] YOLO-E detector loaded model=yoloe-11s-seg.pt prompt_mode=prompt device=cuda conf=0.05
+23:24:09.686 [inf][dination/module_coordinator.py] Blueprint started build_s=0.005 deploy_s=3.425 slowest_starts={'objectsceneregistrationmodule': 5.219, 'ControlCoordinator': 3.814, 'manipulationmodule': 2.884, 'mujocosimmodule': 0.134, 'benchprobe': 0.008} start_s=5.222 wire_s=0.087
+[session] blueprint up in 8.8 s, pid 83228
+arm xarm7, group manipulator, y = 0.0; 1 = plan found, . = IK failed, p = IK found but no path
+
+jaw yaw 0 deg      z: 0.01  0.05  0.10  0.13  0.16  0.20  0.25
+23:24:12.140 [inf][ulation/manipulation_module.py] IK solved position_error=0.0009145167294125822
+23:24:12.154 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:12.172 [inf][ulation/manipulation_module.py] IK solved position_error=0.0006454952732928626
+23:24:12.175 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:12.187 [inf][ulation/manipulation_module.py] IK solved position_error=0.0005876229870633528
+23:24:12.189 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:12.201 [inf][ulation/manipulation_module.py] IK solved position_error=0.0007717081601730546
+23:24:12.203 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:12.214 [inf][ulation/manipulation_module.py] IK solved position_error=0.0007386940783823394
+23:24:12.216 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:12.226 [inf][ulation/manipulation_module.py] IK solved position_error=0.0006307058961249151
+23:24:12.228 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+  x 0.12               .     1     1     1     1     1     1 
+23:24:12.964 [inf][ulation/manipulation_module.py] IK solved position_error=0.0008595289207339392
+23:24:12.973 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:12.987 [inf][ulation/manipulation_module.py] IK solved position_error=0.0008210499230295541
+23:24:12.990 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:13.003 [inf][ulation/manipulation_module.py] IK solved position_error=0.0005148984066493669
+23:24:13.005 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:13.018 [inf][ulation/manipulation_module.py] IK solved position_error=0.0005406415384834241
+23:24:13.020 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:13.032 [inf][ulation/manipulation_module.py] IK solved position_error=0.0005606319731725683
+23:24:13.034 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:13.044 [inf][ulation/manipulation_module.py] IK solved position_error=0.0005768140327703619
+23:24:13.046 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+  x 0.15               .     1     1     1     1     1     1 
+23:24:13.058 [inf][ulation/manipulation_module.py] IK solved position_error=0.0007370734158028521
+23:24:13.061 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:13.073 [inf][ulation/manipulation_module.py] IK solved position_error=0.0005744065955365799
+23:24:13.075 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:13.087 [inf][ulation/manipulation_module.py] IK solved position_error=0.0005311532360603096
+23:24:13.089 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:13.102 [inf][ulation/manipulation_module.py] IK solved position_error=0.0007470748047811482
+23:24:13.104 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:13.115 [inf][ulation/manipulation_module.py] IK solved position_error=0.0008094886570499431
+23:24:13.117 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:13.128 [inf][ulation/manipulation_module.py] IK solved position_error=0.0005431279329472173
+23:24:13.130 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:13.141 [inf][ulation/manipulation_module.py] IK solved position_error=0.0005346997295553458
+23:24:13.143 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+  x 0.18               1     1     1     1     1     1     1 
+23:24:13.154 [inf][ulation/manipulation_module.py] IK solved position_error=0.000599653994876282
+23:24:13.156 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:13.169 [inf][ulation/manipulation_module.py] IK solved position_error=0.0006722545797948206
+23:24:13.171 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:13.184 [inf][ulation/manipulation_module.py] IK solved position_error=0.0005410016420440135
+23:24:13.187 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:13.198 [inf][ulation/manipulation_module.py] IK solved position_error=0.0008997823076427987
+23:24:13.200 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:13.211 [inf][ulation/manipulation_module.py] IK solved position_error=0.0006899494909064618
+23:24:13.213 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:13.224 [inf][ulation/manipulation_module.py] IK solved position_error=0.0006358598224704776
+23:24:13.226 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:13.238 [inf][ulation/manipulation_module.py] IK solved position_error=0.0008317106320812655
+23:24:13.240 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+  x 0.21               1     1     1     1     1     1     1 
+23:24:13.251 [inf][ulation/manipulation_module.py] IK solved position_error=0.0006952685348129606
+23:24:13.254 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:13.266 [inf][ulation/manipulation_module.py] IK solved position_error=0.0008918740162206895
+23:24:13.269 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:13.282 [inf][ulation/manipulation_module.py] IK solved position_error=0.0003403442139607688
+23:24:13.285 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:13.297 [inf][ulation/manipulation_module.py] IK solved position_error=0.0008046307406402273
+23:24:13.299 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:13.310 [inf][ulation/manipulation_module.py] IK solved position_error=0.0004969242840876395
+23:24:13.312 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:13.322 [inf][ulation/manipulation_module.py] IK solved position_error=0.0007339891997669444
+23:24:13.324 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:13.335 [inf][ulation/manipulation_module.py] IK solved position_error=0.0007689024762464274
+23:24:13.337 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+  x 0.24               1     1     1     1     1     1     1 
+23:24:13.350 [inf][ulation/manipulation_module.py] IK solved position_error=0.0006278218563478404
+23:24:13.352 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:13.364 [inf][ulation/manipulation_module.py] IK solved position_error=0.0009160134175444422
+23:24:13.367 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:13.378 [inf][ulation/manipulation_module.py] IK solved position_error=0.0005569496657712069
+23:24:13.380 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:13.392 [inf][ulation/manipulation_module.py] IK solved position_error=0.0008442370138366706
+23:24:13.394 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:13.405 [inf][ulation/manipulation_module.py] IK solved position_error=0.0005021937868198164
+23:24:13.407 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:13.417 [inf][ulation/manipulation_module.py] IK solved position_error=0.0006891086177222754
+23:24:13.419 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:13.429 [inf][ulation/manipulation_module.py] IK solved position_error=0.0009259317953387581
+23:24:13.431 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+  x 0.27               1     1     1     1     1     1     1 
+23:24:13.445 [inf][ulation/manipulation_module.py] IK solved position_error=0.0007685719941477652
+23:24:13.447 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:13.462 [inf][ulation/manipulation_module.py] IK solved position_error=0.0006340145155433436
+23:24:13.464 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:13.475 [inf][ulation/manipulation_module.py] IK solved position_error=0.0007719944756938341
+23:24:13.477 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:13.487 [inf][ulation/manipulation_module.py] IK solved position_error=0.0008065427715366198
+23:24:13.490 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:13.502 [inf][ulation/manipulation_module.py] IK solved position_error=0.0005045201166931124
+23:24:13.505 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:13.515 [inf][ulation/manipulation_module.py] IK solved position_error=0.000787054945286961
+23:24:13.517 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:13.528 [inf][ulation/manipulation_module.py] IK solved position_error=0.0006053941190155041
+23:24:13.530 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+  x 0.30               1     1     1     1     1     1     1 
+23:24:13.542 [inf][ulation/manipulation_module.py] IK solved position_error=0.0008888745093009407
+23:24:13.544 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:13.557 [inf][ulation/manipulation_module.py] IK solved position_error=0.0008468064080517894
+23:24:13.559 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:13.571 [inf][ulation/manipulation_module.py] IK solved position_error=0.0007015629729679217
+23:24:13.574 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:13.588 [inf][ulation/manipulation_module.py] IK solved position_error=0.0006823804204955135
+23:24:13.594 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:13.607 [inf][ulation/manipulation_module.py] IK solved position_error=0.0007016245312424597
+23:24:13.609 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:13.621 [inf][ulation/manipulation_module.py] IK solved position_error=0.0005162195656637012
+23:24:13.624 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:13.635 [inf][ulation/manipulation_module.py] IK solved position_error=0.000723446344946406
+23:24:13.637 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+  x 0.33               1     1     1     1     1     1     1 
+23:24:13.649 [inf][ulation/manipulation_module.py] IK solved position_error=0.0006228191956114765
+23:24:13.651 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:13.665 [inf][ulation/manipulation_module.py] IK solved position_error=0.0006205098299774443
+23:24:13.667 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:13.682 [inf][ulation/manipulation_module.py] IK solved position_error=0.000714827288795934
+23:24:13.684 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:13.697 [inf][ulation/manipulation_module.py] IK solved position_error=0.0008912386099352686
+23:24:13.699 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:13.710 [inf][ulation/manipulation_module.py] IK solved position_error=0.0009604598559547904
+23:24:13.713 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:13.724 [inf][ulation/manipulation_module.py] IK solved position_error=0.0005841950108597737
+23:24:13.726 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:13.737 [inf][ulation/manipulation_module.py] IK solved position_error=0.0006920074847105776
+23:24:13.739 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+  x 0.36               1     1     1     1     1     1     1 
+23:24:13.753 [inf][ulation/manipulation_module.py] IK solved position_error=0.0007089114386593533
+23:24:13.755 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:13.769 [inf][ulation/manipulation_module.py] IK solved position_error=0.0009567003422237152
+23:24:13.772 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:13.785 [inf][ulation/manipulation_module.py] IK solved position_error=0.0007565917394966009
+23:24:13.787 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:13.798 [inf][ulation/manipulation_module.py] IK solved position_error=0.0009588777776209828
+23:24:13.799 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:13.811 [inf][ulation/manipulation_module.py] IK solved position_error=0.0005691533292148152
+23:24:13.814 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:13.825 [inf][ulation/manipulation_module.py] IK solved position_error=0.0006278356941945847
+23:24:13.827 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:13.837 [inf][ulation/manipulation_module.py] IK solved position_error=0.0008249613671292852
+23:24:13.840 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+  x 0.39               1     1     1     1     1     1     1 
+23:24:13.855 [inf][ulation/manipulation_module.py] IK solved position_error=0.0006039119136088944
+23:24:13.857 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:13.869 [inf][ulation/manipulation_module.py] IK solved position_error=0.0009788164015963063
+23:24:13.871 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:13.884 [inf][ulation/manipulation_module.py] IK solved position_error=0.0005492201361549747
+23:24:13.886 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:13.897 [inf][ulation/manipulation_module.py] IK solved position_error=0.0005681974454531488
+23:24:13.899 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:13.911 [inf][ulation/manipulation_module.py] IK solved position_error=0.0007218998804141151
+23:24:13.914 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:13.925 [inf][ulation/manipulation_module.py] IK solved position_error=0.0007182060544482287
+23:24:13.927 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:13.939 [inf][ulation/manipulation_module.py] IK solved position_error=0.0009521281884694565
+23:24:13.941 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+  x 0.42               1     1     1     1     1     1     1 
+23:24:13.953 [inf][ulation/manipulation_module.py] IK solved position_error=0.0009688064619324433
+23:24:13.956 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:13.970 [inf][ulation/manipulation_module.py] IK solved position_error=0.0006026474039718511
+23:24:13.973 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:13.985 [inf][ulation/manipulation_module.py] IK solved position_error=0.0008594528862867969
+23:24:13.988 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:14.001 [inf][ulation/manipulation_module.py] IK solved position_error=0.0005948007380476219
+23:24:14.004 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:14.016 [inf][ulation/manipulation_module.py] IK solved position_error=0.0006479618493359905
+23:24:14.018 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:14.029 [inf][ulation/manipulation_module.py] IK solved position_error=0.0008220368758948778
+23:24:14.031 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:14.042 [inf][ulation/manipulation_module.py] IK solved position_error=0.0005528390879420832
+23:24:14.045 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+  x 0.45               1     1     1     1     1     1     1 
+23:24:14.058 [inf][ulation/manipulation_module.py] IK solved position_error=0.0006483251182381771
+23:24:14.060 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:14.073 [inf][ulation/manipulation_module.py] IK solved position_error=0.0006135779179304078
+23:24:14.076 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:14.088 [inf][ulation/manipulation_module.py] IK solved position_error=0.0006875855612586243
+23:24:14.090 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:14.104 [inf][ulation/manipulation_module.py] IK solved position_error=0.0006094669426369838
+23:24:14.107 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:14.118 [inf][ulation/manipulation_module.py] IK solved position_error=0.0007494938304668125
+23:24:14.120 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:14.131 [inf][ulation/manipulation_module.py] IK solved position_error=0.0009824822912834006
+23:24:14.133 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:14.144 [inf][ulation/manipulation_module.py] IK solved position_error=0.0006740883669826412
+23:24:14.146 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+  x 0.48               1     1     1     1     1     1     1 
+
+jaw yaw 45 deg      z: 0.01  0.05  0.10  0.13  0.16  0.20  0.25
+23:24:14.816 [inf][ulation/manipulation_module.py] IK solved position_error=0.0008614097860247245
+23:24:14.824 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:14.841 [inf][ulation/manipulation_module.py] IK solved position_error=0.0009922145942601295
+23:24:14.843 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:14.854 [inf][ulation/manipulation_module.py] IK solved position_error=0.0008934823812907403
+23:24:14.857 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:14.869 [inf][ulation/manipulation_module.py] IK solved position_error=0.0006408026901396585
+23:24:14.871 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:14.882 [inf][ulation/manipulation_module.py] IK solved position_error=0.000708874869601494
+23:24:14.884 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:14.896 [inf][ulation/manipulation_module.py] IK solved position_error=0.0006855193035578757
+23:24:14.898 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+  x 0.12               .     1     1     1     1     1     1 
+23:24:15.051 [inf][ulation/manipulation_module.py] IK solved position_error=0.0007743416880112636
+23:24:15.060 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:15.275 [inf][ulation/manipulation_module.py] IK solved position_error=0.0007218680529760917
+23:24:15.277 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:15.288 [inf][ulation/manipulation_module.py] IK solved position_error=0.0007358818703618851
+23:24:15.290 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:15.304 [inf][ulation/manipulation_module.py] IK solved position_error=0.0005389340511028742
+23:24:15.307 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:15.318 [inf][ulation/manipulation_module.py] IK solved position_error=0.0006496341501136739
+23:24:15.320 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:15.331 [inf][ulation/manipulation_module.py] IK solved position_error=0.0006342752465820558
+23:24:15.333 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+  x 0.15               1     .     1     1     1     1     1 
+23:24:15.344 [inf][ulation/manipulation_module.py] IK solved position_error=0.0006485323687936847
+23:24:15.347 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:15.359 [inf][ulation/manipulation_module.py] IK solved position_error=0.000852908573143468
+23:24:15.361 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:15.374 [inf][ulation/manipulation_module.py] IK solved position_error=0.0005589071377156008
+23:24:15.377 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:15.389 [inf][ulation/manipulation_module.py] IK solved position_error=0.0005634457999813049
+23:24:15.392 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:15.404 [inf][ulation/manipulation_module.py] IK solved position_error=0.0007174935000065591
+23:24:15.407 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:15.418 [inf][ulation/manipulation_module.py] IK solved position_error=0.0005488590665739083
+23:24:15.420 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:15.431 [inf][ulation/manipulation_module.py] IK solved position_error=0.0005769124740641012
+23:24:15.433 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+  x 0.18               1     1     1     1     1     1     1 
+23:24:15.443 [inf][ulation/manipulation_module.py] IK solved position_error=0.0007463285603315177
+23:24:15.445 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:15.457 [inf][ulation/manipulation_module.py] IK solved position_error=0.0008808278890518839
+23:24:15.459 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:15.472 [inf][ulation/manipulation_module.py] IK solved position_error=0.0005183311956430089
+23:24:15.474 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:15.486 [inf][ulation/manipulation_module.py] IK solved position_error=0.0006818143539702705
+23:24:15.488 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:15.501 [inf][ulation/manipulation_module.py] IK solved position_error=0.0007297096638646082
+23:24:15.503 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:15.514 [inf][ulation/manipulation_module.py] IK solved position_error=0.000917153497107983
+23:24:15.516 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:15.527 [inf][ulation/manipulation_module.py] IK solved position_error=0.000997082783491295
+23:24:15.529 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+  x 0.21               1     1     1     1     1     1     1 
+23:24:15.540 [inf][ulation/manipulation_module.py] IK solved position_error=0.0007143142947004089
+23:24:15.543 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:15.556 [inf][ulation/manipulation_module.py] IK solved position_error=0.0006178866599765953
+23:24:15.558 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:15.569 [inf][ulation/manipulation_module.py] IK solved position_error=0.000977275647197038
+23:24:15.571 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:15.583 [inf][ulation/manipulation_module.py] IK solved position_error=0.0007890022724641166
+23:24:15.586 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:15.597 [inf][ulation/manipulation_module.py] IK solved position_error=0.0005728835520128677
+23:24:15.599 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:15.610 [inf][ulation/manipulation_module.py] IK solved position_error=0.0007954571722916579
+23:24:15.613 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:15.622 [inf][ulation/manipulation_module.py] IK solved position_error=0.0009259014476807075
+23:24:15.624 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+  x 0.24               1     1     1     1     1     1     1 
+23:24:15.636 [inf][ulation/manipulation_module.py] IK solved position_error=0.0006021034065099099
+23:24:15.638 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:15.650 [inf][ulation/manipulation_module.py] IK solved position_error=0.0006317503122859186
+23:24:15.653 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:15.665 [inf][ulation/manipulation_module.py] IK solved position_error=0.0008345884898598324
+23:24:15.667 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:15.678 [inf][ulation/manipulation_module.py] IK solved position_error=0.0006705432731705957
+23:24:15.681 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:15.691 [inf][ulation/manipulation_module.py] IK solved position_error=0.000562863631729757
+23:24:15.694 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:15.706 [inf][ulation/manipulation_module.py] IK solved position_error=0.000825230668894924
+23:24:15.708 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:15.718 [inf][ulation/manipulation_module.py] IK solved position_error=0.0009838427634941704
+23:24:15.720 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+  x 0.27               1     1     1     1     1     1     1 
+23:24:15.734 [inf][ulation/manipulation_module.py] IK solved position_error=0.0006206211446670182
+23:24:15.736 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:15.748 [inf][ulation/manipulation_module.py] IK solved position_error=0.0007751568007180306
+23:24:15.751 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:15.763 [inf][ulation/manipulation_module.py] IK solved position_error=0.0006006728348957759
+23:24:15.766 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:15.778 [inf][ulation/manipulation_module.py] IK solved position_error=0.0007388275906842902
+23:24:15.780 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:15.792 [inf][ulation/manipulation_module.py] IK solved position_error=0.0005683282754870926
+23:24:15.794 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:15.805 [inf][ulation/manipulation_module.py] IK solved position_error=0.0008169507647984166
+23:24:15.807 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:15.818 [inf][ulation/manipulation_module.py] IK solved position_error=0.00061554040491668
+23:24:15.820 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+  x 0.30               1     1     1     1     1     1     1 
+23:24:15.832 [inf][ulation/manipulation_module.py] IK solved position_error=0.0009015913886427359
+23:24:15.835 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:15.848 [inf][ulation/manipulation_module.py] IK solved position_error=0.00055071117384608
+23:24:15.850 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:15.864 [inf][ulation/manipulation_module.py] IK solved position_error=0.0005995165325955541
+23:24:15.866 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:15.878 [inf][ulation/manipulation_module.py] IK solved position_error=0.0005617501791952927
+23:24:15.880 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:15.892 [inf][ulation/manipulation_module.py] IK solved position_error=0.0006875620805846901
+23:24:15.894 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:15.907 [inf][ulation/manipulation_module.py] IK solved position_error=0.0005251832253776087
+23:24:15.909 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:15.919 [inf][ulation/manipulation_module.py] IK solved position_error=0.000745973984800869
+23:24:15.921 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+  x 0.33               1     1     1     1     1     1     1 
+23:24:15.937 [inf][ulation/manipulation_module.py] IK solved position_error=0.0007200219306750899
+23:24:15.939 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:15.953 [inf][ulation/manipulation_module.py] IK solved position_error=0.0005671570810955851
+23:24:15.955 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:15.969 [inf][ulation/manipulation_module.py] IK solved position_error=0.0008034820584719999
+23:24:15.971 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:15.982 [inf][ulation/manipulation_module.py] IK solved position_error=0.0008899129014694348
+23:24:15.985 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:15.997 [inf][ulation/manipulation_module.py] IK solved position_error=0.0009232186244115033
+23:24:16.000 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:16.012 [inf][ulation/manipulation_module.py] IK solved position_error=0.0006099051600373231
+23:24:16.014 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:16.026 [inf][ulation/manipulation_module.py] IK solved position_error=0.000778831099611832
+23:24:16.028 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+  x 0.36               1     1     1     1     1     1     1 
+23:24:16.041 [inf][ulation/manipulation_module.py] IK solved position_error=0.0008657254334313403
+23:24:16.044 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:16.058 [inf][ulation/manipulation_module.py] IK solved position_error=0.000683259702725984
+23:24:16.061 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:16.075 [inf][ulation/manipulation_module.py] IK solved position_error=0.0007820570096653762
+23:24:16.077 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:16.089 [inf][ulation/manipulation_module.py] IK solved position_error=0.0005341327267937836
+23:24:16.091 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:16.102 [inf][ulation/manipulation_module.py] IK solved position_error=0.0005736852732022378
+23:24:16.105 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:16.117 [inf][ulation/manipulation_module.py] IK solved position_error=0.00066035011627035
+23:24:16.119 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:16.130 [inf][ulation/manipulation_module.py] IK solved position_error=0.0008848617389658384
+23:24:16.132 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+  x 0.39               1     1     1     1     1     1     1 
+23:24:16.147 [inf][ulation/manipulation_module.py] IK solved position_error=0.0005744248914420603
+23:24:16.149 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:16.164 [inf][ulation/manipulation_module.py] IK solved position_error=0.0008353586803235512
+23:24:16.167 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:16.181 [inf][ulation/manipulation_module.py] IK solved position_error=0.0006279078378906322
+23:24:16.184 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:16.197 [inf][ulation/manipulation_module.py] IK solved position_error=0.0008470432816718447
+23:24:16.199 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:16.210 [inf][ulation/manipulation_module.py] IK solved position_error=0.0006241305331500392
+23:24:16.212 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:16.223 [inf][ulation/manipulation_module.py] IK solved position_error=0.0007852208430106278
+23:24:16.225 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:16.235 [inf][ulation/manipulation_module.py] IK solved position_error=0.0005347261830426793
+23:24:16.237 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+  x 0.42               1     1     1     1     1     1     1 
+23:24:16.251 [inf][ulation/manipulation_module.py] IK solved position_error=0.0005629820778846278
+23:24:16.253 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:16.270 [inf][ulation/manipulation_module.py] IK solved position_error=0.0007572861545346747
+23:24:16.273 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:16.285 [inf][ulation/manipulation_module.py] IK solved position_error=0.0008778685440715761
+23:24:16.288 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:16.300 [inf][ulation/manipulation_module.py] IK solved position_error=0.0005267759900057951
+23:24:16.302 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:16.312 [inf][ulation/manipulation_module.py] IK solved position_error=0.0006616879736776667
+23:24:16.314 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:16.325 [inf][ulation/manipulation_module.py] IK solved position_error=0.0008929040572828955
+23:24:16.327 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:16.337 [inf][ulation/manipulation_module.py] IK solved position_error=0.0005839577583091431
+23:24:16.339 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+  x 0.45               1     1     1     1     1     1     1 
+23:24:16.354 [inf][ulation/manipulation_module.py] IK solved position_error=0.000508728461255668
+23:24:16.357 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:16.371 [inf][ulation/manipulation_module.py] IK solved position_error=0.000721008041999994
+23:24:16.373 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:16.386 [inf][ulation/manipulation_module.py] IK solved position_error=0.0005674734475421995
+23:24:16.388 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:16.401 [inf][ulation/manipulation_module.py] IK solved position_error=0.0006275781269245241
+23:24:16.404 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:16.415 [inf][ulation/manipulation_module.py] IK solved position_error=0.0007916078618351606
+23:24:16.417 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:16.430 [inf][ulation/manipulation_module.py] IK solved position_error=0.0005042027374279719
+23:24:16.433 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:16.445 [inf][ulation/manipulation_module.py] IK solved position_error=0.0006819879970716818
+23:24:16.447 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+  x 0.48               1     1     1     1     1     1     1 
+
+jaw yaw 90 deg      z: 0.01  0.05  0.10  0.13  0.16  0.20  0.25
+23:24:18.364 [inf][ulation/manipulation_module.py] IK solved position_error=0.0007720071792661032
+23:24:18.368 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+  x 0.12               .     .     .     .     .     .     1 
+23:24:18.742 [inf][ulation/manipulation_module.py] IK solved position_error=0.0006342762321949587
+23:24:18.749 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:18.767 [inf][ulation/manipulation_module.py] IK solved position_error=0.0005757456487551863
+23:24:18.770 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:18.785 [inf][ulation/manipulation_module.py] IK solved position_error=0.0008582717030615626
+23:24:18.788 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:18.804 [inf][ulation/manipulation_module.py] IK solved position_error=0.0006260880626156198
+23:24:18.806 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:18.819 [inf][ulation/manipulation_module.py] IK solved position_error=0.0005085257716589421
+23:24:18.821 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:18.836 [inf][ulation/manipulation_module.py] IK solved position_error=0.0009440513020358628
+23:24:18.838 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+  x 0.15               .     1     1     1     1     1     1 
+23:24:18.853 [inf][ulation/manipulation_module.py] IK solved position_error=0.0006263594235083623
+23:24:18.856 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:18.870 [inf][ulation/manipulation_module.py] IK solved position_error=0.0007829800946226695
+23:24:18.873 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:18.886 [inf][ulation/manipulation_module.py] IK solved position_error=0.0005144625316666449
+23:24:18.888 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:18.901 [inf][ulation/manipulation_module.py] IK solved position_error=0.0008013824808528026
+23:24:18.904 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:18.916 [inf][ulation/manipulation_module.py] IK solved position_error=0.0007009985780421721
+23:24:18.919 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:18.933 [inf][ulation/manipulation_module.py] IK solved position_error=0.0005958986456601805
+23:24:18.935 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:18.947 [inf][ulation/manipulation_module.py] IK solved position_error=0.0005758508193639504
+23:24:18.949 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+  x 0.18               1     1     1     1     1     1     1 
+23:24:18.963 [inf][ulation/manipulation_module.py] IK solved position_error=0.0008555825244159392
+23:24:18.966 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:18.979 [inf][ulation/manipulation_module.py] IK solved position_error=0.0006550694301042878
+23:24:18.981 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:18.996 [inf][ulation/manipulation_module.py] IK solved position_error=0.0009106865995770031
+23:24:18.999 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:19.011 [inf][ulation/manipulation_module.py] IK solved position_error=0.0008421923205096144
+23:24:19.015 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:19.028 [inf][ulation/manipulation_module.py] IK solved position_error=0.0007496700090543623
+23:24:19.030 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:19.043 [inf][ulation/manipulation_module.py] IK solved position_error=0.0006680314684156198
+23:24:19.045 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:19.058 [inf][ulation/manipulation_module.py] IK solved position_error=0.0006623523571065623
+23:24:19.059 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+  x 0.21               1     1     1     1     1     1     1 
+23:24:19.072 [inf][ulation/manipulation_module.py] IK solved position_error=0.000889507462292585
+23:24:19.074 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:19.087 [inf][ulation/manipulation_module.py] IK solved position_error=0.0006550222506550596
+23:24:19.089 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:19.103 [inf][ulation/manipulation_module.py] IK solved position_error=0.0009693595010961564
+23:24:19.105 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:19.117 [inf][ulation/manipulation_module.py] IK solved position_error=0.0007823019693449197
+23:24:19.120 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:19.134 [inf][ulation/manipulation_module.py] IK solved position_error=0.0008014275633606599
+23:24:19.136 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:19.149 [inf][ulation/manipulation_module.py] IK solved position_error=0.000779342437211273
+23:24:19.151 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:19.164 [inf][ulation/manipulation_module.py] IK solved position_error=0.0006991409629791493
+23:24:19.166 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+  x 0.24               1     1     1     1     1     1     1 
+23:24:19.180 [inf][ulation/manipulation_module.py] IK solved position_error=0.0005844930754347139
+23:24:19.183 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:19.198 [inf][ulation/manipulation_module.py] IK solved position_error=0.000609799913972924
+23:24:19.200 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:19.212 [inf][ulation/manipulation_module.py] IK solved position_error=0.0005085696054732095
+23:24:19.215 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:19.229 [inf][ulation/manipulation_module.py] IK solved position_error=0.0009497137215668908
+23:24:19.233 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:19.245 [inf][ulation/manipulation_module.py] IK solved position_error=0.000896077533700243
+23:24:19.248 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:19.260 [inf][ulation/manipulation_module.py] IK solved position_error=0.00089238613555726
+23:24:19.262 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:19.275 [inf][ulation/manipulation_module.py] IK solved position_error=0.0008196109703994296
+23:24:19.278 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+  x 0.27               1     1     1     1     1     1     1 
+23:24:19.293 [inf][ulation/manipulation_module.py] IK solved position_error=0.0005433657499089689
+23:24:19.296 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:19.309 [inf][ulation/manipulation_module.py] IK solved position_error=0.000795198207789543
+23:24:19.312 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:19.326 [inf][ulation/manipulation_module.py] IK solved position_error=0.0005492646310657085
+23:24:19.328 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:19.341 [inf][ulation/manipulation_module.py] IK solved position_error=0.0005238519119171509
+23:24:19.343 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:19.356 [inf][ulation/manipulation_module.py] IK solved position_error=0.0009988798803190644
+23:24:19.359 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:19.373 [inf][ulation/manipulation_module.py] IK solved position_error=0.0009466056114302285
+23:24:19.375 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:19.388 [inf][ulation/manipulation_module.py] IK solved position_error=0.000921345047880466
+23:24:19.391 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+  x 0.30               1     1     1     1     1     1     1 
+23:24:19.407 [inf][ulation/manipulation_module.py] IK solved position_error=0.0007874393227359774
+23:24:19.409 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:19.424 [inf][ulation/manipulation_module.py] IK solved position_error=0.0006685711414709713
+23:24:19.426 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:19.440 [inf][ulation/manipulation_module.py] IK solved position_error=0.000631025177652169
+23:24:19.443 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:19.457 [inf][ulation/manipulation_module.py] IK solved position_error=0.0005905142569463405
+23:24:19.459 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:19.472 [inf][ulation/manipulation_module.py] IK solved position_error=0.0005686280880699068
+23:24:19.475 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:19.487 [inf][ulation/manipulation_module.py] IK solved position_error=0.000544744311028017
+23:24:19.490 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:19.504 [inf][ulation/manipulation_module.py] IK solved position_error=0.0005393678792802784
+23:24:19.506 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+  x 0.33               1     1     1     1     1     1     1 
+23:24:19.523 [inf][ulation/manipulation_module.py] IK solved position_error=0.0007323078311812643
+23:24:19.525 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:19.541 [inf][ulation/manipulation_module.py] IK solved position_error=0.0008623886435623677
+23:24:19.543 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:19.559 [inf][ulation/manipulation_module.py] IK solved position_error=0.0008267445456027402
+23:24:19.561 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:19.577 [inf][ulation/manipulation_module.py] IK solved position_error=0.000706668054592502
+23:24:19.579 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:19.592 [inf][ulation/manipulation_module.py] IK solved position_error=0.0006587208599184041
+23:24:19.595 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:19.609 [inf][ulation/manipulation_module.py] IK solved position_error=0.0006304482020368037
+23:24:19.612 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:19.625 [inf][ulation/manipulation_module.py] IK solved position_error=0.0006018824149336201
+23:24:19.627 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+  x 0.36               1     1     1     1     1     1     1 
+23:24:19.643 [inf][ulation/manipulation_module.py] IK solved position_error=0.0008354180788322947
+23:24:19.646 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:19.660 [inf][ulation/manipulation_module.py] IK solved position_error=0.0007111282347710102
+23:24:19.663 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:19.677 [inf][ulation/manipulation_module.py] IK solved position_error=0.0006649350314584802
+23:24:19.679 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:19.691 [inf][ulation/manipulation_module.py] IK solved position_error=0.0008208709759581032
+23:24:19.695 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:19.708 [inf][ulation/manipulation_module.py] IK solved position_error=0.0007896333922328412
+23:24:19.710 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:19.724 [inf][ulation/manipulation_module.py] IK solved position_error=0.0007563132928565206
+23:24:19.727 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:19.741 [inf][ulation/manipulation_module.py] IK solved position_error=0.0007247270444704793
+23:24:19.743 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+  x 0.39               1     1     1     1     1     1     1 
+23:24:19.762 [inf][ulation/manipulation_module.py] IK solved position_error=0.0005642174219828895
+23:24:19.765 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:19.779 [inf][ulation/manipulation_module.py] IK solved position_error=0.0006983400882913829
+23:24:19.782 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:19.797 [inf][ulation/manipulation_module.py] IK solved position_error=0.0005876769983636132
+23:24:19.799 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:19.814 [inf][ulation/manipulation_module.py] IK solved position_error=0.0005120914742806549
+23:24:19.816 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:19.830 [inf][ulation/manipulation_module.py] IK solved position_error=0.0009508107320349203
+23:24:19.833 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:19.846 [inf][ulation/manipulation_module.py] IK solved position_error=0.0009097253910655161
+23:24:19.848 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:19.863 [inf][ulation/manipulation_module.py] IK solved position_error=0.0008790556325165943
+23:24:19.865 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+  x 0.42               1     1     1     1     1     1     1 
+23:24:19.880 [inf][ulation/manipulation_module.py] IK solved position_error=0.0006137500353545385
+23:24:19.883 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:19.899 [inf][ulation/manipulation_module.py] IK solved position_error=0.0006370589864218921
+23:24:19.901 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:19.914 [inf][ulation/manipulation_module.py] IK solved position_error=0.0007198557344897499
+23:24:19.916 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:19.930 [inf][ulation/manipulation_module.py] IK solved position_error=0.0006172158647093321
+23:24:19.932 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:19.947 [inf][ulation/manipulation_module.py] IK solved position_error=0.0005986137980692434
+23:24:19.949 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:19.964 [inf][ulation/manipulation_module.py] IK solved position_error=0.0005911853220433877
+23:24:19.967 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:19.981 [inf][ulation/manipulation_module.py] IK solved position_error=0.0005772729353254278
+23:24:19.984 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+  x 0.45               1     1     1     1     1     1     1 
+23:24:20.000 [inf][ulation/manipulation_module.py] IK solved position_error=0.0007964375524268313
+23:24:20.003 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:20.018 [inf][ulation/manipulation_module.py] IK solved position_error=0.0005800170498524995
+23:24:20.020 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:20.035 [inf][ulation/manipulation_module.py] IK solved position_error=0.0007711944337909472
+23:24:20.038 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:20.052 [inf][ulation/manipulation_module.py] IK solved position_error=0.0008612793687053821
+23:24:20.055 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:20.069 [inf][ulation/manipulation_module.py] IK solved position_error=0.0007097958452515628
+23:24:20.073 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:20.088 [inf][ulation/manipulation_module.py] IK solved position_error=0.0006604620011968024
+23:24:20.090 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:24:20.103 [inf][ulation/manipulation_module.py] IK solved position_error=0.0006576789898814036
+23:24:20.105 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+  x 0.48               1     1     1     1     1     1     1 
+[session] stopping
+23:24:20.112 [inf][ation/worker_manager_python.py] Shutting down all workers...
+23:24:20.113 [inf][/coordination/python_worker.py] Worker stopping module... module=HeuristicGraspModule module_id=5 worker_id=5
+23:24:20.113 [inf][/coordination/python_worker.py] Worker stopping module... module=ManipulationSkills module_id=3 worker_id=4
+23:24:20.113 [inf][/coordination/python_worker.py] Worker stopping module... module=ManipulationModule module_id=2 worker_id=3
+23:24:20.113 [inf][ulation/manipulation_module.py] Stopping ManipulationModule
+23:24:20.113 [inf][/coordination/python_worker.py] Worker stopping module... module=BenchProbe module_id=7 worker_id=2
+23:24:20.115 [inf][/coordination/python_worker.py] Worker stopping module... module=PickAndPlaceModule module_id=4 worker_id=0
+23:24:20.115 [inf][/coordination/python_worker.py] Worker module stopped. module=HeuristicGraspModule module_id=5 worker_id=5
+23:24:20.115 [inf][/coordination/python_worker.py] Worker stopping module... module=ObjectSceneRegistrationModule module_id=6 worker_id=1
+23:24:20.116 [inf][/coordination/python_worker.py] Worker module stopped. module=ManipulationSkills module_id=3 worker_id=4
+23:24:20.117 [inf][/coordination/python_worker.py] Worker module stopped. module=PickAndPlaceModule module_id=4 worker_id=0
+23:24:20.118 [inf][/coordination/python_worker.py] Worker module stopped. module=BenchProbe module_id=7 worker_id=2
+23:24:20.118 [inf][/coordination/python_worker.py] Worker stopping module... module=MujocoSimModule module_id=1 worker_id=2
+23:24:20.119 [inf][itor/world_obstacle_monitor.py] World obstacle monitor stopped
+23:24:20.119 [inf][nning/monitor/world_monitor.py] All monitors stopped
+23:24:20.122 [inf][/coordination/python_worker.py] Worker module stopped. module=ManipulationModule module_id=2 worker_id=3
+23:24:20.160 [inf][ation/engines/mujoco_engine.py] disconnect() cls=MujocoEngine
+23:24:20.186 [inf][ation/engines/mujoco_engine.py] sim loop stopped cls=MujocoEngine
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_f63417f79efc_pos'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_f63417f79efc_vel'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_f63417f79efc_eff'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_f63417f79efc_pos_t'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_f63417f79efc_vel_t'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_f63417f79efc_grp'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_f63417f79efc_imu'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_f63417f79efc_kp_t'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_f63417f79efc_kd_t'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_f63417f79efc_tau_t'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_f63417f79efc_seq'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_f63417f79efc_ctl'
+23:24:20.202 [inf][/coordination/python_worker.py] Worker module stopped. module=MujocoSimModule module_id=1 worker_id=2
+23:24:20.363 [err][re/manipulators/sim/adapter.py] MuJoCo joint state stopped updating shm_key=f63417f79efc
+23:24:21.116 [inf][ption/experimental/objectDB.py] ObjectDB cleared
+23:24:21.117 [inf][l/object_scene_registration.py] ObjectSceneRegistrationModule stopped
+23:24:21.118 [inf][/coordination/python_worker.py] Worker module stopped. module=ObjectSceneRegistrationModule module_id=6 worker_id=1
+23:24:21.118 [inf][/coordination/python_worker.py] Worker stopping module... module=ArmTwistCoordinator module_id=0 worker_id=1
+23:24:21.119 [inf][dimos/control/coordinator.py  ] Stopping ControlCoordinator...
+23:24:21.120 [inf][dimos/control/tick_loop.py    ] TickLoop stopped
+23:24:21.120 [inf][dimos/control/coordinator.py  ] Disconnected hardware arm
+23:24:21.122 [inf][dimos/control/coordinator.py  ] ControlCoordinator stopped
+23:24:21.122 [inf][/coordination/python_worker.py] Worker module stopped. module=ArmTwistCoordinator module_id=0 worker_id=1
+23:24:21.295 [inf][ation/worker_manager_python.py] All workers shut down
+[session] stopped

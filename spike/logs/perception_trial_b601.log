@@ -1,0 +1,225 @@
+23:13:59.972 [inf][dination/module_coordinator.py] Building the blueprint
+23:13:59.972 [war][ce/system_configurator/base.py] System configuration changes are recommended/required:
+
+23:13:59.972 [war][ce/system_configurator/base.py] Zenoh shared memory: locked-memory limit is 8MB, below the 64MB its SHM pool needs. Without it zenoh logs 'Unable to create POSIX shm segment: OS error 12' and falls back to a slower same-host transport.
+- This run: sudo prlimit --pid=57796 --memlock=67108864:67108864
+- Future logins: write /etc/security/limits.d/99-dimos-memlock.conf for user tule (needs a re-login to take effect)
+23:13:59.973 [inf][dination/module_coordinator.py] Starting the modules
+23:13:59.997 [inf][ation/worker_manager_python.py] Worker pool started. n_workers=6
+23:14:00.277 [inf][/coordination/python_worker.py] Deployed module. module=CenteredGraspModule module_id=5 worker_id=5
+23:14:00.277 [inf][/coordination/python_worker.py] Deployed module. module=ManipulationSkills module_id=3 worker_id=4
+23:14:00.441 [inf][dimos/control/coordinator.py  ] ControlCoordinator initialized at 100.0Hz
+23:14:00.443 [inf][/coordination/python_worker.py] Deployed module. module=PickAndPlaceModule module_id=4 worker_id=0
+23:14:00.454 [inf][ulation/manipulation_module.py] ManipulationModule initialized
+23:14:00.455 [inf][/coordination/python_worker.py] Deployed module. module=ManipulationModule module_id=2 worker_id=3
+23:14:00.497 [inf][/coordination/python_worker.py] Deployed module. module=MujocoSimModule module_id=1 worker_id=2
+23:14:00.498 [inf][/coordination/python_worker.py] Deployed module. module=BenchProbe module_id=7 worker_id=2
+23:14:01.751 [inf][/coordination/python_worker.py] Deployed module. module=ArmTwistCoordinator module_id=0 worker_id=1
+23:14:01.751 [inf][/coordination/python_worker.py] Deployed module. module=ObjectSceneRegistrationModule module_id=6 worker_id=1
+23:14:02.015 [inf][n/engines/mujoco_sim_module.py] MujocoSimModule: gripper detected ctrl_range=(0.0, 0.0285) idx=6 joint_range=(0.0, 0.0285)
+23:14:02.015 [inf][ation/engines/mujoco_engine.py] connect() cls=MujocoEngine
+23:14:02.015 [inf][ation/engines/mujoco_engine.py] sim loop started cls=MujocoEngine
+23:14:02.024 [inf][n/engines/mujoco_sim_module.py] MujocoSimModule started address= camera=wrist_camera dof=6 robot_mjcf=/home/tule/dimos/dim-playground/tulipulation/spike/scene/arms/b601.xml scene_xml=/home/tule/dimos/dim-playground/tulipulation/spike/scene/bench.variant.xml shm_key=904b26ac2d14
+23:14:02.414 [war][n/engines/mujoco_sim_module.py] MujocoSimModule: tracked body not in model body=/arm_tcp
+23:14:02.414 [war][n/engines/mujoco_sim_module.py] MujocoSimModule: tracked body not in model body=/link_tcp
+23:14:02.414 [war][n/engines/mujoco_sim_module.py] MujocoSimModule: tracked body not in model body=/hand_right_finger
+23:14:02.414 [war][n/engines/mujoco_sim_module.py] MujocoSimModule: tracked body not in model body=/hand_left_finger
+23:14:02.414 [war][n/engines/mujoco_sim_module.py] MujocoSimModule: tracked body not in model body=/left_finger
+23:14:02.414 [war][n/engines/mujoco_sim_module.py] MujocoSimModule: tracked body not in model body=/right_finger
+23:14:02.415 [inf][n/engines/mujoco_sim_module.py] MujocoSimModule first frame published depth_shape=(480, 640) rgb_shape=(480, 640, 3)
+23:14:02.517 [inf][re/manipulators/sim/adapter.py] ShmMujocoAdapter connected dof=7 gripper_dof=1 gripper_range=(0.0, 0.0285)
+23:14:02.518 [inf][dimos/control/coordinator.py  ] Added hardware arm with joints: ['arm/joint1', 'arm/joint2', 'arm/joint3', 'arm/joint4', 'arm/joint5', 'arm/joint6', 'arm/finger_left']
+23:14:03.961 [inf][dimos/control/coordinator.py  ] Added task eef_twist_arm
+23:14:03.962 [inf][ectory_task/trajectory_task.py] JointTrajectoryTask joint_trajectory initialized for joints: ('arm/joint1', 'arm/joint2', 'arm/joint3', 'arm/joint4', 'arm/joint5', 'arm/joint6')
+23:14:03.962 [inf][dimos/control/coordinator.py  ] Added task joint_trajectory
+23:14:03.963 [inf][dimos/control/coordinator.py  ] Added task b601_dm_gripper
+23:14:03.964 [inf][dimos/control/coordinator.py  ] Added task operator_hold
+23:14:03.965 [inf][dimos/control/tick_loop.py    ] TickLoop started at 100.0Hz
+23:14:03.965 [inf][dimos/control/coordinator.py  ] Subscribed to stream for card-bound tasks stream=gripper_command
+23:14:03.966 [inf][dimos/control/coordinator.py  ] Subscribed to stream for card-bound tasks stream=ee_twist_command
+23:14:03.966 [inf][dimos/control/coordinator.py  ] Subscribed to stream for card-bound tasks stream=joint_command
+23:14:03.966 [inf][dimos/control/coordinator.py  ] ControlCoordinator started at 100.0Hz
+23:14:04.054 [inf][nning/monitor/world_monitor.py] World finalized
+23:14:04.054 [inf][itor/world_obstacle_monitor.py] World obstacle monitor started
+23:14:04.054 [inf][nning/monitor/world_monitor.py] Obstacle monitor started
+23:14:04.054 [inf][ulation/manipulation_module.py] TF publishing thread started
+23:14:04.054 [inf][ulation/manipulation_module.py] Subscribed to coordinator_joint_state port
+23:14:04.054 [inf][ulation/manipulation_module.py] ManipulationModule started
+23:14:24.764 [inf][n/detection/detectors/yoloe.py] YOLO-E detector loaded model=yoloe-11s-seg.pt prompt_mode=prompt device=cuda conf=0.05
+23:14:24.775 [inf][dination/module_coordinator.py] Blueprint started build_s=0.003 deploy_s=1.757 slowest_starts={'objectsceneregistrationmodule': 22.943, 'manipulationmodule': 2.232, 'ControlCoordinator': 2.145, 'mujocosimmodule': 0.202, 'benchprobe': 0.005} start_s=22.946 wire_s=0.066
+[session] blueprint up in 24.8 s, pid 57796
+Ultralytics 8.4.14 🚀 Python-3.12.15 torch-2.7.1+cu128 CUDA:0 (NVIDIA GeForce RTX 5070 Laptop GPU, 7747MiB)
+YOLOe-11s-seg summary (fused): 137 layers, 13,693,398 parameters, 1,857,958 gradients, 33.9 GFLOPs
+23:14:30.728 [inf][ption/experimental/objectDB.py] Created new pending object 702244882b784807920189f85955e91b (cube)
+23:14:30.728 [inf][ption/experimental/objectDB.py] Promoted object 702244882b784807920189f85955e91b (cube) to permanent with 1 detections
+23:14:30.728 [inf][ption/experimental/objectDB.py] Created new pending object c66a5bbc14c34c528062a8067f2263c0 (cube)
+23:14:30.728 [inf][ption/experimental/objectDB.py] Promoted object c66a5bbc14c34c528062a8067f2263c0 (cube) to permanent with 1 detections
+23:14:30.728 [inf][ption/experimental/objectDB.py] Created new pending object 39a101bdd0314711be0facce4f6e4112 (cube)
+23:14:30.728 [inf][ption/experimental/objectDB.py] Promoted object 39a101bdd0314711be0facce4f6e4112 (cube) to permanent with 1 detections
+23:14:30.729 [inf][ption/experimental/objectDB.py] Created new pending object 99b2cc1a5d234a52bf5e4b1174674cb6 (red can)
+23:14:30.729 [inf][ption/experimental/objectDB.py] Promoted object 99b2cc1a5d234a52bf5e4b1174674cb6 (red can) to permanent with 1 detections
+23:14:30.729 [inf][ption/experimental/objectDB.py] Created new pending object edeb119e2dd3418dbed33573402541b3 (cube)
+23:14:30.729 [inf][ption/experimental/objectDB.py] Promoted object edeb119e2dd3418dbed33573402541b3 (cube) to permanent with 1 detections
+23:14:30.729 [inf][ption/experimental/objectDB.py] Created new pending object 4937a15d275d4d8d8d4be9e280a1bc00 (cube)
+23:14:30.729 [inf][ption/experimental/objectDB.py] Promoted object 4937a15d275d4d8d8d4be9e280a1bc00 (cube) to permanent with 1 detections
+23:14:30.729 [inf][ption/experimental/objectDB.py] ObjectDB: {'input': 6, 'created': 6, 'updated': 0, 'promoted': 6, 'matched_track': 0, 'matched_distance': 0, 'pending': 0, 'permanent': 6}
+23:14:30.740 [inf][dimos/agents/annotation.py    ] SKILL scan_objects duration_ms=2935.5 message=Detected 6 object(s)
+
+b601 prompts ['cube', 'brown box', 'red can']: 6 detection(s)
+  block      'cube' score 0.56, 0.8 cm off, size [0.062, 0.066, 0.051]
+  box_tall   'cube' score 0.51, 1.0 cm off, size [0.093, 0.068, 0.045]
+  can_small  'red can' score 0.27, 0.6 cm off, size [0.064, 0.031, 0.029]
+  bin        'cube' score 0.13, 12.1 cm off, size [0.373, 0.233, 0.155]
+  on nothing: 'cube' score 0.10 at [1.09, 0.2, -0.43] size [2.59, 1.97, 0.59]
+  on nothing: 'cube' score 0.12 at [0.17, -0.21, 0.0] size [0.09, 0.08, 0.0]
+Ultralytics 8.4.14 🚀 Python-3.12.15 torch-2.7.1+cu128 CUDA:0 (NVIDIA GeForce RTX 5070 Laptop GPU, 7747MiB)
+23:14:31.855 [inf][ption/experimental/objectDB.py] Created new pending object 4eae41fbaa9e47edbab61d32867c524e (blue block)
+23:14:31.855 [inf][ption/experimental/objectDB.py] Promoted object 4eae41fbaa9e47edbab61d32867c524e (blue block) to permanent with 1 detections
+23:14:31.856 [inf][ption/experimental/objectDB.py] Created new pending object 4fefb773b7054883a974a3aa125b9f56 (blue block)
+23:14:31.856 [inf][ption/experimental/objectDB.py] Promoted object 4fefb773b7054883a974a3aa125b9f56 (blue block) to permanent with 1 detections
+23:14:31.856 [inf][ption/experimental/objectDB.py] ObjectDB: {'input': 10, 'created': 2, 'updated': 6, 'promoted': 2, 'matched_track': 0, 'matched_distance': 8, 'pending': 0, 'permanent': 8}
+23:14:31.871 [inf][dimos/agents/annotation.py    ] SKILL scan_objects duration_ms=628.4 message=Detected 8 object(s)
+
+b601 prompts ['blue block', 'brown box', 'red can']: 8 detection(s)
+  block      'blue block' score 0.18, 2.0 cm off, size [0.059, 0.042, 0.028]
+  box_tall   'brown box' score 0.47, 1.0 cm off, size [0.093, 0.068, 0.045]
+  can_small  'red can' score 0.27, 0.6 cm off, size [0.064, 0.031, 0.029]
+  bin        'blue block' score 0.22, 12.1 cm off, size [0.373, 0.233, 0.155]
+  on nothing: 'blue block' score 0.13 at [0.89, 0.46, 0.06] size [1.98, 0.39, 0.4]
+  on nothing: 'blue block' score 0.12 at [1.09, 0.2, -0.43] size [2.59, 1.97, 0.59]
+  on nothing: 'blue block' score 0.08 at [0.11, 0.03, 0.16] size [0.35, 0.06, 0.06]
+  on nothing: 'blue block' score 0.22 at [0.17, -0.21, 0.0] size [0.09, 0.08, 0.0]
+Ultralytics 8.4.14 🚀 Python-3.12.15 torch-2.7.1+cu128 CUDA:0 (NVIDIA GeForce RTX 5070 Laptop GPU, 7747MiB)
+23:14:32.880 [war][s/models/segmentation/yoloe.py] YOLO-E did not produce a mask for every box boxes=9 masks=8
+23:14:32.970 [inf][dimos/agents/annotation.py    ] SKILL scan_objects duration_ms=594.9 message=Detected 6 object(s)
+
+b601 prompts ['block', 'box', 'can']: 6 detection(s)
+  block      'block' score 0.47, 0.8 cm off, size [0.062, 0.066, 0.051]
+  box_tall   'block' score 0.53, 1.0 cm off, size [0.093, 0.068, 0.045]
+  can_small  'block' score 0.13, 0.6 cm off, size [0.064, 0.031, 0.029]
+  bin        'block' score 0.11, 12.1 cm off, size [0.373, 0.233, 0.155]
+  on nothing: 'block' score 0.12 at [1.09, 0.2, -0.43] size [2.59, 1.97, 0.59]
+  on nothing: 'block' score 0.21 at [0.17, -0.21, 0.0] size [0.09, 0.08, 0.0]
+Ultralytics 8.4.14 🚀 Python-3.12.15 torch-2.7.1+cu128 CUDA:0 (NVIDIA GeForce RTX 5070 Laptop GPU, 7747MiB)
+23:14:33.970 [war][s/models/segmentation/yoloe.py] YOLO-E did not produce a mask for every box boxes=10 masks=8
+23:14:34.063 [inf][dimos/agents/annotation.py    ] SKILL scan_objects duration_ms=588.7 message=Detected 7 object(s)
+
+b601 prompts ['blue cube', 'cardboard box', 'soda can']: 7 detection(s)
+  block      'blue cube' score 0.13, 2.0 cm off, size [0.059, 0.042, 0.028]
+  box_tall   'blue cube' score 0.28, 1.0 cm off, size [0.093, 0.068, 0.045]
+  can_small  'soda can' score 0.12, 0.6 cm off, size [0.064, 0.031, 0.029]
+  bin        'blue cube' score 0.21, 12.1 cm off, size [0.373, 0.233, 0.155]
+  on nothing: 'blue cube' score 0.09 at [0.89, 0.46, 0.06] size [1.98, 0.39, 0.4]
+  on nothing: 'blue cube' score 0.09 at [1.09, 0.19, -0.42] size [2.59, 1.96, 0.59]
+  on nothing: 'blue cube' score 0.11 at [0.17, -0.21, 0.0] size [0.09, 0.08, 0.0]
+Ultralytics 8.4.14 🚀 Python-3.12.15 torch-2.7.1+cu128 CUDA:0 (NVIDIA GeForce RTX 5070 Laptop GPU, 7747MiB)
+23:14:35.164 [inf][dimos/agents/annotation.py    ] SKILL scan_objects duration_ms=597.9 message=Detected 5 object(s)
+
+b601 prompts ['wooden block', 'small box', 'tin can']: 5 detection(s)
+  block      'small box' score 0.24, 0.8 cm off, size [0.062, 0.066, 0.051]
+  box_tall   'wooden block' score 0.41, 1.0 cm off, size [0.093, 0.068, 0.045]
+  can_small  'tin can' score 0.19, 0.6 cm off, size [0.064, 0.031, 0.029]
+  bin        'small box' score 0.12, 12.1 cm off, size [0.373, 0.233, 0.155]
+  on nothing: 'wooden block' score 0.09 at [1.09, 0.2, -0.43] size [2.59, 1.97, 0.59]
+Ultralytics 8.4.14 🚀 Python-3.12.15 torch-2.7.1+cu128 CUDA:0 (NVIDIA GeForce RTX 5070 Laptop GPU, 7747MiB)
+23:14:36.359 [inf][dimos/agents/annotation.py    ] SKILL scan_objects duration_ms=692.4 message=Detected 6 object(s)
+
+b601 prompts ['cube', 'brown box', 'red can', 'black bin']: 6 detection(s)
+  block      'cube' score 0.56, 0.8 cm off, size [0.062, 0.066, 0.051]
+  box_tall   'cube' score 0.51, 1.0 cm off, size [0.093, 0.068, 0.045]
+  can_small  'red can' score 0.26, 0.6 cm off, size [0.064, 0.031, 0.029]
+  bin        'cube' score 0.13, 12.1 cm off, size [0.373, 0.233, 0.155]
+  on nothing: 'cube' score 0.10 at [1.09, 0.2, -0.43] size [2.59, 1.97, 0.59]
+  on nothing: 'cube' score 0.12 at [0.17, -0.21, 0.0] size [0.09, 0.08, 0.0]
+Ultralytics 8.4.14 🚀 Python-3.12.15 torch-2.7.1+cu128 CUDA:0 (NVIDIA GeForce RTX 5070 Laptop GPU, 7747MiB)
+23:14:37.463 [inf][dimos/agents/annotation.py    ] SKILL scan_objects duration_ms=600.4 message=Detected 6 object(s)
+
+b601 prompts ['cube', 'brown box', 'red can', 'black box']: 6 detection(s)
+  block      'cube' score 0.56, 0.8 cm off, size [0.062, 0.066, 0.051]
+  box_tall   'cube' score 0.51, 1.0 cm off, size [0.093, 0.068, 0.045]
+  can_small  'red can' score 0.27, 0.6 cm off, size [0.064, 0.031, 0.029]
+  bin        'black box' score 0.28, 12.1 cm off, size [0.373, 0.233, 0.155]
+  on nothing: 'cube' score 0.10 at [1.09, 0.2, -0.43] size [2.59, 1.97, 0.59]
+  on nothing: 'black box' score 0.14 at [0.17, -0.21, 0.0] size [0.09, 0.08, 0.0]
+[session] stopping
+23:14:37.966 [inf][ation/worker_manager_python.py] Shutting down all workers...
+23:14:37.966 [inf][/coordination/python_worker.py] Worker stopping module... module=CenteredGraspModule module_id=5 worker_id=5
+23:14:37.967 [inf][/coordination/python_worker.py] Worker stopping module... module=ManipulationSkills module_id=3 worker_id=4
+23:14:37.967 [inf][/coordination/python_worker.py] Worker stopping module... module=BenchProbe module_id=7 worker_id=2
+23:14:37.967 [inf][/coordination/python_worker.py] Worker stopping module... module=ObjectSceneRegistrationModule module_id=6 worker_id=1
+23:14:37.967 [inf][/coordination/python_worker.py] Worker stopping module... module=ManipulationModule module_id=2 worker_id=3
+23:14:37.967 [inf][/coordination/python_worker.py] Worker stopping module... module=PickAndPlaceModule module_id=4 worker_id=0
+23:14:37.967 [inf][ulation/manipulation_module.py] Stopping ManipulationModule
+23:14:37.968 [inf][/coordination/python_worker.py] Worker module stopped. module=CenteredGraspModule module_id=5 worker_id=5
+23:14:37.968 [inf][/coordination/python_worker.py] Worker module stopped. module=ManipulationSkills module_id=3 worker_id=4
+23:14:37.968 [inf][/coordination/python_worker.py] Worker module stopped. module=PickAndPlaceModule module_id=4 worker_id=0
+23:14:37.969 [inf][/coordination/python_worker.py] Worker module stopped. module=BenchProbe module_id=7 worker_id=2
+23:14:37.969 [inf][/coordination/python_worker.py] Worker stopping module... module=MujocoSimModule module_id=1 worker_id=2
+23:14:38.015 [inf][ation/engines/mujoco_engine.py] disconnect() cls=MujocoEngine
+23:14:38.039 [inf][ation/engines/mujoco_engine.py] sim loop stopped cls=MujocoEngine
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_904b26ac2d14_pos'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_904b26ac2d14_vel'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_904b26ac2d14_eff'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_904b26ac2d14_pos_t'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_904b26ac2d14_vel_t'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_904b26ac2d14_grp'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_904b26ac2d14_imu'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_904b26ac2d14_kp_t'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_904b26ac2d14_kd_t'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_904b26ac2d14_tau_t'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_904b26ac2d14_seq'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_904b26ac2d14_ctl'
+23:14:38.053 [inf][/coordination/python_worker.py] Worker module stopped. module=MujocoSimModule module_id=1 worker_id=2
+23:14:38.190 [err][re/manipulators/sim/adapter.py] MuJoCo joint state stopped updating shm_key=904b26ac2d14
+23:14:38.190 [war][ulation/manipulation_module.py] Skipping incomplete model state missing_joints=['arm/joint1', 'arm/joint2', 'arm/joint3', 'arm/joint4', 'arm/joint5', 'arm/joint6']
+23:14:38.190 [war][ulation/manipulation_module.py] Skipping incomplete model state missing_joints=['arm/joint1', 'arm/joint2', 'arm/joint3', 'arm/joint4', 'arm/joint5', 'arm/joint6']
+23:14:38.192 [inf][itor/world_obstacle_monitor.py] World obstacle monitor stopped
+23:14:38.192 [inf][nning/monitor/world_monitor.py] All monitors stopped
+23:14:38.198 [inf][/coordination/python_worker.py] Worker module stopped. module=ManipulationModule module_id=2 worker_id=3
+23:14:38.198 [inf][ption/experimental/objectDB.py] ObjectDB cleared
+23:14:38.198 [inf][l/object_scene_registration.py] ObjectSceneRegistrationModule stopped
+23:14:38.199 [inf][/coordination/python_worker.py] Worker module stopped. module=ObjectSceneRegistrationModule module_id=6 worker_id=1
+23:14:38.199 [inf][/coordination/python_worker.py] Worker stopping module... module=ArmTwistCoordinator module_id=0 worker_id=1
+23:14:38.199 [inf][dimos/control/coordinator.py  ] Stopping ControlCoordinator...
+23:14:38.200 [inf][dimos/control/tick_loop.py    ] TickLoop stopped
+23:14:38.200 [inf][dimos/control/coordinator.py  ] Disconnected hardware arm
+23:14:38.201 [inf][dimos/control/coordinator.py  ] ControlCoordinator stopped
+23:14:38.201 [inf][/coordination/python_worker.py] Worker module stopped. module=ArmTwistCoordinator module_id=0 worker_id=1
+23:14:38.366 [inf][ation/worker_manager_python.py] All workers shut down
+[session] stopped

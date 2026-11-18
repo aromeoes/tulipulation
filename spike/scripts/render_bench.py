@@ -29,8 +29,8 @@ args = parser.parse_args()
 
 DEFAULT_JOINTS = {
     "b601": "0,-0.5,-1.25,1.5,0.3,1.5708",
-    "openyam": "0,1.047,1.047,0,0,0",
-    "xarm7": "0,-0.04609,0,1.8394,0,1.87106,0",
+    "openyam": "0,0.3,1.35,-1.6,0,0",
+    "xarm7": "0,-0.8866,0,1.162,0,2.047,0",
 }
 model = bench.compose(*bench.arm_files(args.arm), bench.MOUNT_Z[args.arm]) if args.arm != "none" else bench.compose()
 data = mujoco.MjData(model)
@@ -43,7 +43,7 @@ if args.arm != "none":
 for _ in range(1000):  # 2 s
     mujoco.mj_step(model, data)
 print(f"bodies {model.nbody}  joints {model.njnt}  actuators {model.nu}  cameras {model.ncam}")
-for name in bench.tracked():
+for name in (*bench.LAYOUT, "bin"):
     body = data.body(name)
     print(f"{name:7s} pos {np.round(body.xpos, 4)}  speed {np.linalg.norm(body.cvel[3:]):.4f} m/s")
 

@@ -1,6 +1,6 @@
 """Question 2: can pick_object pick an object up and place_at put it in the bin?
 
-    ./run.sh scripts/q2_pick_place.py [--object duck] [--prompt "rubber duck"] [--grasp centered|stock]
+    ./run.sh scripts/q2_pick_place.py [--object block35] [--prompt cube] [--grasp stock|centered|top]
                                       [--place 0.17,0.0,0.12]
 
 Scans, picks the named object with the stock skills, checks against the simulator's true
@@ -25,9 +25,9 @@ def fmt(pose: list[float]) -> str:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--object", default="duck")
-    parser.add_argument("--prompt", default="rubber duck")
-    parser.add_argument("--grasp", default="centered")
+    parser.add_argument("--object", default="block35")
+    parser.add_argument("--prompt", default="cube")
+    parser.add_argument("--grasp", default="stock")
     parser.add_argument("--place", default="0.17,0.0,0.12")
     parser.add_argument("--tag", default="")
     parser.add_argument("--at", default="", help="move the object to x,y before starting")

@@ -1,6 +1,6 @@
 """Question 6: the same bench with a UFACTORY xArm7 or an OpenYAM instead of the B601.
 
-    ./run.sh scripts/q6_other_arms.py --arm xarm7|openyam [--pick duck --prompt "rubber duck"]
+    ./run.sh scripts/q6_other_arms.py --arm xarm7|openyam [--pick block35 --prompt cube]
 
 Starts the bench with that arm through DimOS, saves the wrist picture, scans, moves the arm
 with the planner (joint 1 out and back), jogs it with twists, works the gripper, and with
@@ -19,16 +19,16 @@ from tulip_spike import session  # noqa: E402  (sets the environment before dimo
 
 import numpy as np  # noqa: E402
 
-PROMPTS = ["rubber duck", "blue block", "bottle", "black box"]
-CENTRES = {"rubber duck": ("duck", [0.0, 0.003, 0.0425]), "blue block": ("block", [0.0, 0.0, 0.0225]),
-           "bottle": ("bottle", [0.0, 0.0, 0.10]), "black box": ("bin", [0.0, 0.0, 0.03])}
+PROMPTS = ["cube", "brown box", "red can", "black box"]
+CENTRES = {"cube": ("block35", [0.0, 0.0, 0.0175]), "brown box": ("box_tall", [0.0, 0.0, 0.0225]),
+           "red can": ("can_small", [0.0, 0.0, 0.0305]), "black box": ("bin", [0.0, 0.0, 0.03])}
 
 
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--arm", required=True)
     parser.add_argument("--pick", default="", help="object to pick and put in the bin")
-    parser.add_argument("--prompt", default="rubber duck")
+    parser.add_argument("--prompt", default="cube")
     parser.add_argument("--at", default="", help="move the picked object to x,y first")
     parser.add_argument("--pregrasp", type=float, default=0.10)
     parser.add_argument("--place", default="0.17,0.0,0.14")
@@ -50,7 +50,7 @@ def main() -> None:
     from tulip_spike.arms import BENCHES
     from tulip_spike.probe import BenchProbe
 
-    layout = {**bench.LAYOUT, args.pick: tuple(float(v) for v in args.at.split(","))} if args.at else None
+    layout = {**bench.layout_for(args.arm), args.pick: tuple(float(v) for v in args.at.split(","))} if args.at else None
     images = session.SPIKE_DIR / "images"
     extra = {"fixed": False} if args.unfixed else {}
     blueprint = BENCHES[args.arm](

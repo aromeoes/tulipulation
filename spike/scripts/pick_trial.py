@@ -37,6 +37,7 @@ def main() -> None:
     parser.add_argument("--retries", type=int, default=3)
     parser.add_argument("--place-above", type=float, default=0.03,
                         help="release with the tool tip this far above its grasp height, metres")
+    parser.add_argument("--scan-joints", default="", help="scan (and home) pose instead of the arm's own")
     parser.add_argument("--tag", default="")
     parser.add_argument("--trace", action="store_true", help="print the tip, object and gripper at 10 Hz during each pick")
     args = parser.parse_args()
@@ -47,12 +48,13 @@ def main() -> None:
     from tulip_spike.arms import bench_for
     from tulip_spike.probe import BenchProbe
 
-    layout = bench.parse_layout(args.layout) if args.layout else dict(bench.LAYOUT)
+    layout = bench.parse_layout(args.layout) if args.layout else bench.layout_for(args.arm)
     targets = args.objects.split(",") if args.objects else list(layout)
     prompts = list(dict.fromkeys(bench.CATALOG[name]["prompt"] for name in layout))
     images = session.SPIKE_DIR / "images"
     print(f"arm {args.arm} grasp {args.grasp} layout {layout} prompts {prompts}")
-    with session.running(bench_for(args.arm, layout=layout, grasp=args.grasp)) as coordinator:
+    extra = {"scan_joints": [float(v) for v in args.scan_joints.split(",")]} if args.scan_joints else {}
+    with session.running(bench_for(args.arm, layout=layout, grasp=args.grasp, **extra)) as coordinator:
         probe = coordinator.get_instance(BenchProbe)
         pick = coordinator.get_instance(PickAndPlaceModule)
         skills = coordinator.get_instance(ManipulationSkills)

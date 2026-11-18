@@ -1,4 +1,4 @@
-"""Question 1: does scan_objects find the duck, the block, the bottle and the bin?
+"""Question 1: does scan_objects find the objects and the bin? (B601; other arms: perception_trial.py)
 
     ./run.sh scripts/q1_perception.py [--view overview|upright|...] [--confidence 0.07]
 
@@ -31,18 +31,16 @@ VIEWS = {
     "upright_high": [0.0, -0.70, -1.80, 1.50, 0.0, 1.5708],
 }
 PROMPT_LISTS = [
-    ["rubber duck", "block", "bottle", "bin"],
-    ["yellow rubber duck", "blue block", "green bottle", "black box"],
-    ["duck", "cube", "bottle", "tray"],
-    ["toy", "blue cube", "plastic bottle", "container"],
-    ["rubber duck", "wooden block", "bottle", "black box"],
+    ["cube", "brown box", "red can", "black box"],
+    ["blue block", "brown box", "red can", "bin"],
+    ["block", "box", "can", "tray"],
 ]
 #: Which labels count as which object, and the centre of each object's bounding box
 #: relative to its body origin (the body origin is on the table, under the object).
 TARGETS = {
-    "duck": (("duck", "toy"), [0.0, 0.003, 0.0425]),
-    "block": (("block", "cube"), [0.0, 0.0, 0.0225]),
-    "bottle": (("bottle",), [0.0, 0.0, 0.10]),
+    "block35": (("block", "cube"), [0.0, 0.0, 0.0175]),
+    "box_tall": (("brown box", "box"), [0.0, 0.0, 0.0225]),
+    "can_small": (("can",), [0.0, 0.0, 0.0305]),
     "bin": (("bin", "black box", "tray", "container"), [0.0, 0.0, 0.03]),
 }
 
