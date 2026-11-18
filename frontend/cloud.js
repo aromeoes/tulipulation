@@ -35,7 +35,7 @@
   /** Queue a recording file for upload (only ever called from an upload button). */
   cloud.upload = function (path) {
     if (!signedIn()) return Promise.reject(new Error('sign in to Dimensional Cloud first'));
-    return http('POST', GW + 'cloud/uploads', { path: path, kind: 'episode' }).then(function () { return refresh(); }).catch(function (e) { C.notify('Dimensional Cloud', 'Could not start the upload: ' + e.message); });
+    return http('POST', GW + 'cloud/uploads', { path: path, kind: 'recording' }).then(function () { return refresh(); }).catch(function (e) { C.notify('Dimensional Cloud', 'Could not start the upload: ' + e.message); });
   };
   cloud.view = function (path) { var s = cloud.of(path); if (s.link) window.open(s.link, '_blank', 'noopener'); };
 
