@@ -102,8 +102,12 @@
       if (e.note) mid.appendChild(el('div', 'note', e.note));
       row.appendChild(mid);
       var cs = tulip.cloud ? tulip.cloud.of(e.path) : { state: 'none' }, signed = !!(tulip.cloud && tulip.cloud.signedIn());
-      if (cs.state === 'queued' || cs.state === 'uploading') meta.textContent += ' · uploading ' + Math.round(cs.progress * 100) + '%';
+      if (cs.state === 'uploading') meta.textContent += ' · uploading ' + Math.round(cs.progress * 100) + '%';
+      else if (cs.state === 'queued') meta.textContent += ' · waiting to upload';
       else if (cs.state === 'done') meta.textContent += ' · in cloud'; else if (cs.state === 'failed') meta.textContent += ' · upload failed';
+      if (cs.state === 'failed' || (cs.state === 'queued' && cs.waiting)) {   // the reason, in the list itself
+        var why = el('div', 'note upwhy', cs.state === 'failed' ? 'Upload failed: ' + cs.error + '. Press the cloud button to try again.' : 'Waiting: ' + cs.waiting + '.'); why.dataset.cloud = cs.state; mid.appendChild(why);
+      }
       var acts = el('div', 'acts'), cu = el('button', 'ib' + (cs.state === 'done' ? ' ok' : '')); cu.innerHTML = cs.state === 'done' ? C.ICON.done : C.ICON.up; cu.dataset.act = 'upload'; cu.dataset.cloud = cs.state;
       cu.disabled = !signed || !e.exists || cs.state === 'queued' || cs.state === 'uploading' || cs.state === 'done';
       cu.title = cs.state === 'done' ? 'In Dimensional Cloud' : cs.state === 'failed' ? 'Upload failed: ' + cs.error + '. Press to try again' : signed ? 'Upload to Dimensional Cloud' : 'Sign in to Dimensional Cloud to upload';

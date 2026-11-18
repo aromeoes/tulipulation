@@ -36,8 +36,13 @@ const bus = {
         return {
             key,
             status,
-            /** Sends; false (with status.error) only when a fresh publisher could not send either. */
+            /**
+             * Sends. Returns true; "tripped" when the gateway had fired this publisher's deadman (nothing is sent:
+             * a command that was being held must not carry on by itself; the next put uses a new publisher); false
+             * (with status.error) when a fresh publisher could not send either.
+             */
             put(value) {
+                if (raw && raw.tripped) { drop(); status.recreated++; return "tripped" }
                 const bytes = msgType.encode(value)
                 try { ensure().put(bytes) } catch (first) {
                     drop(); status.recreated++

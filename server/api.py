@@ -204,6 +204,22 @@ def update_project(project_id: str, body: dict) -> dict:
     return public(project)
 
 
+def check_key(key: str) -> bool | None:
+    """Ask OpenAI whether it accepts the key (its model list: no tokens are spent). True: yes. False: it said
+    no (401 or 403). None: it could not be asked (no network), so the key is kept unchecked."""
+    import urllib.error
+    import urllib.request
+
+    request = urllib.request.Request("https://api.openai.com/v1/models", headers={"Authorization": f"Bearer {key}"})
+    try:
+        with urllib.request.urlopen(request, timeout=10) as answer:
+            return answer.status == 200
+    except urllib.error.HTTPError as error:
+        return False if error.code in (401, 403) else None
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError):
+        return None
+
+
 # The agent's API key: one file per project, mode 0600, never sent back to the page.
 def _key_file(project_id: str) -> Path:
     return _project_file(project_id).parent / "agent-key"
@@ -616,6 +632,9 @@ def route(method: str, path: str, query: dict, body: dict):
             key = str(body.get("api_key") or "").strip()
             if not key:
                 raise ApiError(400, "paste a key first")
+            checked = check_key(key)
+            if checked is False:
+                raise ApiError(400, "OpenAI did not accept this key. Check that it was copied whole and is still valid.")
             _write_key(parts[1], key)
-            return {"has_key": True}
+            return {"has_key": True, "checked": bool(checked)}
     raise ApiError(404, f"no route {method} api/{path}")

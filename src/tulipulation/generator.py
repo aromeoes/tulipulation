@@ -190,7 +190,7 @@ def build(project: dict[str, Any]) -> Blueprint:
         parts += [
             McpServer.blueprint(port=MCP_PORT),
             Agent.blueprint(system_prompt=system_prompt(arm, sees=sees, cameras=len(cameras))),
-            AgentChat.blueprint(),
+            AgentChat.blueprint(objects={name: entry["label"] for name, entry in bench.CATALOG.items()}, bin_inner=[list(bench.BIN_INNER[0]), list(bench.BIN_INNER[1])]),
         ]
         if features.get("watch") and cameras:
             # DimOS's skills that watch the camera: look_out_for / stop_looking_out (a local moondream model,

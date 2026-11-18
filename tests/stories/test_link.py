@@ -28,17 +28,18 @@ def test_jog_works_again_after_the_deadman_fired(page, dimos):
     page.pump(0.8)
     assert page.js("!!tulip.pubs().twist && tulip.pubs().twist._raw().deadmanArmed"), "the jog publisher's deadman is not armed while a key is held"
     # the page sleeps with the key down: no heartbeats, the gateway fires the deadman and the arm stops
-    page.call("Page.setWebLifecycleState", {"state": "frozen"})
-    time.sleep(6.0)
+    # (the page's heartbeats are paused, as when its timers are starved; its jog timer keeps sending, the gateway drops it)
+    page.js("tulipBus.app.zenoh.client.pauseHeartbeat()")
+    time.sleep(4.0)
     stopped_at = tip(dimos)
     time.sleep(1.0)
-    assert math.dist(tip(dimos), stopped_at) < 0.002, "the arm kept moving while the page was asleep"
-    page.call("Page.setWebLifecycleState", {"state": "active"})
+    assert math.dist(tip(dimos), stopped_at) < 0.002, "the arm kept moving after the heartbeats stopped"
+    page.js("tulipBus.app.zenoh.client.resumeHeartbeat()")
     page.key("keyUp", "a")
     page.pump(1.0)
-    first = page.js("(() => { const p = tulip.pubs().twist, r = p._raw(); return {status: p.status, state: r ? r.state : null, tripped: r ? r.tripped : null, reason: r ? r.tripReason : null} })()")
-    assert math.dist(stopped_at, start) > 0.003, "the arm did not move before the page slept"
-    assert first["tripped"] or first["status"]["tripped"] or first["status"]["recreated"], f"the deadman did not fire: {first}"
+    first = page.js("(() => { const p = tulip.pubs().twist; return {status: p.status, fired: tulip.deadmanFired || 0, held: document.querySelectorAll('#kpad .k.on, #kpad .k[aria-pressed=true]').length} })()")
+    assert math.dist(stopped_at, start) > 0.003, "the arm did not move before the heartbeats stopped"
+    assert first["status"]["tripped"] >= 1 and first["fired"] >= 1, f"the deadman did not fire: {first}"
     # the next key press works: a new publisher, armed again, and the stop value on release
     before = tip(dimos)
     page.key("keyDown", "d")
@@ -49,7 +50,7 @@ def test_jog_works_again_after_the_deadman_fired(page, dimos):
     after = tip(dimos)
     time.sleep(0.8)
     rest = tip(dimos)
-    state = page.js("({status: tulip.pubs().twist.status, error: tulip.jogError, line: document.getElementById('jog-err').hidden ? null : document.getElementById('jog-err').textContent})")
+    state = page.js("({status: tulip.pubs().twist.status, error: tulip.jogError || null, line: document.getElementById('jog-err').hidden ? null : document.getElementById('jog-err').textContent})")
     (OUT / "link_deadman.json").write_text(json.dumps({"after_sleep": first, "after_jog": state, "moved_m": round(math.dist(before, after), 4)}, indent=1))
     assert math.dist(before, after) > 0.004, f"the jog after the deadman did nothing: {state}"
     assert armed == "open", f"the new publisher's deadman is not armed: {armed}"

@@ -104,6 +104,25 @@ def test_C2_upload_only_when_signed_in(page, dimos):
     assert "uploading 25%" in meta and page.js(f"document.querySelector({json.dumps(row)}).disabled")
     page.shot(SCREENS / "cloud-uploading.png")
     point(page, f'.rrow[data-episode="{episodes[0]["id"]}"] .meta', 3.0, "progress")
+    # a failed upload says why in the list itself, in plain words, and the button tries the same upload again
+    reason = "Dimensional cloud answered 400: kind must be one of: recording video pointcloud log blob"
+    freeze(page, signed, uploads=[{"id": "u7", "path": path, "state": "failed", "error": reason + ".", "errorCode": "http"}])
+    why = page.js(f"(() => {{ const w = document.querySelector('.rrow[data-episode=\"{episodes[0]['id']}\"] .upwhy'); return w && w.textContent }})()")
+    assert why == f"Upload failed: {reason}. Press the cloud button to try again.", why
+    assert "upload failed" in page.js(f"document.querySelector('.rrow[data-episode=\"{episodes[0]['id']}\"] .meta').textContent")
+    assert not page.js(f"document.querySelector({json.dumps(row)}).disabled")
+    page.shot(SCREENS / "cloud-failed.png")
+    point(page, f'.rrow[data-episode="{episodes[0]["id"]}"] .upwhy', 3.5, "why it failed, and how to try again")
+    page.js("""(() => { const real = window.fetch; window.__uploads = []; window.__realFetch = real;
+        window.fetch = (url, init) => (init && init.method === 'POST' && /cloud[/]uploads$/.test(String(url)))
+            ? (window.__uploads.push(JSON.parse(init.body)), Promise.resolve(new Response('{"ok":true}', {status: 200, headers: {'content-type': 'application/json'}})))
+            : real(url, init) })()""")
+    try:
+        page.click(row)
+        page.wait_js("window.__uploads.length === 1", 5, "the retry request")
+        assert page.js("window.__uploads[0]") == {"retry": "u7"}, page.js("window.__uploads[0]")
+    finally:
+        page.js("window.fetch = window.__realFetch")
     freeze(page, signed, by_path={path: {"path": path, "uploadId": "x", "size": 1, "mtimeMs": 1, "uploadedAt": 1, "link": "https://example.invalid/recordings/x", "changed": False}})
     meta = page.js(f"document.querySelector('.rrow[data-episode=\"{episodes[0]['id']}\"] .meta').textContent")
     assert "in cloud" in meta and page.js(f"document.querySelector({json.dumps(row)}).dataset.cloud") == "done"

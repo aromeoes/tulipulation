@@ -609,6 +609,7 @@
     }
     function fit() {
       var box = frameBox(), centre = box.getCenter(new T.Vector3()), lo = orbit.minDistance, hi = orbit.maxDistance;
+      orbit.enableDamping = false; orbit.update(); orbit.enableDamping = true;   // drop what is left of a turn in progress
       orbit.target.copy(centre);
       for (var i = 0; i < 22; i++) {   // the nearest distance at which every corner of the box is inside, with a margin
         var d = (lo + hi) / 2; cam.position.copy(centre).addScaledVector(VIEW_DIR, d); cam.lookAt(centre); cam.updateMatrixWorld(true);
@@ -667,7 +668,7 @@
       if (disposed) return;
       requestAnimationFrame(frame); frames++;
       if (lastFrame) { frameGaps.push(now - lastFrame); if (frameGaps.length > 600) frameGaps.shift(); } lastFrame = now;
-      hooks.forEach(function (h) { h(); });
+      hooks.forEach(function (h) { try { h(); } catch (e) { if (!frame.said) { frame.said = true; if (window.console) console.error(e); } } });   // a hook that fails must not stop the picture
       orbit.update(); main.render(scene, cam);
     }
     resize(); paint(); requestAnimationFrame(frame);
@@ -795,7 +796,7 @@
   }
   var poseT = 0;
   function poseTick() {
-    var now = performance.now(); if (now - poseT < 110 || !world3) return; poseT = now;
+    var now = performance.now(); if (now - poseT < 110 || !world3 || !proj) return; poseT = now;
     var S = world3.tcpPose(); live.tcp = S;
     var grip = armOf(proj.arm).gripper_joint; if (!(grip in live.joints)) grip = null;
     var stale = !live.jointsAt || now - live.jointsAt > 1500;
@@ -848,13 +849,19 @@
     ready.then(function (p) {
       if (jogTimer || !anyHeld()) return;
       tulip.jogs = (tulip.jogs || 0);
-      jogTimer = setInterval(function () { if (!anyHeld() || blocked()) { jogStop(); return; } linkState(p.put(twistNow()) === false ? p.status.error : null); tulip.jogs++; }, 20);
+      jogTimer = setInterval(function () {
+        if (!anyHeld() || blocked()) { jogStop(); return; }
+        var sent = p.put(twistNow());
+        // the gateway stopped the arm because this page went quiet (its deadman): the hold is over; the next key press starts afresh
+        if (sent === 'tripped') { tulip.deadmanFired = (tulip.deadmanFired || 0) + 1; releaseAll(); return; }
+        linkState(sent === false ? p.status.error : null); tulip.jogs++;
+      }, 20);
     });
   }
   function jogStop() { if (jogTimer) { clearInterval(jogTimer); jogTimer = 0; } if (twistPub) twistPub.stop(); }
   function gripper(open) {
     if (blocked() || agentBusy) return;
-    (gripPub ? Promise.resolve(gripPub) : busReady.then(function (b) { return b.publisher('gripper_command', 'std_msgs.Float32'); }).then(function (p) { gripPub = p; return p; })).then(function (p) { linkState(p.put({ data: open ? 1.0 : 0.0 }) === false ? p.status.error : null); tulip.grips = (tulip.grips || 0) + 1; });
+    (gripPub ? Promise.resolve(gripPub) : busReady.then(function (b) { return b.publisher('gripper_command', 'std_msgs.Float32'); }).then(function (p) { gripPub = p; return p; })).then(function (p) { var sent = p.put({ data: open ? 1.0 : 0.0 }); if (sent === 'tripped') sent = p.put({ data: open ? 1.0 : 0.0 }); linkState(sent === false ? p.status.error : null); tulip.grips = (tulip.grips || 0) + 1; });
   }
   function typing(e) { var t = e.target; return t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT'); }
   function blocked() { return !launched || estop || replay || !$('save').hidden || !$('sheet').hidden || !$('setup').hidden || !$('leave').hidden || !$('lrx').hidden; }

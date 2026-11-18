@@ -24,7 +24,9 @@
     if (e.kind === 'human') say('me', e.text);
     else if (e.kind === 'ai') say('ai', e.text);
     else if (e.kind === 'call') { calls.push(e.tool); say('call', e.tool + '(' + fmtArgs(e.args) + ')', { tool: e.tool }); }
-    else if (e.kind === 'result') say('result', '→ ' + (e.text.length > 600 ? e.text.slice(0, 600) + '…' : e.text), { tool: e.tool || '' });
+    else if (e.kind === 'result') { var r = say('result', '→ ' + (e.text.length > 600 ? e.text.slice(0, 600) + '…' : e.text), { tool: e.tool || '' }); if (e.failed || /^Error running tool/.test(e.text)) { r.classList.add('bad'); r.dataset.failed = '1'; } }
+    // what really happened, looked up by the app after a pick or a place (not something the agent said)
+    else if (e.kind === 'check') { var c = say('result', (e.ok ? '✓ ' : '✗ ') + e.text, { tool: e.tool || '', check: e.ok ? 'ok' : 'bad' }); c.classList.add('check'); c.classList.add(e.ok ? 'good' : 'bad'); }
   }
   function poll(mine) {
     if (mine !== run || !tulip.mods().agent) return;
@@ -58,7 +60,7 @@
     api.post('projects/' + p.id + '/key', { api_key: key }).then(function () {
       p.has_key = true; $('key-why').textContent = 'Restarting the project with the agent…';
       tulip.relaunch();   // the agent is a module of the blueprint: it starts with it
-    }).catch(function (x) { $('key-err').hidden = false; $('key-err').textContent = 'Could not save the key: ' + x.message; });
+    }).catch(function (x) { $('key-err').hidden = false; $('key-err').textContent = x.status === 400 ? x.message : 'Could not save the key: ' + x.message; });
   });
   $('say').addEventListener('submit', function (e) { e.preventDefault(); var v = $('say-in').value; $('say-in').value = ''; ask(v); });
   tulip.onProject = (tulip.onProject || []).concat([onProject]);
