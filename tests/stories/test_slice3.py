@@ -10,7 +10,7 @@ import time
 
 import pytest
 
-from conftest import APP, OUT, SCREENS, api, call, cut_wait, pause, resume, ensure_calibrated, open_project, point, rotation_between, scene_rect, story_project, wait_until
+from conftest import APP, OUT, SCREENS, api, call, cut_wait, pause, resume, ensure_calibrated, open_project, point, rescan_skills, rotation_between, scene_rect, story_project, wait_until
 
 
 def door(dimos, name, *args):
@@ -360,7 +360,7 @@ def test_A3_pick_and_place(agent_project, dimos):
 def test_A4_stock_skills_only(agent_project, dimos):
     """The calls shown are DimOS's own skills, served by its MCP server from its own modules."""
     page = agent_project
-    skills = call("GET", "gateways/dimos/active/skills")["skills"]
+    skills = rescan_skills("object_positions")
     by_name = {s["name"]: s for s in skills}
     page.js("document.getElementById('chat').scrollTop = 0")
     for index in range(min(4, page.js("document.querySelectorAll('#chat .call:not(.res)').length"))):

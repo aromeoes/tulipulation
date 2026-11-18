@@ -44,10 +44,11 @@ def test_an_open_page_follows_the_running_project(page, browser, dimos):
         assert sum((after[i] - before[i]) ** 2 for i in range(3)) ** 0.5 > 0.01, f"page A's drawn arm did not move: {before} -> {after}"
         # the same project restarted from page B: page A picks up the new run
         run = dimos.active()["runId"]
+        marked = a.js("Date.now()")
         b.js("tulip.relaunch()")
         b.wait_js("tulip.ready", 300, "page B's restart")
         assert dimos.active()["runId"] != run
-        a.wait_js(f"tulip.ready && tulip.state().project === {second['id']!r} && tulip.followed && /restart/.test(tulip.followed.why)", 120, "page A to follow the restart")
+        a.wait_js(f"tulip.ready && tulip.state().project === {second['id']!r} && tulip.followed && tulip.followed.at > {marked}", 120, "page A to follow the restart")   # as "restarting", "restarted" or, if it saw the gap, "started elsewhere"
         count = a.js("tulip.live.images[0]")
         a.wait_js(f"tulip.live.images[0] > {count} + 5 && Object.keys(tulip.live.joints).length > 0", 60, "page A's streams of the new run")
         # page B leaves the project: page A shows the project list
