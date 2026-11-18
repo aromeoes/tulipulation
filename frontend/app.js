@@ -35,13 +35,14 @@
   var api = { get: function (p) { return http('GET', 'api/' + p); }, post: function (p, b) { return http('POST', 'api/' + p, b || {}); }, put: function (p, b) { return http('PUT', 'api/' + p, b || {}); }, del: function (p) { return http('DELETE', 'api/' + p); } };
   var GW = '../../gateways/dimos/';
   // ids of the running blueprint's modules, by class (the gateway names them by lowercase class or instance name)
-  var mods = {};
+  var mods = {}, classes = {};
   function findModules() {
     return http('GET', GW + 'active/modules').then(function (r) {
-      mods = {};
+      mods = {}; classes = {};
       (r.modules || []).forEach(function (m) {
         var rp = (m.rpcs || []).map(function (x) { return x.name; });
         function has(n) { return rp.indexOf(n) >= 0; }
+        classes[m.id] = m['class'];
         if (has('set_estop')) mods.control = m.id;
         if (has('plan_to_joints')) mods.planner = m.id;
         if (has('go_home') && has('move_to_joints')) mods.skills = m.id;
@@ -752,6 +753,7 @@
       get proj() { return proj; }, get tasks() { return tasks; }, get cur() { return cur; }, get estop() { return estop; }, get launched() { return launched; },
       get replay() { return replay; }, set replay(v) { replay = v; }, get recording() { return recording; }, set recording(v) { recording = v; }, get agentBusy() { return agentBusy; }, set agentBusy(v) { agentBusy = v; if (v) releaseAll(); } } };
   tulip.relaunch = function () { if (!proj) return; var p = proj; launched = false; stopLive(); tulip.ready = false; $('setup').hidden = false; startLaunch(p); };
+  tulip.modsAll = function () { return classes; };
   tulip.ctx.buildArm = buildArm; tulip.ctx.loadArmData = loadArmData; tulip.ctx.armOf = armOf; tulip.ctx.T = T; tulip.ctx.live = live;
   renderDock(); band();
   if (!T) { $('main-load').textContent = 'The 3D view could not load here.'; }

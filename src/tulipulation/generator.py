@@ -29,6 +29,8 @@ from tulipulation.planner import PlannerDoor
 DEFAULT_FEATURES = {"perception": True, "recorder": True, "agent": True}
 #: DimOS's default MCP port (9990) may belong to another DimOS on this machine.
 MCP_PORT = 9995
+#: The WebXR teleop page (DimOS's default 8443 is taken on this machine).
+HEADSET_PORT = 8453
 
 
 def build(project: dict[str, Any]) -> Blueprint:
@@ -58,10 +60,40 @@ def build(project: dict[str, Any]) -> Blueprint:
         joints=[*arm.arm_joints, arm.gripper_joint],
         adapter_type="sim_mujoco",  # attaches to the MujocoSimModule below: no real device
     )
+    remappings: list[tuple[Any, str, str]] = []
+    coordinator = ArmTwistCoordinator
+    headset: list[Blueprint] = []
+    if features.get("headset"):
+        # Headset teleop as DimOS's teleop-webxr-* blueprints do it: ArmTeleopModule serves the WebXR page
+        # (https, HEADSET_PORT, /teleop) and publishes the right controller's pose; the coordinator's teleop_ik
+        # task follows it while the grip is held (it preempts the keyboard jog and planned moves). The trigger
+        # drives the same gripper stream the keyboard uses; the buttons go to the episode monitor (B, Y).
+        from dimos.robot.manipulators.common.blueprints import teleop_ik_task
+        from dimos.teleop.webxr.extensions import ArmTeleopModule
+        from tulipulation.headset import BenchTeleopCoordinator
+
+        coordinator = BenchTeleopCoordinator
+        tasks.insert(
+            0,
+            teleop_ik_task(
+                hardware,
+                robot_model=arm.model,
+                bindings=[{"hand": "right", "target_frame": arm.tip_frame}],
+                name="teleop_arm",
+                joint_names=arm.arm_joints,
+                priority=30,
+            ),
+        )
+        headset = [ArmTeleopModule.blueprint(server_port=HEADSET_PORT)]
+        remappings = [
+            (ArmTeleopModule, "right_controller_output", "right_cartesian_command"),
+            (ArmTeleopModule, "right_gripper_command", "gripper_command"),
+        ]
     parts: list[Blueprint] = [
-        ArmTwistCoordinator.blueprint(
+        coordinator.blueprint(
             instance_name="ControlCoordinator", hardware=[hardware], tasks=tasks
         ),
+        *headset,
         # DimOS's MuJoCo module, publishing every camera of the project (see bench_sim.py).
         BenchSim.blueprint(
             instance_name="MujocoSimModule",
@@ -146,4 +178,7 @@ def build(project: dict[str, Any]) -> Blueprint:
             ),
             *parts,
         ]
-    return autoconnect(*parts).global_config(n_workers=6)
+    blueprint = autoconnect(*parts)
+    if remappings:
+        blueprint = blueprint.remappings(remappings)
+    return blueprint.global_config(n_workers=6)

@@ -197,7 +197,7 @@ def create_project(body: dict) -> dict:
 def update_project(project_id: str, body: dict) -> dict:
     with _lock:
         project = load_project(project_id)
-        for key in ("name", "cameras", "tasks", "task", "poses", "layout", "calibration"):
+        for key in ("name", "cameras", "tasks", "task", "poses", "layout", "calibration", "headset"):
             if key in body:
                 project[key] = body[key]
         save_project(project)
@@ -248,7 +248,7 @@ def activate(project_id: str, body: dict) -> dict:
         "arm": project["arm"],
         "cameras": [{**c, "mount": c.get("mount") or default_mount(project["arm"], i)} for i, c in enumerate(project["cameras"])],
         "task": task["name"],
-        "features": body.get("features") or {},
+        "features": {"headset": bool(project.get("headset")), **(body.get("features") or {})},
     }
     directory = state_dir()
     directory.mkdir(parents=True, exist_ok=True)
@@ -524,6 +524,25 @@ def start_export(project_id: str, body: dict) -> dict:
     return job
 
 
+HEADSET_PORT = 8453
+
+
+def host_names() -> dict:
+    """Names a headset on the same network can reach this machine by (the Tailscale name first when there is one)."""
+    import socket
+
+    names = []
+    try:
+        status = json.loads(subprocess.run(["tailscale", "status", "--json"], capture_output=True, text=True, timeout=5).stdout)
+        dns = str(status.get("Self", {}).get("DNSName", "")).rstrip(".")
+        if dns:
+            names.append(dns)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    names.append(socket.gethostname())
+    return {"names": names, "headset_port": HEADSET_PORT}
+
+
 # ───────── routes ─────────
 def route(method: str, path: str, query: dict, body: dict):
     parts = path.split("/") if path else []
@@ -534,6 +553,8 @@ def route(method: str, path: str, query: dict, body: dict):
         arms = [{**arm, "found": bool(found["arms"].get(arm["id"], {}).get("found")), "found_how": found["arms"].get(arm["id"], {}).get("how", "")} for arm in ARMS]
         cameras = [{**camera, "found": bool(found["cameras"].get(camera["id"], {}).get("found")), "found_how": found["cameras"].get(camera["id"], {}).get("how", "")} for camera in CAMERAS]
         return {"arms": arms, "cameras": cameras, "projects": list_projects(), "blueprint": BLUEPRINT, "domain": SIM_DOMAIN, "scene": SCENE, "wrist_mount": WRIST_MOUNT, "table_mounts": TABLE_MOUNTS}
+    if parts == ["host"] and method == "GET":
+        return host_names()
     if parts == ["scene"] and method == "GET":
         return SCENE
     if parts == ["active"] and method == "GET":

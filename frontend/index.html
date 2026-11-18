@@ -451,15 +451,17 @@ body{padding:0}
           <details class="jc"><summary>Joint Control</summary><div id="pl-joints"></div></details>
         </div>
         <div class="tele" data-body="vr" hidden>
-          <div id="vr-wait" style="display:flex;flex-direction:column;gap:8px">
-            <span class="muted">Open this in the headset's browser</span>
-            <div class="url">https://legion-omarchy:8443/teleop</div>
-            <span class="muted"><span class="spin"></span>Waiting for a headset</span>
-            <button class="btn" id="vr-fake" style="align-self:flex-start">Pretend one connected</button>
+          <div id="vr-off" style="display:flex;flex-direction:column;gap:8px">
+            <span class="muted">Headset teleop is off for this project. Turning it on restarts the project with DimOS's WebXR teleop.</span>
+            <button class="btn pri" id="vr-start" style="align-self:flex-start">Turn on headset teleop</button>
           </div>
-          <div id="vr-on" hidden style="display:flex;flex-direction:column;gap:10px">
-            <div class="owner"><i></i><span>Quest 3 connected</span></div>
+          <div id="vr-wait" hidden style="display:flex;flex-direction:column;gap:8px">
+            <span class="muted">Open this in the headset's browser</span>
+            <div class="url" id="vr-url"></div>
+            <span class="muted" id="vr-alt"></span>
+            <div class="owner" id="vr-state"><i></i><span id="vr-state-txt">Waiting for a headset</span></div>
             <div class="map"><span>Grip</span><span>hold to move and rotate</span><span>Trigger</span><span>gripper</span><span>B</span><span>start or stop an episode</span><span>Y</span><span>discard it</span></div>
+            <button class="btn quiet" id="vr-stop" style="align-self:flex-start">Turn off</button>
           </div>
         </div>
       </div>
@@ -584,6 +586,7 @@ body{padding:0}
 <script src="agent.js"></script>
 <script src="planner.js"></script>
 <script src="cloud.js"></script>
+<script src="headset.js"></script>
 <script type="module" src="bus.js"></script>
 </body>
 </html>
