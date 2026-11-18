@@ -125,7 +125,29 @@ def build(project: dict[str, Any]) -> Blueprint:
         ),
         ManipulationSkills.blueprint(),
     ]
-    if features["perception"] and cameras:
+    # Where each camera is, for perception: its calibration once it has one, its mount's numbers until then.
+    from tulipulation.camera_pose import CameraPoses
+    from tulipulation.hand_eye import HandEyeCalibration
+
+    poses, calibrated = [], bool(cameras)
+    for index, camera in enumerate(cameras):
+        name = bench.CAMERA_NAMES[index]
+        gripper = camera["mount"].get("parent") == "gripper"
+        known = camera.get("calibration") or {}
+        if known.get("ok") and known.get("parent") == (arm.tip_frame if gripper else "world"):
+            translation, rotation = known["translation_xyz"], known["rotation_xyzw"]
+        else:
+            calibrated = False
+            translation, rotation = mounts.optical_in_hand(arm.arm, camera["mount"]) if gripper else mounts.optical_in_world(camera["mount"])
+        for frame in (f"{name}_color_optical_frame", f"{name}_depth_optical_frame"):
+            poses.append({"frame": frame, "parent": arm.tip_frame if gripper else "world", "translation_xyz": list(translation), "rotation_xyzw": list(rotation)})
+    if cameras:
+        parts += [
+            CameraPoses.blueprint(cameras=poses),
+            HandEyeCalibration.blueprint(hand_frame=arm.tip_frame, tag_position=bench.TAG_POSITION, marker_length_m=bench.TAG_SIZE_M, arm=arm.arm),
+        ]
+    # Skills that act on what the camera sees (scan, pick, place) exist only once every camera is calibrated.
+    if features["perception"] and cameras and calibrated:
         from dimos.manipulation.grasping.heuristic_grasp import HeuristicGraspModule
         from dimos.manipulation.pick_and_place_module import PickAndPlaceModule
         from dimos.perception.experimental.object_scene_registration import (

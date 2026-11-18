@@ -246,7 +246,7 @@ def test_V1_H6_H7_three_cameras_and_mounts(page, dimos):
     _, turned = rotation_between(q0, q1)
     assert abs(turned - 15) < 1.0, f"the wrist camera turned {turned:.1f} degrees, asked 15"
     assert abs(math.dist(p0, p1) - 0.03) < 0.004, f"the wrist camera moved {math.dist(p0, p1) * 100:.1f} cm, asked 3"
-    drawn = page.js("tulip.world().views[0].rig.position.toArray()")
+    drawn = page.js("(() => { const w = tulip.world(); return w.world.worldToLocal(w.views[0].rig.getWorldPosition(new THREE.Vector3())).toArray() })()")
     assert math.dist(drawn, p1) < 0.02, "the 3D view does not show the camera at its new place"
     stored = api("GET", f"projects/{project['id']}")["cameras"]
     assert stored[0]["mount"]["tilt"] == before["tilt"] + 15 and stored[2]["mount"]["fwd"] == 40

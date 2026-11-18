@@ -181,7 +181,7 @@ def create_project(body: dict) -> dict:
             "id": project_id,
             "name": name,
             "arm": arm,
-            "cameras": [{"type": c["type"], "mount": c.get("mount") or default_mount(arm, i)} for i, c in enumerate(cameras)],
+            "cameras": [{"type": c["type"], "mount": c.get("mount") or default_mount(arm, i), "calibration": c.get("calibration")} for i, c in enumerate(cameras)],
             "tasks": [{"id": uuid.uuid4().hex[:8], "name": task}],
             "task": 0,
             "poses": [],

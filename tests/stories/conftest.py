@@ -95,8 +95,12 @@ class Dimos:
             out[t["child_frame_id"]] = [tr["x"], tr["y"], tr["z"], ro["x"], ro["y"], ro["z"], ro["w"]]
         return out
 
-    def camera_pose(self, frame: str = "wrist_camera_color_optical_frame") -> tuple[list[float], list[float]]:
-        """The wrist camera in the world, from tf: ([x, y, z], [qx, qy, qz, qw]). It rides on the hand."""
+    def camera_pose(self, frame: str = "wrist_camera_truth_optical_frame") -> tuple[list[float], list[float]]:
+        """A camera where the simulator has it (its truth frame), from tf: ([x, y, z], [qx, qy, qz, qw]).
+
+        The wrist camera rides on the hand. Frames named *_color_optical_frame are where the project believes the
+        camera is (its mount or calibration) and may hang on the hand; the truth frames are always in the world."""
+        frame = frame.replace("_color_optical_frame", "_truth_optical_frame")
         end = time.time() + 8
         while time.time() < end:
             for t in self.peek("tf")["transforms"]:
@@ -245,3 +249,29 @@ def wait_until(predicate, seconds: float, what: str, interval: float = 0.25):
             return last
         time.sleep(interval)
     raise TimeoutError(f"timed out after {seconds} s waiting for {what} (last: {last!r})")
+
+
+def calibrate_through_page(page: Page, camera: int = 0, seconds: float = 400) -> dict:
+    """Run the app's guided calibration for a camera and accept it; the project restarts with the calibrated pose."""
+    page.click(f"#calb{camera}")
+    page.wait_js("!document.getElementById('calib').hidden", 10)
+    page.pump(1.5)
+    page.click("#calib-go")
+    page.wait_js("tulip.calibration && !tulip.calibration.running && tulip.calibration.result", seconds, "the calibration to end")
+    result = page.js("tulip.calibration.result")
+    if not result.get("ok"):
+        raise AssertionError(f"calibration failed: {result.get('message')}")
+    page.pump(3.0)
+    page.click("#calib-use")
+    page.wait_js("!tulip.ready", 20)
+    cut_wait(page, "tulip.ready && tulip.live.images[0] > 3", 400, "the restart with the calibrated camera")
+    return result
+
+
+def ensure_calibrated(page: Page, dimos: Dimos, project: dict) -> None:
+    """The project's first camera calibrated (through the page) if it is not yet."""
+    stored = api("GET", f"projects/{project['id']}")
+    if all((camera.get("calibration") or {}).get("ok") for camera in stored["cameras"]):
+        return
+    open_project(page, dimos, project)
+    calibrate_through_page(page, 0)

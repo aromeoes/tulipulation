@@ -369,6 +369,7 @@ body{padding:0}
 .bmode{font-weight:600;letter-spacing:.12em;font-size:11px;padding:1px 7px;border:1px solid currentColor;white-space:nowrap}
 .prog[data-failed] .bar{display:none}
 .rrow .meta{cursor:default}
+#calib-log .bad{color:#A2213C}
 .call.res{border-left-color:var(--line);white-space:pre-wrap;overflow-wrap:anywhere;max-height:7.5em;overflow:auto}
 .call{overflow-wrap:anywhere}
 .prog[data-failed] .st{color:#A2213C}
@@ -475,6 +476,7 @@ body{padding:0}
         <button class="btn pri" type="submit">Start the agent</button>
         <span class="muted" id="key-err" hidden>Paste a key first.</span>
       </form>
+      <div class="rtools" id="calib-need" hidden style="background:#F9EDD4;color:#4E3415"><span style="flex:1 1 160px">Picking is off until the camera is calibrated against the arm.</span><button class="btn" id="calib-need-go" style="height:26px">Calibrate</button></div>
       <div class="chat" id="chat" aria-live="polite" hidden></div>
       <div class="sugg" id="sugg" hidden></div>
       <form class="sayf" id="say" hidden><input id="say-in" type="text" placeholder="Ask or tell the robot" aria-label="Message to the agent" autocomplete="off"><button class="btn pri" type="submit">Send</button></form>
@@ -555,6 +557,19 @@ body{padding:0}
     </div>
   </div>
 
+  <!-- calibrate a camera against the arm -->
+  <div class="scrim" id="calib" hidden>
+    <div class="modal sm" role="dialog" aria-labelledby="calib-h">
+      <header><h2 id="calib-h">Calibrate the camera</h2></header>
+      <div class="body">
+        <span id="calib-say"></span>
+        <div class="logt" id="calib-log" style="max-height:150px;border:1px solid var(--line);padding:8px 10px"></div>
+        <div id="calib-result" hidden class="facts" style="grid-template-columns:minmax(0,2fr) minmax(0,1fr)"><div class="fact"><small>Camera pose</small><b id="calib-pose" style="font-family:var(--sans);font-size:12.5px"></b></div><div class="fact"><small>Error</small><b id="calib-err"></b></div></div>
+      </div>
+      <footer><button class="btn quiet" id="calib-no">Close</button><span class="sp"></span><button class="btn" id="calib-go">Start</button><button class="btn pri" id="calib-use" hidden>Use this calibration</button></footer>
+    </div>
+  </div>
+
   <!-- leave the project -->
   <div class="scrim" id="leave" hidden>
     <div class="modal sm" role="dialog" aria-labelledby="leave-h">
@@ -587,6 +602,7 @@ body{padding:0}
 <script src="planner.js"></script>
 <script src="cloud.js"></script>
 <script src="headset.js"></script>
+<script src="calibrate.js"></script>
 <script type="module" src="bus.js"></script>
 </body>
 </html>

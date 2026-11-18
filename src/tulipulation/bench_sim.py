@@ -70,11 +70,25 @@ class BenchSim(MujocoSimModule):
             thread.start()
             self._extra_threads.append(thread)
 
+    def _publish_tf(self, ts: float, frame: Any) -> None:
+        """The simulator's own camera pose goes out as `<camera>_truth_optical_frame` only: where the camera is
+        for perception is the project's business (its mount or its calibration, see camera_pose.py), as on hardware."""
+        if frame is not None:
+            rotation = Rotation.from_matrix(frame.cam_mat.reshape(3, 3)) * _RX180
+            matrix = np.eye(4)
+            matrix[:3, :3] = rotation.as_matrix()
+            matrix[:3, 3] = frame.cam_pos
+            self.tf.publish(TFMessage(stock._transform_from_matrix(matrix, frame_id="world", child_frame_id=f"{self.config.camera_name}_truth_optical_frame", ts=ts)))
+        bodies = self._body_transforms()
+        if bodies:
+            self.body_poses.publish(TFMessage(*bodies))
+
     def _publish_extra(self, name: str) -> None:
         engine = self._engine
         color: Out[Image] = getattr(self, f"{name}_color_image")
         info_out: Out[CameraInfo] = getattr(self, f"{name}_camera_info")
         frame_id = f"{name}_color_optical_frame"
+        truth_id = f"{name}_truth_optical_frame"
         interval = 1.0 / self.config.fps
         last, last_info, info = 0.0, 0.0, None
         while not self._stop_event.is_set() and engine is not None:
@@ -91,7 +105,7 @@ class BenchSim(MujocoSimModule):
             matrix = np.eye(4)
             matrix[:3, :3] = rotation.as_matrix()
             matrix[:3, 3] = frame.cam_pos
-            self.tf.publish(TFMessage(stock._transform_from_matrix(matrix, frame_id="world", child_frame_id=frame_id, ts=frame.timestamp)))
+            self.tf.publish(TFMessage(stock._transform_from_matrix(matrix, frame_id="world", child_frame_id=truth_id, ts=frame.timestamp)))
             if info is None:
                 height, width = self.config.height, self.config.width
                 focal = height / (2.0 * math.tan(math.radians(frame.fovy) / 2.0))

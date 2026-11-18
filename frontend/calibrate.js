@@ -7,8 +7,40 @@
   'use strict';
   var tulip = window.tulip, C = tulip.ctx, $ = C.$, el = C.el, rpc = tulip.rpc;
   var run = 0, state = null;
-  // joint offsets from the home pose (first joint, then the last three): views of the tag from different sides
-  var OFFSETS = [[0, 0, 0, 0], [0.12, 0, 0.10, 0], [-0.12, 0, -0.10, 0.15], [0.06, 0.12, 0, -0.2], [-0.06, -0.12, 0.10, 0.2], [0.10, 0.08, -0.12, 0.25], [-0.10, 0.10, 0.12, -0.25], [0, -0.10, -0.10, 0.10], [0.15, -0.05, 0.05, -0.1], [-0.15, 0.05, -0.05, 0.1]];
+  var T = C.T;
+  /* Views of the tag for a camera on the gripper. Joint poses around the home pose are tried on the arm's model in the
+     page: one is kept if, with the camera where the project believes it is (its mount, or an earlier calibration), the
+     tag would be well inside the picture. From those, the ones whose viewing directions differ most are visited: the
+     solver needs views that are tilted and rolled against each other, not only shifted. */
+  function views(tag, handFromCamera, home, names) {
+    var G = tulip.planner.ghost(), W = tulip.world(), found = [], rnd = 12345;
+    function random() { rnd = (rnd * 1103515245 + 12345) & 0x7fffffff; return rnd / 0x7fffffff; }
+    var keep = G.q ? G.q.slice() : null, keepNames = G.names, tagV = new T.Vector3().fromArray(tag), m = new T.Matrix4(), inv = new T.Matrix4(), p = new T.Vector3();
+    var lim = names.map(function (n) { var J = G.ghost.joints[n] || G.ghost.joints[n.split('/').pop()]; return J ? [J.j.lower, J.j.upper] : [-3, 3]; });
+    for (var k = 0; k < 1500; k++) {
+      var q = home.map(function (v, j) { var span = j === 0 ? 0.7 : j >= home.length - 3 ? 0.6 : 0.3; return Math.min(lim[j][1] - 0.05, Math.max(lim[j][0] + 0.05, v + (random() * 2 - 1) * span)); });
+      names.forEach(function (n, j) { G.ghost.setQ(G.ghost.joints[n] ? n : n.split('/').pop(), q[j]); });
+      G.ghost.root.updateMatrixWorld(true);
+      m.copy(W.world.matrixWorld).invert().multiply(G.gtcp.matrixWorld).multiply(handFromCamera);   // world <- camera optical
+      p.copy(tagV).applyMatrix4(inv.copy(m).invert());                                           // the tag in the camera
+      var e = m.elements, down = -e[10];                                                          // how much the camera looks down
+      if (p.z < 0.25 || p.z > 0.6 || Math.abs(p.x / p.z) > 0.42 || Math.abs(p.y / p.z) > 0.30 || down < 0.45) continue;
+      if (new T.Vector3().setFromMatrixPosition(m).z < 0.18) continue;                            // keep the camera off the table
+      found.push({ q: q, z: new T.Vector3(e[8], e[9], e[10]), x: new T.Vector3(e[0], e[1], e[2]) });
+    }
+    if (keep) keepNames.forEach(function (n, j) { G.ghost.setQ(G.ghost.joints[n] ? n : n.split('/').pop(), keep[j]); });
+    // greedy: each next view is the one furthest (in viewing direction and roll) from those already chosen
+    var chosen = [];
+    while (chosen.length < 14 && found.length) {
+      var best = -1, bestD = -1;
+      found.forEach(function (f, idx) {
+        var dmin = chosen.length ? Math.min.apply(null, chosen.map(function (c) { return Math.acos(Math.min(1, f.z.dot(c.z))) + Math.acos(Math.min(1, Math.abs(f.x.dot(c.x)))) * 0.7; })) : 1 - Math.abs(f.q[0] - home[0]);
+        if (dmin > bestD) { bestD = dmin; best = idx; }
+      });
+      chosen.push(found.splice(best, 1)[0]);
+    }
+    return chosen;
+  }
   function cam(i) { return C.proj.cameras[i]; }
   function calibrated(i) { var c = cam(i); return !!(c && c.calibration && c.calibration.ok); }
   tulip.calibrated = function () { return !!C.proj && C.proj.cameras.every(function (c, i) { return calibrated(i); }); };
@@ -49,17 +81,21 @@
       $('calib-use').hidden = false;
     };
     if (!grip) { line('Looking at the tag…'); rpc('calibration', 'calibration_fixed', [i]).then(done).catch(function (e) { done({ ok: false, message: e.message }); }); return; }
-    rpc('calibration', 'calibration_reset', [i]).then(function () { return rpc('planner', 'door_status'); }).then(function (s) {
-      var home = s.presets.home.position, n = home.length, k = 0;
+    var tag = (tulip.scene && tulip.scene.tag.position) || [0.17, -0.21, 0.001];
+    rpc('calibration', 'calibration_reset', [i]).then(function () { return Promise.all([rpc('cameraposes', 'camera_poses'), rpc('planner', 'door_status')]); }).then(function (r) {
+      var pose = r[0].filter(function (p) { return p.parent !== 'world'; })[0], st = r[1];
+      var hc = new T.Matrix4().compose(new T.Vector3().fromArray(pose.translation_xyz), new T.Quaternion().fromArray(pose.rotation_xyzw), new T.Vector3(1, 1, 1));
+      var all = views(tag, hc, st.presets.home.position, st.presets.home.name), k = 0;
+      line(all.length + ' views of the tag chosen');
       function next() {
         if (mine !== run) return;
-        if (k >= OFFSETS.length || state.samples >= 8) return rpc('calibration', 'calibration_solve', [i]).then(done);
-        var o = OFFSETS[k++], q = home.slice(); q[0] += o[0]; q[n - 3] += o[1]; q[n - 2] += o[2]; q[n - 1] += o[3];
-        var row = line('Pose ' + k + ': moving…');
-        return moveTo(q).then(function (ok) {
-          if (!ok) { row.textContent = 'Pose ' + k + ': the arm could not go there, skipped'; return next(); }
-          return C.wait(900).then(function () { return rpc('calibration', 'calibration_capture', [i]); }).then(function (r) {
-            if (r.ok) { state.samples = r.samples; row.textContent = 'Pose ' + k + ': tag seen at ' + (r.distance_m * 100).toFixed(0) + ' cm (' + r.samples + ' views)'; } else row.textContent = 'Pose ' + k + ': ' + r.message + ', skipped';
+        if (k >= all.length || state.samples >= 10) return rpc('calibration', 'calibration_solve', [i]).then(done);
+        var v = all[k++], row = line('View ' + k + ': moving…');
+        return moveTo(v.q).then(function (ok) {
+          if (!ok) { row.textContent = 'View ' + k + ': the arm could not go there, skipped'; return next(); }
+          return C.wait(900).then(function () { return rpc('calibration', 'calibration_capture', [i]); }).then(function (c) {
+            if (c.ok) { state.samples = c.samples; row.textContent = 'View ' + k + ': tag seen at ' + (c.distance_m * 100).toFixed(0) + ' cm (' + c.samples + ' views)'; }
+            else row.textContent = 'View ' + k + ': ' + c.message + ', skipped';
             return next();
           });
         });
@@ -72,7 +108,7 @@
     if (!tulip.mods().calibration) { C.notify('Calibration', 'This project runs without the calibration module.'); return; }
     state = { camera: i, samples: 0, result: null, running: false };
     $('calib-h').textContent = 'Calibrate the ' + $('camt' + i).textContent.toLowerCase();
-    $('calib-say').textContent = grip ? 'The tag on the bench stays where it is. The arm visits up to ten poses that look at it; from them DimOS solves where the camera sits on the gripper. Keep the bench clear: the arm moves.' : 'The camera looks at the tag on the bench, whose place is known, and its pose in the room is solved from that.';
+    $('calib-say').textContent = grip ? 'The tag on the bench stays where it is. The arm looks at it from up to ten sides; from them DimOS solves where the camera sits on the gripper. Keep the bench clear: the arm moves.' : 'The camera looks at the tag on the bench, whose place is known, and its pose in the room is solved from that.';
     $('calib-log').innerHTML = ''; $('calib-result').hidden = true; $('calib-use').hidden = true; $('calib-go').disabled = false; $('calib-go').textContent = 'Start'; $('calib').hidden = false; $('calib').dataset.camera = i;
   }
   $('calib-go').addEventListener('click', function () { start(+$('calib').dataset.camera); });

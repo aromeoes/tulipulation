@@ -37,7 +37,7 @@ PLAN: dict[str, tuple[list[str], str, str, str]] = {
     "H2": (["test_S5_same_bench_other_arm[xarm7]"], "xArm7", "A project with the xArm7, which is not plugged in, opens and runs in simulation.", "auto"),
     "H3": (["test_H1_H3_H4"], "none", "Each arm card draws the arm's own model with joints and reach, and moves on hover.", "auto"),
     "H4": (["test_H1_H3_H4"], "none", "Cameras are added one by one; one with a model draws it, one without shows as text only.", "auto"),
-    "H5": ([], "none", "Camera calibration with the bench's tag is not built.", "not built"),
+    "H5": (["test_H5_camera"], "B601", "Before calibration the project has no pick skills; the guided step moves the arm through views of the bench's tag, shows the camera pose and its error, and after Use this calibration the skills are there (wrist camera on the B601; a fixed camera's one-look calibration is built but not checked).", "auto"),
     "H6": (["test_V1_H6_H7"], "B601", "The wrist camera's mount is changed (3 cm higher, 15 degrees more tilt); after the restart the camera, its frustum and its picture have moved.", "auto"),
     "H7": (["test_V1_H6_H7"], "B601", "A fixed camera is given six new mount values; after the restart it sits there and its picture changes.", "auto"),
     "S1": (["test_S1_band"], "B601", "The band says SIMULATION, and still names the mode beside E-STOP.", "auto"),

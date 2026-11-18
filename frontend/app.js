@@ -82,7 +82,7 @@
   function armOf(id) { return ARMS.find(function (a) { return a.id === id; }) || { id: id, name: id }; }
   function loadCatalog() {
     return api.get('state').then(function (s) {
-      ARMS = s.arms; CAMCAT = s.cameras; PROJECTS = s.projects; SCENE = s.scene; WRIST = s.wrist_mount; TABLEM = s.table_mounts; if (bus) bus.setDomain(s.domain); else busReady.then(function (b) { b.setDomain(s.domain); });
+      ARMS = s.arms; CAMCAT = s.cameras; PROJECTS = s.projects; SCENE = s.scene; tulip.scene = s.scene; WRIST = s.wrist_mount; TABLEM = s.table_mounts; if (bus) bus.setDomain(s.domain); else busReady.then(function (b) { b.setDomain(s.domain); });
       tulip.blueprint = s.blueprint; return s;
     });
   }
@@ -363,7 +363,7 @@
   /* ───────── dock: panels you can move, resize, maximise and close ───────── */
   for (var ci = 3; ci >= 0; ci--) {
     var sct = el('section', 'panel'); sct.dataset.id = 'cam' + ci; sct.dataset.title = MOUNTS[ci] + ' camera';
-    sct.innerHTML = '<div class="ph"><span class="t" id="camt' + ci + '">' + MOUNTS[ci] + ' camera</span><span class="s" id="camsub' + ci + '"></span><span class="sp"></span><button class="btn quiet mnt" data-cam="' + ci + '" style="height:22px;font-size:12px">Mount</button></div><div class="viewbox" id="cambox' + ci + '"><canvas id="camcv' + ci + '"></canvas><span class="tagc" id="camtag' + ci + '" hidden>REPLAY</span><div class="loading" id="camload' + ci + '">Waiting for the camera…</div>' + (ci === 0 ? '<button class="ovl" id="det-toggle" aria-pressed="false">Detections</button>' : '') + '</div>';
+    sct.innerHTML = '<div class="ph"><span class="t" id="camt' + ci + '">' + MOUNTS[ci] + ' camera</span><span class="s" id="camsub' + ci + '"></span><span class="sp"></span><button class="btn calb" id="calb' + ci + '" data-cam="' + ci + '" style="height:22px;font-size:12px">Calibrate</button><button class="btn quiet mnt" data-cam="' + ci + '" style="height:22px;font-size:12px">Mount</button></div><div class="viewbox" id="cambox' + ci + '"><canvas id="camcv' + ci + '"></canvas><span class="tagc" id="camtag' + ci + '" hidden>REPLAY</span><div class="loading" id="camload' + ci + '">Waiting for the camera…</div>' + (ci === 0 ? '<button class="ovl" id="det-toggle" aria-pressed="false">Detections</button>' : '') + '</div>';
     $('stash').insertBefore(sct, $('stash').firstChild);
   }
   var P = {}; document.querySelectorAll('#stash .panel').forEach(function (p) { P[p.dataset.id] = p; });
@@ -392,7 +392,8 @@
         var n = document.createElement('input'); n.type = 'number'; n.step = f[2]; n.value = m[f[0]]; n.dataset.field = f[0]; n.addEventListener('input', function () { var v = parseFloat(n.value); if (isFinite(v)) { m[f[0]] = v; dirty = true; ap.disabled = false; } }); row(f[1], n);
       });
       var ap = el('button', 'btn pri', 'Apply and restart'); ap.type = 'button'; ap.dataset.act = 'apply'; ap.disabled = !mountMenu.pending; ap.style.justifyContent = 'center';
-      ap.addEventListener('click', function () { closeMenu(); mountMenu.pending = false; proj.cameras[i].mount = m; delete proj.cameras[i].draft; saveProject({ cameras: proj.cameras.map(function (c) { return { type: c.type, mount: c.mount }; }) }).then(function () { tulip.relaunch(); }); });
+      ap.addEventListener('click', function () { closeMenu(); mountMenu.pending = false; proj.cameras[i].mount = m; delete proj.cameras[i].draft; delete proj.cameras[i].calibration;   // a moved camera is not calibrated any more
+        saveProject({ cameras: proj.cameras.map(function (c) { return { type: c.type, mount: c.mount, calibration: c.calibration || null }; }) }).then(function () { tulip.relaunch(); }); });
       pop.appendChild(ap);
       var rs = el('button', '', 'Reset to the default'); rs.type = 'button'; rs.addEventListener('click', function () { closeMenu(); mountMenu2(i, anchor, defMount(grip ? 0 : (i || 1))); }); pop.appendChild(rs);
       pop.appendChild(el('span', 'muted', 'Changing a mount restarts the project.'));
@@ -538,8 +539,9 @@
     }
     function setCameras(count, models) { views.forEach(function (v, i) { v.on = i < count; setBody(v, v.on ? (models ? models[i] : 'oak-d-s2') : null); v.rig.visible = v.on && v.placed; }); }
     /** Place camera i from a transform in the world frame: its optical frame's position and rotation. */
-    function setCameraPose(i, t, q) {
-      var v = views[i]; if (!v) return; v.rig.position.set(t.x, t.y, t.z); v.rig.quaternion.set(q.x, q.y, q.z, q.w).multiply(optical); v.placed = true; v.rig.visible = v.on;
+    function setCameraPose(i, t, q, onHand) {
+      var v = views[i]; if (!v) return; var parent = onHand ? tcp : world; if (v.rig.parent !== parent) parent.add(v.rig);
+      v.rig.position.set(t.x, t.y, t.z); v.rig.quaternion.set(q.x, q.y, q.z, q.w).multiply(optical); v.placed = true; v.rig.visible = v.on;
     }
 
     // objects: drawn where the simulator says they are (body_poses)
@@ -632,8 +634,7 @@
       }, { type: 'tf2_msgs.TFMessage', maxHz: 30 }));
       subs.push(bus.subscribe('tf', function (m) {
         m.transforms.forEach(function (t) {
-          if (t.header.frame_id !== 'world') return;
-          for (var i = 0; i < p.cameras.length; i++) if (t.child_frame_id === cameraFrame(i)) { live.tf[t.child_frame_id] = t.transform; world3.setCameraPose(i, t.transform.translation, t.transform.rotation); }
+          for (var i = 0; i < p.cameras.length; i++) if (t.child_frame_id === cameraFrame(i)) { live.tf[t.child_frame_id] = t; world3.setCameraPose(i, t.transform.translation, t.transform.rotation, t.header.frame_id !== 'world'); }
         });
       }, { type: 'tf2_msgs.TFMessage', maxHz: 20 }));
       p.cameras.forEach(function (c, i) { subs.push(bus.subscribe(cameraTopic(i), function (m) { if (replay) { live.images[i]++; return; } drawImage(i, m); }, { type: 'sensor_msgs.Image', maxHz: 15 })); });

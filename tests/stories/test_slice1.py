@@ -10,7 +10,7 @@ import pytest
 
 from conftest import APP, OUT, SCREENS, api, open_project, rotation_between, story_project, wait_until
 
-CAMERA = "wrist_camera_color_optical_frame"
+CAMERA = "wrist_camera_truth_optical_frame"
 
 
 def tcp(page) -> dict:
@@ -173,7 +173,7 @@ def test_V2_3d_view_follows_the_arm(bench, dimos):
     assert error < 0.02, f"after moving, the drawn arm is {error} rad off the joint state"
     # the frustum sits where DimOS says the camera is
     position, _ = dimos.camera_pose()
-    frustum = page.js("(() => { const v = tulip.world().views[0]; return [v.rig.visible, v.rig.position.x, v.rig.position.y, v.rig.position.z] })()")
+    frustum = page.js("(() => { const w = tulip.world(), v = w.views[0]; const p = w.world.worldToLocal(v.rig.getWorldPosition(new THREE.Vector3())); return [v.rig.visible, p.x, p.y, p.z] })()")
     assert frustum[0] and math.dist(frustum[1:], position) < 0.02
     page.key_hold("d", 1.5)
     page.shot(SCREENS / "view-3d.png")

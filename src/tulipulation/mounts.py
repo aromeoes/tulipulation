@@ -40,6 +40,8 @@ class GripperFrame:
     origin: np.ndarray
     rotation: np.ndarray
     stock: dict
+    #: the planner's tip frame (the tf frame the hand is published as) in the camera's parent body
+    tip_rotation: np.ndarray = None  # type: ignore[assignment]
 
 
 def _camera_rotation(tilt: float, pan: float, roll: float) -> Rotation:
@@ -86,6 +88,7 @@ def gripper_frame(arm: str) -> GripperFrame:
     cam_pos = np.array(model.cam_pos[cam])
     cam_rot = Rotation.from_quat(np.roll(model.cam_quat[cam], -1)).as_matrix()  # in the parent body
     known = _ARMS.get(arm, {})
+    tip_rotation = np.eye(3)
     if known.get("tip") is not None:
         tip, approach = np.array(known["tip"]), np.array(known["approach"])
     else:
@@ -95,13 +98,16 @@ def gripper_frame(arm: str) -> GripperFrame:
         body_rot = data.xmat[body].reshape(3, 3)
         tip = body_rot.T @ (data.xpos[tip_id] - data.xpos[body])
         approach = body_rot.T @ data.xmat[tip_id].reshape(3, 3) @ np.array(approach_tip)
+        tip_rotation = body_rot.T @ data.xmat[tip_id].reshape(3, 3)
+        if arm == "openyam":  # the planner's `tcp` is arm_tcp turned (tulipulation/arms.py)
+            tip_rotation = tip_rotation @ Rotation.from_euler("xyz", [math.pi, -math.pi / 2, 0.0]).as_matrix()
     approach = approach / np.linalg.norm(approach)
     up = cam_rot[:, 1] - np.dot(cam_rot[:, 1], approach) * approach  # the stock picture's up, across the approach
     up = up / np.linalg.norm(up)
     x = -up
     y = np.cross(approach, x)
     rotation = np.column_stack([x, y, approach])
-    frame = GripperFrame(origin=tip, rotation=rotation, stock={})
+    frame = GripperFrame(origin=tip, rotation=rotation, stock={}, tip_rotation=tip_rotation)
     frame.stock = mount_of(frame, cam_pos, cam_rot)
     return frame
 
@@ -140,3 +146,45 @@ def resolve(arm: str, cameras: list[dict]) -> list[dict]:
         mount = camera.get("mount") or default_mount(arm, index)
         out.append({**camera, "mount": mount})
     return out
+
+
+def optical_in_hand(arm: str, mount: dict) -> tuple[list[float], list[float]]:
+    """A gripper mount as tf: hand (the planner's tip frame) <- camera optical frame: (xyz, quaternion xyzw)."""
+    frame = gripper_frame(arm)
+    position, wxyz = gripper_pose(frame, mount)
+    camera = Rotation.from_quat(np.roll(wxyz, -1)).as_matrix() @ Rotation.from_euler("x", 180, degrees=True).as_matrix()
+    rotation = frame.tip_rotation.T @ camera
+    translation = frame.tip_rotation.T @ (np.array(position) - frame.origin)
+    return [float(v) for v in translation], [float(v) for v in Rotation.from_matrix(rotation).as_quat()]
+
+
+def optical_in_world(mount: dict) -> tuple[list[float], list[float]]:
+    """A table mount as tf: world <- camera optical frame."""
+    position, wxyz = table_pose(mount)
+    rotation = Rotation.from_quat(np.roll(wxyz, -1)) * Rotation.from_euler("x", 180, degrees=True)
+    return position, [float(v) for v in rotation.as_quat()]
+
+
+def mount_of_hand(arm: str, translation, rotation_xyzw) -> dict:
+    """The gripper mount that a calibrated hand <- camera optical transform amounts to."""
+    frame = gripper_frame(arm)
+    optical = Rotation.from_quat(rotation_xyzw).as_matrix()
+    camera = frame.tip_rotation @ optical @ Rotation.from_euler("x", 180, degrees=True).as_matrix()
+    position = frame.origin + frame.tip_rotation @ np.array(translation)
+    return mount_of(frame, position, camera)
+
+
+def mount_of_world(translation, rotation_xyzw) -> dict:
+    """The table mount that a calibrated world <- camera optical transform amounts to."""
+    camera = Rotation.from_quat(rotation_xyzw) * Rotation.from_euler("x", 180, degrees=True)
+    pan, minus_tilt, roll = (_BASE_T.inv() * Rotation.from_euler("z", 0) * camera).as_euler("ZXZ", degrees=True) if False else _table_angles(camera)
+    return {"parent": "table", "fwd": round(float(translation[0]) * 100, 1), "left": round(float(translation[1]) * 100, 1), "up": round(float(translation[2]) * 100, 1), "tilt": round(float(-minus_tilt), 1), "pan": round(float(pan), 1), "roll": round(float(roll), 1)}
+
+
+def _table_angles(camera: Rotation) -> tuple[float, float, float]:
+    """(pan, -tilt, roll) with camera = Rz(pan) * BASE_T * Rx(-tilt) * Rz(roll)."""
+    look = camera.apply([0.0, 0.0, -1.0])
+    pan = math.degrees(math.atan2(look[1], look[0]))
+    rest = _BASE_T.inv() * Rotation.from_euler("z", -pan, degrees=True) * camera
+    minus_tilt, roll = rest.as_euler("XZY", degrees=True)[:2]
+    return pan, minus_tilt, roll

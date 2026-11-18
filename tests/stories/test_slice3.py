@@ -10,7 +10,7 @@ import time
 
 import pytest
 
-from conftest import APP, OUT, SCREENS, api, call, cut_wait, open_project, story_project, wait_until
+from conftest import APP, OUT, SCREENS, api, call, cut_wait, ensure_calibrated, open_project, story_project, wait_until
 
 
 def door(dimos, name, *args):
@@ -200,6 +200,7 @@ def agent_project(page, dimos):
     """The story project running with the agent (its key comes from the keyring, through the app's own key form route)."""
     project = story_project()
     open_project(page, dimos, project)
+    ensure_calibrated(page, dimos, project)   # the pick skills exist only with a calibrated camera
     if not page.js("tulip.mods().agent"):
         key = keyring_key()
         if not key:

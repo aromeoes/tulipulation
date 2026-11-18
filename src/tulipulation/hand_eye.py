@@ -65,6 +65,8 @@ class HandEyeCalibrationConfig(ModuleConfig):
     hand_frame: str = "tcp"
     #: where the tag's centre is on the bench (world frame), flat on the table, for fixed cameras
     tag_position: tuple[float, float, float] = (0.17, -0.21, 0.001)
+    #: the arm, to say the result in mount terms as well
+    arm: str = "b601"
 
 
 class HandEyeCalibration(Module):
@@ -146,8 +148,16 @@ class HandEyeCalibration(Module):
             return {"ok": False, "message": f"Need at least {MIN_SAMPLES} samples, have {len(samples)}"}
         hand_T_camera, spread_mm = solve_hand_eye(samples)
         tag_world = np.mean([(hand @ hand_T_camera @ tag)[:3, 3] for hand, tag in samples], axis=0)
+        mount = None
+        try:
+            from tulipulation import mounts
+
+            mount = mounts.mount_of_hand(self.config.arm, hand_T_camera[:3, 3], Rotation.from_matrix(hand_T_camera[:3, :3]).as_quat())
+        except Exception:  # the pose itself is the result; the mount wording is a convenience
+            mount = None
         return {
             "ok": True,
+            "mount": mount,
             "parent": self.config.hand_frame,
             "samples": len(samples),
             "error_mm": round(spread_mm, 2),
@@ -172,8 +182,12 @@ class HandEyeCalibration(Module):
         poses = [world_T_tag @ np.linalg.inv(tag) for tag in views]
         position = np.mean([p[:3, 3] for p in poses], axis=0)
         spread = float(np.linalg.norm(np.std([p[:3, 3] for p in poses], axis=0)) * 1000.0)
+        from tulipulation import mounts
+
+        rotation_xyzw = Rotation.from_matrix(poses[-1][:3, :3]).as_quat()
         return {
             "ok": True,
+            "mount": mounts.mount_of_world(position, rotation_xyzw),
             "parent": self.config.world_frame,
             "samples": len(views),
             "error_mm": round(spread, 2),
