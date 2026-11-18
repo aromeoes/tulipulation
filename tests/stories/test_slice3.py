@@ -350,12 +350,52 @@ def test_A5_every_skill_once(agent_project, dimos):
             if entry["kind"] == "result" and entry.get("tool") in used and not used[entry["tool"]]:
                 used[entry["tool"]] = entry["text"][:200]
         point(page, "#chat .call:not(.res) >>last", 2.0, "skills run one after another")
+    # query, look_out_for and stop_looking_out come with the project's "watch" setting: DimOS's PerceiveLoopSkill
+    # (a moondream model on this machine) and TemporalMemory (which asks OpenAI about the picture while it runs)
+    project = story_project()
+    api("PUT", f"projects/{project['id']}", {"watch": True})
+    watch: dict = {}
+    try:
+        page.js("tulip.relaunch()")
+        cut_wait(page, "tulip.ready && tulip.mods().agent", 400, "the project to restart with the watching skills")
+        wait_until(lambda: set(A5_WATCH) <= {s["name"] for s in call("GET", "gateways/dimos/active/skills")["skills"]}, 120, "the watching skills")
+        available |= {s["name"] for s in call("GET", "gateways/dimos/active/skills")["skills"]}
+        page.wait_js("tulip.live.images[0] > 3", 60)
+        time.sleep(8)   # a few pictures for the memory
+        for text in (
+            "Call the tool named query with the question 'What objects are on the table in front of the robot arm?' and tell me its answer.",
+            "Call look_out_for with the list ['a purple elephant'] (there is none), then call stop_looking_out, and tell me what each answered.",
+            "Call look_out_for with the list ['red can'] and just tell me what it answered. Do not call anything else.",
+        ):
+            reply = chat(page, dimos, text, seconds=400)
+            for entry in reply["entries"]:
+                if entry["kind"] == "call":
+                    used.setdefault(entry["tool"], "")
+                if entry["kind"] == "result" and entry.get("tool") in used and not used[entry["tool"]]:
+                    used[entry["tool"]] = entry["text"][:300]
+            point(page, "#chat .call:not(.res) >>last", 2.5, "watching the camera")
+        # the lookout reports back by itself when the camera shows a red can
+        seen = dimos.rpc("agentchat", "chat_since", 0)["count"]
+        try:
+            wait_until(lambda: any("match" in e["text"].lower() or "found" in e["text"].lower() or "red can" in e["text"].lower() for e in dimos.rpc("agentchat", "chat_since", seen)["entries"]), 90, "the lookout to report the red can")
+            watch["reported"] = [e["text"][:300] for e in dimos.rpc("agentchat", "chat_since", seen)["entries"]]
+        except TimeoutError as error:
+            watch["reported"] = None
+            watch["error"] = str(error)
+        page.pump(2.0)
+        point(page, "#chat .msg.ai >>last", 3.0, "the lookout reports the red can")
+    finally:
+        api("PUT", f"projects/{project['id']}", {"watch": False})
+    wanted = [name for name in A5_ALL if name in available]
     missing = [name for name in wanted if name not in used]
     absent = sorted(set(A5_ALL) - available)
-    (OUT / "A5_skills_run.json").write_text(json.dumps({"run": used, "not_run": missing, "not_in_blueprint": absent}, indent=1))
+    watch["query_answer"] = used.get("query")
+    (OUT / "A5_skills_run.json").write_text(json.dumps({"run": used, "not_run": missing, "not_in_blueprint": absent, "watch": watch}, indent=1))
     page.shot(SCREENS / "agent-skills.png")
     assert not missing, f"skills the agent did not run: {missing}"
     assert not absent, f"skills of the story that the blueprint does not have: {absent}"
+    assert watch.get("reported"), f"look_out_for started but never reported the red can: {watch.get('error')}"
 
 
-A5_ALL = [*A5_SKILLS, "query", "look_out_for", "stop_looking_out"]
+A5_WATCH = ["query", "look_out_for", "stop_looking_out"]
+A5_ALL = [*A5_SKILLS, *A5_WATCH]

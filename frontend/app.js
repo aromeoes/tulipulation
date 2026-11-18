@@ -275,7 +275,7 @@
   }
   function showProgress() { $('bpn').hidden = true; $('launch').hidden = true; $('launch-again').hidden = true; $('prog').hidden = false; delete $('prog').dataset.failed; $('logt').hidden = false; $('logt').textContent = ''; $('prog-bar').style.width = '2%'; }
   function startLaunch(p, opts) {
-    var run = ++launchRun, t0 = performance.now(); opts = opts || {};
+    var run = ++launchRun, t0 = performance.now(); opts = opts || {}; leaving = false;
     showProgress(); tulip.launching = p.id;
     $('prog-st').innerHTML = '<span class="spin"></span>'; $('prog-st').appendChild(document.createTextNode(opts.attach ? 'Joining the running project' : 'Asking Desktop to launch ' + p.name));
     var tick = setInterval(function () { if (run !== launchRun) { clearInterval(tick); return; } $('prog-t').textContent = ((performance.now() - t0) / 1000).toFixed(1) + ' s'; }, 100);
@@ -347,6 +347,7 @@
   function leaveProject() {
     if (recording && mods.episodes) rpc('episodes', 'command', ['discard']).catch(function () {});
     launched = false; stopLive(); var was = proj; proj = null; tulip.ready = false; recording = null; replay = null; delete app.dataset.rec; delete app.dataset.replay;
+    leaving = true;   // this page stopped it: do not join it again while it winds down
     $('setup').hidden = false; tab('open');
     return http('POST', GW + 'active/stop', {}).catch(function () {}).then(function () { return was; });
   }
@@ -497,9 +498,17 @@
     var main = new T.WebGLRenderer({ canvas: $('main'), antialias: true });
     tune(main);
     var envMain = studio(main); scene.environment = envMain;
-    scene.fog = new T.Fog(0x000000, 3.2, 7);
+    // a calm dark studio: Ink overhead, a lighter graphite at the horizon, and a matte floor that fades into it
+    var HORIZON = srgb([0.218, 0.218, 0.222]), INK = srgb([0.102, 0.102, 0.102]);
+    scene.fog = new T.Fog(0, 3.4, 9.5); scene.fog.color.setRGB(0.218, 0.218, 0.222);   // three.js mixes fog in after tone mapping: display values
+    (function () {
+      var g = new T.SphereGeometry(18, 32, 24), pos = g.attributes.position, col = [], c = new T.Color();
+      for (var i = 0; i < pos.count; i++) { var up = Math.max(0, pos.getY(i) / 18), t = Math.pow(Math.min(1, up / 0.75), 0.7); c.copy(HORIZON).lerp(INK, t); col.push(c.r, c.g, c.b); }
+      g.setAttribute('color', new T.Float32BufferAttribute(col, 3));
+      scene.add(new T.Mesh(g, new T.MeshBasicMaterial({ vertexColors: true, side: T.BackSide, fog: false, depthWrite: false, toneMapped: false })));
+    })();
     var keyL = new T.DirectionalLight(0xfff1e0, 1.25); keyL.position.set(0.9, 1.9, 1.1); keyL.castShadow = true; keyL.shadow.mapSize.set(2048, 2048); keyL.shadow.bias = -0.0004; keyL.shadow.normalBias = 0.012; keyL.shadow.radius = 5;
-    var sc = keyL.shadow.camera; sc.left = -0.9; sc.right = 0.9; sc.top = 0.9; sc.bottom = -0.9; sc.near = 0.3; sc.far = 5; keyL.target.position.set(0.3, 0, 0); scene.add(keyL); scene.add(keyL.target);
+    var sc = keyL.shadow.camera; sc.left = -1.5; sc.right = 1.5; sc.top = 1.5; sc.bottom = -1.5; sc.near = 0.3; sc.far = 5; keyL.target.position.set(0.3, 0, 0); scene.add(keyL); scene.add(keyL.target);
     var rim = new T.DirectionalLight(0xbfd8ff, 0.4); rim.position.set(-1.2, 1.0, -1.4); scene.add(rim);
     scene.add(new T.HemisphereLight(0xffffff, 0x20242a, 0.16));
 
@@ -508,7 +517,24 @@
     var top = new T.Mesh(new T.BoxGeometry(0.9, 0.8, 0.04), wood); top.position.set(0.30, 0, -0.02); top.receiveShadow = true; top.castShadow = true; world.add(top);
     var steel = new T.MeshStandardMaterial({ color: srgb([0.13, 0.14, 0.16]), roughness: 0.45, metalness: 0.7 });
     [[-0.11, -0.36], [-0.11, 0.36], [0.71, -0.36], [0.71, 0.36]].forEach(function (p) { var leg = new T.Mesh(new T.BoxGeometry(0.04, 0.04, 0.7), steel); leg.position.set(p[0], p[1], -0.39); leg.castShadow = true; world.add(leg); });
-    var floor = new T.Mesh(new T.CircleGeometry(7, 64), new T.ShadowMaterial({ opacity: 0.32 })); floor.position.z = -0.74; floor.receiveShadow = true; world.add(floor);
+    var FLOOR = srgb([0.125, 0.125, 0.13]);
+    var floor = new T.Mesh(new T.CircleGeometry(14, 72), new T.MeshStandardMaterial({ color: FLOOR, roughness: 0.96, metalness: 0 })); floor.position.z = -0.74; floor.receiveShadow = true; world.add(floor);
+    // the Dimensional symbol on the floor, from the supplied artwork (assets/dimensional-symbol.svg): a tone a little
+    // lighter than the floor, flat, along the scene's x axis, clear of the table
+    fetch('assets/dimensional-symbol.svg').then(function (r) { return r.text(); }).then(function (text) {
+      var svg = new DOMParser().parseFromString(text, 'image/svg+xml').documentElement, vb = svg.getAttribute('viewBox').split(/[ ,]+/).map(Number);
+      var cv = document.createElement('canvas'), k = 1024 / vb[2]; cv.width = 1024; cv.height = Math.ceil(vb[3] * k);
+      var c = cv.getContext('2d'); c.fillStyle = '#000'; c.fillRect(0, 0, cv.width, cv.height); c.fillStyle = '#fff'; c.setTransform(k, 0, 0, k, -vb[0] * k, -vb[1] * k);
+      Array.prototype.forEach.call(svg.children, function (n) {
+        if (n.tagName === 'path') c.fill(new Path2D(n.getAttribute('d')));
+        else if (n.tagName === 'rect') c.fillRect(+n.getAttribute('x') || 0, +n.getAttribute('y') || 0, +n.getAttribute('width'), +n.getAttribute('height'));
+      });
+      var tex = new T.CanvasTexture(cv); tex.anisotropy = main.capabilities.getMaxAnisotropy(); tex.generateMipmaps = true; tex.minFilter = T.LinearMipmapLinearFilter;
+      var mat = new T.MeshStandardMaterial({ color: FLOOR.clone().multiplyScalar(1.4), roughness: 0.96, metalness: 0, alphaMap: tex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+      [[0.50, -1.20, 0.95], [1.80, 0.40, 0.5], [0.30, 1.50, 0.5], [-1.55, 0.55, 0.5]].forEach(function (p) {
+        var m = new T.Mesh(new T.PlaneGeometry(p[2], p[2] * vb[3] / vb[2]), mat); m.position.set(p[0], p[1], -0.739); m.receiveShadow = true; m.renderOrder = 1; world.add(m);
+      });
+    }).catch(function () {});
     // the calibration tag's plate
     var tagM = new T.Mesh(new T.BoxGeometry(0.075, 0.075, 0.001), new T.MeshStandardMaterial({ color: 0xf4f4f0, roughness: 0.9 })); tagM.position.set(SCENE.tag.position[0], SCENE.tag.position[1], 0.0006); world.add(tagM);
     var tagK = new T.Mesh(new T.BoxGeometry(0.06, 0.06, 0.001), new T.MeshStandardMaterial({ color: 0x111111, roughness: 0.9 })); tagK.position.set(SCENE.tag.position[0], SCENE.tag.position[1], 0.0012); world.add(tagK);
@@ -569,13 +595,15 @@
     if (window.ResizeObserver) new ResizeObserver(resize).observe($('mainbox'));
     window.addEventListener('resize', resize);
     function paint() {
-      var bg = new T.Color(cssv('--view') || '#161a20').convertSRGBToLinear(); bg.multiplyScalar(1.9); scene.background = bg; scene.fog.color.copy(bg);
+      scene.background = HORIZON.clone();
       frMat.color.set(cssv('--frustum') || '#7E9AFF').convertSRGBToLinear();
     }
 
     /** Joint positions by DimOS name ("arm/joint1"): the drawn arm follows them. */
     function setJoints(names, positions) {
-      for (var i = 0; i < names.length; i++) { var full = names[i], n = full === armInfo.gripper_joint && armInfo.gripper_asset ? armInfo.gripper_asset : arm.joints[full] ? full : full.split('/').pop(); arm.setQ(n, positions[i]); }
+      var known = 0;
+      for (var i = 0; i < names.length; i++) { var full = names[i], n = full === armInfo.gripper_joint && armInfo.gripper_asset ? armInfo.gripper_asset : arm.joints[full] ? full : full.split('/').pop(); if (arm.joints[n]) known++; arm.setQ(n, positions[i]); }
+      return known;   // how many of these joints the drawn arm has: none means they belong to another arm
     }
     var wp = new T.Vector3(), wq = new T.Quaternion(), wqi = new T.Quaternion(), eu = new T.Euler();
     /** The planning tip in the world frame (metres, degrees), from the drawn arm. */
@@ -612,6 +640,7 @@
   function cameraTopic(i) { return i === 0 ? 'color_image' : 'cam' + i + '_color_image'; }
   function cameraFrame(i) { return (i === 0 ? 'wrist_camera' : 'cam' + i) + '_color_optical_frame'; }
   function goLive(p) {
+    strangers = 0; tulip.wrongArm = false; shownRun = null; gone = 0;
     stopLive(); live.joints = {}; live.jointsAt = 0; live.bodies = {}; live.images = [0, 0, 0, 0]; tulip.ready = false;
     for (var i = 0; i < 4; i++) $('camload' + i).hidden = false;
     var info = armOf(p.arm);
@@ -626,7 +655,9 @@
       world3.setCameras(p.cameras.length, p.cameras.map(function (c) { return camOf(c.type).model; }));
       subs.push(bus.subscribe('coordinator_joint_state', function (m) {
         for (var i = 0; i < m.name.length; i++) live.joints[m.name[i]] = m.position[i];
-        live.jointsAt = performance.now(); if (!replay) world3.setJoints(m.name, m.position);
+        live.jointsAt = performance.now(); var known = m.name.length; if (!replay) known = world3.setJoints(m.name, m.position);
+        // joint states of an arm this page does not draw: another project is running now, never silence
+        if (m.name.length && !known) { if (++strangers === 5) { tulip.wrongArm = true; $('main-load').hidden = false; $('main-load').textContent = 'Another project is running now. Switching to it…'; followActive(); } } else strangers = 0;
       }, { type: 'sensor_msgs.JointState', maxHz: 30 }));
       subs.push(bus.subscribe('body_poses', function (m) {
         m.transforms.forEach(function (t) { var tr = t.transform; live.bodies[t.child_frame_id] = [tr.translation.x, tr.translation.y, tr.translation.z, tr.rotation.x, tr.rotation.y, tr.rotation.z, tr.rotation.w]; if (!replay) world3.setBody(t.child_frame_id, tr.translation, tr.rotation); });
@@ -757,6 +788,44 @@
       get proj() { return proj; }, get tasks() { return tasks; }, get cur() { return cur; }, get estop() { return estop; }, get launched() { return launched; },
       get replay() { return replay; }, set replay(v) { replay = v; }, get recording() { return recording; }, set recording(v) { recording = v; }, get agentBusy() { return agentBusy; }, set agentBusy(v) { agentBusy = v; if (v) releaseAll(); } } };
   tulip.relaunch = function () { if (!proj) return; var p = proj; launched = false; stopLive(); tulip.ready = false; $('setup').hidden = false; startLaunch(p); };
+  /* ───────── follow the project that is running: another page, or a restart from one, may have changed it ───────── */
+  var shownRun = null, gone = 0, strangers = 0, followBusy = false, leaving = false;
+  function dropProject() {   // stop showing a project without stopping anything in DimOS
+    launched = false; stopLive(); proj = null; tulip.ready = false; recording = null; replay = null; delete app.dataset.rec; delete app.dataset.replay;
+    ['leave', 'save', 'calib'].forEach(function (id) { if ($(id)) $(id).hidden = true; });
+    band();
+  }
+  function switchTo(id, why) {
+    return loadCatalog().then(function () {
+      var p = PROJECTS.find(function (x) { return x.id === id; });
+      dropProject(); renderSetup(); $('setup').hidden = false;
+      if (!p) { tab('open'); return; }
+      tulip.followed = { id: id, why: why, at: Date.now() };
+      startLaunch(p, { attach: true });
+    });
+  }
+  function followActive() {
+    if (!tulip.booted || tulip.launching || followBusy) return;
+    followBusy = true;
+    Promise.all([http('GET', GW + 'active'), api.get('active')]).then(function (r) {
+      var st = r[0], act = r[1] || {}, ours = st.blueprint === tulip.blueprint, starting = !!(st.launch && st.launch.phase === 'starting'), running = ours && st.running && !starting;
+      if (tulip.launching) return;
+      if (leaving) { if (!running && !(ours && starting)) leaving = false; return; }
+      if (launched) {
+        if (!running && !(ours && starting)) {   // nothing of ours runs any more: back to the projects
+          if (++gone >= 2) { gone = 0; dropProject(); renderSetup(); $('setup').hidden = false; tab('open'); tulip.followed = { id: null, why: 'stopped', at: Date.now() }; }
+          return;
+        }
+        gone = 0;
+        if (!running) return switchTo(act.id, 'restarting');             // being started again (from another page)
+        if (shownRun === null) { if (act.id === proj.id) { shownRun = st.runId; return; } return switchTo(act.id, 'other project'); }
+        if (st.runId !== shownRun || act.id !== proj.id) return switchTo(act.id, act.id !== proj.id ? 'other project' : 'restarted');
+      } else if ((running || (ours && starting)) && act.id && !$('setup').hidden && $('tab-open').getAttribute('aria-selected') === 'true' && $('prog').hidden) {
+        return switchTo(act.id, 'started elsewhere');                    // a project was started from another page
+      }
+    }).catch(function () {}).then(function () { followBusy = false; });
+  }
+  setInterval(followActive, 1500);
   tulip.modsAll = function () { return classes; };
   tulip.ctx.buildArm = buildArm; tulip.ctx.loadArmData = loadArmData; tulip.ctx.armOf = armOf; tulip.ctx.T = T; tulip.ctx.live = live;
   renderDock(); band();

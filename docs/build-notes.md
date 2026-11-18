@@ -156,3 +156,14 @@ some stories and merges into results.json; `run.py --encode` encodes again from 
 A5: `query` (in this DimOS only `TemporalMemory` has it), `look_out_for` and `stop_looking_out` (`PerceiveLoopSkill`)
 need a vision-language model: "moondream" run locally (several GB on an 8 GB GPU that already holds the detector and
 the segmenter) or "qwen" (an Alibaba key). Not added.
+
+## Problems found in the app itself (2026-11-18)
+
+| Problem | Cause | Fix | Check |
+|---|---|---|---|
+| With the app open in two browsers, the page that did not start the project showed the cameras and objects moving but its arm standing still (reported by the owner) | A page kept the project it had opened. The camera and object topics have the same names in every project, so they kept updating; the joint states carried another arm's joint names and were ignored without a word | Every page asks every 1.5 s which run and which project are active (`gateways/dimos/active` and the app's `api/active`) and follows: another project or a restart of the same one makes it join that run and rebuild the arm, cameras, panels, tasks and recordings; no run any more sends it to the project list. Joint states with no joint of the drawn arm count as "wrong project" (a notice over the 3D view and an immediate look at what is running), never as silence. A page that stops a project itself does not rejoin it while it winds down | `tests/stories/test_follow.py`: page A opens a B601 project, page B opens an xArm7 project, A follows (draws seven joints, its arm moves when B jogs), B restarts the project, A follows the new run, B leaves, A shows the project list |
+| A camera picture stalled for two seconds once in a full run (V1) | Raw pictures go through the gateway at a few per second and can pause briefly | The check waits up to 8 s for ten new pictures instead of exactly 2 s | `test_V1_camera_panel_shows_live_picture` |
+
+## The 3D view's look (2026-11-18)
+
+The view is no longer black: a sky from Ink (#1A1A1A) overhead to graphite at the horizon, a matte floor a little lighter that fades into it and takes the table's and the arm's shadows, and the Dimensional box symbol four times on the floor (from the supplied `frontend/assets/dimensional-symbol.svg`, drawn from its own path and rectangles, a tone slightly lighter than the floor, along the scene's x axis, clear of the table). three.js r128 mixes fog in after tone mapping, so the fog and the sky use display values and the sky is not tone mapped; otherwise the horizon goes black. Screenshots: `docs/screens/scene-b601.png`, `scene-xarm7.png`, `scene-openyam.png`, made by `tests/record/scene_shots.py`.

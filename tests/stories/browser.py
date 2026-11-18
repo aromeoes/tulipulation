@@ -192,6 +192,18 @@ class Browser:
         page.goto(url)
         return page
 
+    def new_tab(self, url: str, width: int = 1300, height: int = 850) -> tuple[Page, str]:
+        """A second page in the same browser; returns it and its target id (for close_tab)."""
+        request = urllib.request.Request(f"http://127.0.0.1:{self.port}/json/new?about:blank", method="PUT")
+        target = json.load(urllib.request.urlopen(request))
+        page = Page(target["webSocketDebuggerUrl"])
+        page.size(width, height)
+        page.goto(url)
+        return page, target["id"]
+
+    def close_tab(self, ident: str) -> None:
+        urllib.request.urlopen(f"http://127.0.0.1:{self.port}/json/close/{ident}").read()
+
     def close(self) -> None:
         if self.process and self.process.poll() is None:
             self.process.terminate()

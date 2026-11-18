@@ -195,7 +195,8 @@ def build(project: dict[str, Any]) -> Blueprint:
                 TemporalMemory.blueprint(
                     window_s=4.0, stride_s=20.0, max_frames_per_window=2, summary_interval_s=120.0,
                     enable_distance_estimation=False, use_clip_filtering=False, new_memory=True, visualize=False,
-                    db_dir=str(Path(project["session_dir"]) / "temporal_memory") if project.get("session_dir") else None,
+                    # beside the session folder: the recorder makes that one itself and wants it new
+                    db_dir=project["session_dir"] + "-memory" if project.get("session_dir") else None,
                 ),
             ]
     if features["recorder"] and project.get("session_dir"):

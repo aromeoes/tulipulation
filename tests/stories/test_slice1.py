@@ -145,8 +145,7 @@ def test_V1_camera_panel_shows_live_picture(bench, dimos):
     assert page.js("document.querySelectorAll('#dock .panel[data-id^=cam]').length") == 1
     point(page, '#dock .panel[data-id="cam0"]', 3.0, "the camera's own panel")
     first = page.js("tulip.live.images[0]")
-    page.pump(2)
-    assert page.js("tulip.live.images[0]") - first >= 10, "the camera picture is not updating"
+    page.wait_js(f"tulip.live.images[0] - {first} >= 10", 8, "ten new camera pictures")
     stats = page.js("(() => { const c = document.getElementById('camcv0'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let s = 0, s2 = 0, n = 0; for (let i = 0; i < d.length; i += 40) { s += d[i]; s2 += d[i] * d[i]; n++ } return {w: c.width, h: c.height, mean: s / n, sd: Math.sqrt(s2 / n - (s / n) ** 2)} })()")
     assert stats["w"] == 640 and stats["h"] == 480 and stats["sd"] > 10, f"the picture is blank: {stats}"
     # it is the simulated camera's stream: DimOS publishes the same size on color_image

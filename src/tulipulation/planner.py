@@ -23,6 +23,7 @@ from dimos.manipulation.visualization.operator import (
     PoseTargetRequest,
 )
 from dimos.msgs.geometry_msgs.PoseStamped import PoseStamped
+from dimos.msgs.manipulation_msgs.GraspCandidateArray import GraspCandidateArray
 from dimos.msgs.geometry_msgs.Quaternion import Quaternion
 from dimos.msgs.geometry_msgs.Vector3 import Vector3
 from dimos.msgs.sensor_msgs.JointState import JointState
@@ -185,3 +186,63 @@ class PlannerDoor(ManipulationModule):
     def door_clear(self) -> dict[str, Any]:
         self._door_plan = None
         return {"ok": bool(self._operator().clear_plan())}
+
+    # ───────── what the planner believes is in the way, and how it means to grasp ─────────
+
+    @rpc
+    def door_obstacles(self) -> dict[str, Any]:
+        """The planning world's obstacles (what DimOS's viser panel draws under manipulation/obstacles), as JSON.
+
+        Boxes, spheres and cylinders come with their dimensions; a mesh or an occupancy grid comes with the
+        box around its points in its own frame (`dimensions` and `center`), so a page can outline it.
+        """
+        if self._world_monitor is None:
+            return {"obstacles": [], "perception": {}}
+        out = []
+        for obstacle in self._world_monitor.world.get_obstacles():
+            pose = obstacle.pose
+            kind = str(getattr(obstacle.obstacle_type, "name", obstacle.obstacle_type)).lower()
+            item: dict[str, Any] = {
+                "id": obstacle.name,
+                "type": kind,
+                "frame": getattr(pose, "frame_id", "") or self.config.world_frame,
+                "position": [float(pose.position.x), float(pose.position.y), float(pose.position.z)],
+                "orientation": [float(pose.orientation.x), float(pose.orientation.y), float(pose.orientation.z), float(pose.orientation.w)],
+                "dimensions": [float(v) for v in (obstacle.dimensions or ())],
+                "center": [0.0, 0.0, 0.0],
+            }
+            points = getattr(obstacle, "points", None)
+            if kind == "octree" and points is not None and len(points):
+                low, high = points.min(axis=0), points.max(axis=0)
+                cell = float(getattr(obstacle, "octree_resolution", 0.0) or 0.0)
+                item["dimensions"] = [float(high[i] - low[i]) + cell for i in range(3)]
+                item["center"] = [float((high[i] + low[i]) / 2) for i in range(3)]
+                item["cells"] = int(len(points))
+            out.append(item)
+        return {"obstacles": out, "perception": self._world_monitor.get_perception_status()}
+
+    _door_grasps: dict[str, Any] | None = None
+    _door_grasp_seq: int = 0
+
+    @rpc
+    def show_grasp_proposals(self, candidates: GraspCandidateArray) -> None:
+        """As the stock module (it hands the ranked proposals to its visualizer), and keeps them for door_grasps."""
+        grasps = []
+        for rank, candidate in enumerate(getattr(candidates, "candidates", None) or []):
+            pose = candidate.pose
+            grasps.append({
+                "rank": rank,
+                "score": float(candidate.score),
+                "position": [float(pose.position.x), float(pose.position.y), float(pose.position.z)],
+                "orientation": [float(pose.orientation.x), float(pose.orientation.y), float(pose.orientation.z), float(pose.orientation.w)],
+            })
+        self._door_grasp_seq += 1
+        header = getattr(candidates, "header", None)
+        self._door_grasps = {"seq": self._door_grasp_seq, "frame": getattr(header, "frame_id", "") or self.config.world_frame, "grasps": grasps}
+        super().show_grasp_proposals(candidates)
+
+    @rpc
+    def door_grasps(self) -> dict[str, Any]:
+        """The grasp proposals the planner was last given to show (ranked, best first); empty once cleared."""
+        return self._door_grasps or {"seq": 0, "frame": self.config.world_frame, "grasps": []}
+
