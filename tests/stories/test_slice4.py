@@ -368,32 +368,39 @@ def test_H3_arm_cards_show_the_model_and_sway_on_hover(page, dimos):
     page.mouse("mouseMoved", 5, 5)
     page.pump(1.0)
     point(page, "#arms", 2.5, "each arm's own model, joints and reach")
-    rest = {arm: canvas_hash(page, arm) for arm in arms}
+    # read from the models themselves (joint values and redraws), not from pixels: a GPU does not render two
+    # identical frames to identical pixels
+    rest = page.js("tulip.previews()")
+    assert all(len(rest[arm]["q"]) >= 6 for arm in arms), rest
     results = {}
     for arm in arms:
         still = canvas_pixels(page, arm)
         r = page.rect(f'#arms .arm[data-arm="{arm}"]')
         page.mouse("mouseMoved", r["x"] + r["w"] / 2, r["y"] + r["h"] / 3)
-        seen = set()
-        changed = 0.0
+        poses, changed, swing = [], 0.0, 0.0
         for _ in range(6):
             page.pump(0.4)
-            seen.add(canvas_hash(page, arm)[0])
-            now = canvas_pixels(page, arm)
-            changed = max(changed, sum(1 for a, b in zip(still, now) if (a > 0) != (b > 0)) / max(1, sum(1 for a in still if a > 0)))
-        results[arm] = {"different_pictures": len(seen), "silhouette_changed": round(changed, 3)}
-        assert len(seen) >= 3, f"{arm}: the model does not move while hovered"
-        # a gentle sway: the silhouette shifts a little, it does not swing across the card
-        assert 0.002 < changed < 0.35, f"{arm}: the silhouette changed by {changed:.0%}"
-        # the other cards stay still
-        for other in arms:
-            if other != arm:
-                assert canvas_hash(page, other) == rest[other], f"{other} moved while {arm} was hovered"
+            now = page.js("tulip.previews()")
+            poses.append(tuple(round(v, 4) for v in now[arm]["q"]))
+            swing = max(swing, max(abs(a - b) for a, b in zip(now[arm]["q"], rest[arm]["q"])))
+            pixels = canvas_pixels(page, arm)
+            changed = max(changed, sum(1 for a, b in zip(still, pixels) if (a > 0) != (b > 0)) / max(1, sum(1 for a in still if a > 0)))
+            # the other cards stay still: same joints, not drawn again
+            for other in arms:
+                if other != arm:
+                    assert now[other]["q"] == rest[other]["q"] and now[other]["draws"] == rest[other]["draws"], f"{other} moved while {arm} was hovered"
+        results[arm] = {"different_poses": len(set(poses)), "largest_joint_swing_rad": round(swing, 3), "silhouette_changed": round(changed, 3)}
+        assert len(set(poses)) >= 4, f"{arm}: the model does not move while hovered"
+        # a gentle sway: no joint goes further than a few degrees from rest
+        assert 0.02 < swing <= 0.18, f"{arm}: joints swing {swing:.3f} rad from rest"
+        assert changed > 0.001, f"{arm}: the picture on the card did not change"
         point(page, f'#arms .arm[data-arm="{arm}"]', 2.8, "hovered: this model sways", side="above")
         # and it goes back to rest when the pointer leaves
         page.mouse("mouseMoved", 5, 5)
         page.pump(0.8)
-        assert canvas_hash(page, arm) == rest[arm], f"{arm} did not return to rest"
+        after = page.js("tulip.previews()")
+        assert max(abs(a - b) for a, b in zip(after[arm]["q"], rest[arm]["q"])) < 1e-6, f"{arm} did not return to rest"
+        rest = after
     (OUT / "H3_hover.json").write_text(json.dumps(results, indent=1))
     page.shot(SCREENS / "new-project.png")
 

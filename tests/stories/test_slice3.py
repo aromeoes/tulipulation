@@ -220,7 +220,8 @@ def test_T5_save_a_pose_and_go_back(planner, dimos):
     page.js("document.getElementById('pose-form').requestSubmit()")
     page.wait_js(f"!!document.querySelector('#pose-list .prow2[data-pose=\"{name}\"]')", 5)
     point(page, f'#pose-list .prow2[data-pose="{name}"]', 2.5, "the saved pose")
-    stored = next(p for p in api("GET", f"projects/{project}")["poses"] if p["name"] == name)
+    # the page saves the project a moment after it shows the pose
+    stored = wait_until(lambda: next((p for p in api("GET", f"projects/{project}")["poses"] if p["name"] == name), None), 10, "the pose in the project file")
     assert max(abs(a - b) for a, b in zip(stored["joints"], saved_joints)) < 0.02
     # move away, then Go
     page.key_hold("d", 3.0)

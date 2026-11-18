@@ -162,8 +162,9 @@
           var lo = J.j.type === 'continuous' ? -3.1 : J.j.lower, hi = J.j.type === 'continuous' ? 3.1 : J.j.upper;
           var mid = (i === 1 || i === 2) && Math.abs(lo + hi) > 0.6 ? (lo + hi) * 0.3 : Math.max(lo, Math.min(hi, 0)), amp = Math.min(0.17, (hi - lo) * 0.07);
           var v = mid + amp * Math.sin(k.t * (i % 2 ? 2 : 1) + i * 0.9) * Math.min(1, k.t / 0.6) * (live ? 1 : 0);
-          k.arm.setQ(J.j.name, Math.max(lo, Math.min(hi, v)));
+          k.arm.setQ(J.j.name, Math.max(lo, Math.min(hi, v))); (k.q || (k.q = []))[i] = Math.max(lo, Math.min(hi, v));
         });
+        k.draws = (k.draws || 0) + 1;
         if (!k.arm.chain.length && k.up) k.up.rotation.z = live ? Math.sin(k.t * 1.4) * 0.6 * Math.min(1, k.t / 0.6) : 0;
         pv.r.setClearColor(0x000000, 0); pv.r.render(k.scene, k.cam);
         var ctx = k.canvas.getContext('2d'); ctx.clearRect(0, 0, k.canvas.width, k.canvas.height); ctx.drawImage(pv.c, 0, 0, k.canvas.width, k.canvas.height);
@@ -828,6 +829,8 @@
   var LIN = 0.06, ANG = 0.5;   // m/s and rad/s while a key is held
   function speeds() { return tulip.speed || (proj && armOf(proj.arm).jog) || { lin: LIN, ang: ANG }; }
   var twistPub = null, gripPub = null, jogTimer = 0, jogSeq = 0;
+  // one line in the Teleop panel when commands cannot reach DimOS even through a new publisher; nothing when they do
+  function linkState(error) { var e = $('jog-err'); if (!error === e.hidden) return; e.hidden = !error; e.textContent = error ? 'Commands are not reaching DimOS (' + String(error).slice(0, 120) + '). Reload the page.' : ''; tulip.jogError = error || null; }
   var ZERO = { linear: { x: 0, y: 0, z: 0 }, angular: { x: 0, y: 0, z: 0 } };
   function stamp() { var t = Date.now() / 1000; return { seq: jogSeq++, stamp: { sec: Math.floor(t), nsec: Math.floor((t % 1) * 1e9) }, frame_id: 'world' }; }
   function twistNow() {
@@ -845,13 +848,13 @@
     ready.then(function (p) {
       if (jogTimer || !anyHeld()) return;
       tulip.jogs = (tulip.jogs || 0);
-      jogTimer = setInterval(function () { if (!anyHeld() || blocked()) { jogStop(); return; } p.put(twistNow()); tulip.jogs++; }, 20);
+      jogTimer = setInterval(function () { if (!anyHeld() || blocked()) { jogStop(); return; } linkState(p.put(twistNow()) === false ? p.status.error : null); tulip.jogs++; }, 20);
     });
   }
   function jogStop() { if (jogTimer) { clearInterval(jogTimer); jogTimer = 0; } if (twistPub) twistPub.stop(); }
   function gripper(open) {
     if (blocked() || agentBusy) return;
-    (gripPub ? Promise.resolve(gripPub) : busReady.then(function (b) { return b.publisher('gripper_command', 'std_msgs.Float32'); }).then(function (p) { gripPub = p; return p; })).then(function (p) { p.put({ data: open ? 1.0 : 0.0 }); tulip.grips = (tulip.grips || 0) + 1; });
+    (gripPub ? Promise.resolve(gripPub) : busReady.then(function (b) { return b.publisher('gripper_command', 'std_msgs.Float32'); }).then(function (p) { gripPub = p; return p; })).then(function (p) { linkState(p.put({ data: open ? 1.0 : 0.0 }) === false ? p.status.error : null); tulip.grips = (tulip.grips || 0) + 1; });
   }
   function typing(e) { var t = e.target; return t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT'); }
   function blocked() { return !launched || estop || replay || !$('save').hidden || !$('sheet').hidden || !$('setup').hidden || !$('leave').hidden || !$('lrx').hidden; }
@@ -940,6 +943,9 @@
   setInterval(followActive, 1500);
   tulip.modsAll = function () { return classes; };
   tulip.smooth = smooth;
+  /** The arm cards' models as drawn: joint values and how often each was drawn (for checks). */
+  tulip.previews = function () { var out = {}; if (pv) for (var id in pv.cards) out[id] = { q: (pv.cards[id].q || []).slice(), draws: pv.cards[id].draws || 0, hovered: pv.hover === id }; return out; };
+  tulip.pubs = function () { return { twist: twistPub, grip: gripPub }; };
   tulip.ctx.buildArm = buildArm; tulip.ctx.loadArmData = loadArmData; tulip.ctx.armOf = armOf; tulip.ctx.T = T; tulip.ctx.live = live;
   renderDock(); band();
   if (!T) { $('main-load').textContent = 'The 3D view could not load here.'; }

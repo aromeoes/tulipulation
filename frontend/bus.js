@@ -24,19 +24,39 @@ const bus = {
         await app.zenoh.ready
         const key = keyOf(topic, type)
         let raw = null, armed = false
+        const status = { recreated: 0, error: null, tripped: 0 }
         const stopBytes = stopValue === undefined ? null : msgType.encode(stopValue)
-        const ensure = () => (raw ??= app.zenoh.client.publisher(key, {}))
+        // The gateway fires a publisher's deadman when this page misses heartbeats (a starved or sleeping tab): the
+        // stop value is published and that publisher is "tripped" for good. A tripped (or closed, or rejected) one
+        // is dropped here and a new one made at the next command, with its deadman armed again.
+        const usable = () => raw && !raw.tripped && !raw.closed && raw.state !== "rejected" && raw.state !== "closed"
+        const drop = () => { if (raw) { if (raw.tripped) status.tripped++; try { raw.close?.() } catch (_) { /* gone already */ } } raw = null; armed = false }
+        const ensure = () => { if (raw && !usable()) { drop(); status.recreated++ } return (raw ??= app.zenoh.client.publisher(key, {})) }
+        const arm = () => { if (stopBytes && !armed) { armed = true; const mine = raw; Promise.resolve().then(() => mine.setDeadman?.(stopBytes)).catch(() => { if (raw === mine) armed = false }) } }
         return {
             key,
+            status,
+            /** Sends; false (with status.error) only when a fresh publisher could not send either. */
             put(value) {
-                ensure().put(msgType.encode(value))
-                if (stopBytes && !armed) { armed = true; Promise.resolve(raw.setDeadman?.(stopBytes)).catch(() => { armed = false }) }
+                const bytes = msgType.encode(value)
+                try { ensure().put(bytes) } catch (first) {
+                    drop(); status.recreated++
+                    try { ensure().put(bytes) } catch (second) { status.error = String(second && second.message || second); drop(); return false }
+                }
+                status.error = null
+                arm()
+                return true
             },
             stop() {
                 if (!raw) return
-                if (stopBytes) raw.put(stopBytes)
-                if (armed) { armed = false; Promise.resolve(raw.clearDeadman?.()).catch(() => {}) }
+                if (!usable()) { drop(); return }   // tripped: the gateway has already published the stop value
+                try {
+                    if (stopBytes) raw.put(stopBytes)
+                    if (armed) { armed = false; Promise.resolve(raw.clearDeadman?.()).catch(() => {}) }
+                } catch (_) { drop() }
             },
+            /** For checks: the gateway client's publisher object. */
+            _raw() { return raw },
         }
     },
     onState(listener) { return app.zenoh.onState(listener) },
