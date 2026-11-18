@@ -4,5 +4,11 @@ __pycache__/
 *.pyc
 *_depth.npy
 logs/nix_recorder_build.log
-scene/bench.variant.xml
+scene/bench.variant*.xml
 logs/dimos/
+# Pictures of development runs: only the final runs' pictures are kept in git.
+images/tcp_*.png
+images/pick_*.png
+!images/pick_*_final_*.png
+images/perception_*.png
+!images/perception_*_final.png

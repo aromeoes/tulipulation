@@ -62,7 +62,7 @@ def b601_bench(
     grasp: str = "centered",
     recording: Path | None = None,
     recording_format: str = "mcap",
-    task: str = "Put the duck in the bin",
+    task: str = "Put the block in the bin",
     hold: bool = True,
     viser: bool = False,
     layout: dict[str, tuple[float, ...]] | None = None,

@@ -55,7 +55,9 @@ def main() -> None:
         report("scan pose", 0)
         for index, text in enumerate(args.poses.split(), start=1):
             x, y, z, *yaw = (float(v) for v in text.split(","))
-            orientation = () if args.keep_orientation else (-math.pi, 0.0, math.radians(yaw[0] if yaw else 0.0))
+            # Optional 5th number: tilt of the hand from straight down toward +x, degrees.
+            tilt = -math.radians(yaw[1]) if len(yaw) > 1 else 0.0
+            orientation = () if args.keep_orientation else (-math.pi, tilt, math.radians(yaw[0] if yaw else 0.0))
             for _ in range(3):
                 result = skills.move_to_pose(x, y, z, *orientation)
                 if "IK failed" not in str(getattr(result, "message", result)):

@@ -1,0 +1,162 @@
+23:11:25.300 [inf][dination/module_coordinator.py] Building the blueprint
+23:11:25.301 [war][ce/system_configurator/base.py] System configuration changes are recommended/required:
+
+23:11:25.302 [war][ce/system_configurator/base.py] Zenoh shared memory: locked-memory limit is 8MB, below the 64MB its SHM pool needs. Without it zenoh logs 'Unable to create POSIX shm segment: OS error 12' and falls back to a slower same-host transport.
+- This run: sudo prlimit --pid=50035 --memlock=67108864:67108864
+- Future logins: write /etc/security/limits.d/99-dimos-memlock.conf for user tule (needs a re-login to take effect)
+23:11:25.302 [inf][dination/module_coordinator.py] Starting the modules
+23:11:25.349 [inf][ation/worker_manager_python.py] Worker pool started. n_workers=6
+23:11:25.831 [inf][/coordination/python_worker.py] Deployed module. module=HeuristicGraspModule module_id=5 worker_id=5
+23:11:25.839 [inf][/coordination/python_worker.py] Deployed module. module=ManipulationSkills module_id=3 worker_id=4
+23:11:26.095 [inf][/coordination/python_worker.py] Deployed module. module=PickAndPlaceModule module_id=4 worker_id=0
+23:11:26.104 [inf][ulation/manipulation_module.py] ManipulationModule initialized
+23:11:26.105 [inf][/coordination/python_worker.py] Deployed module. module=ManipulationModule module_id=2 worker_id=3
+23:11:26.143 [inf][dimos/control/coordinator.py  ] ControlCoordinator initialized at 100.0Hz
+23:11:26.206 [inf][/coordination/python_worker.py] Deployed module. module=MujocoSimModule module_id=1 worker_id=2
+23:11:26.220 [inf][/coordination/python_worker.py] Deployed module. module=BenchProbe module_id=7 worker_id=2
+23:11:28.790 [inf][/coordination/python_worker.py] Deployed module. module=ArmTwistCoordinator module_id=0 worker_id=1
+23:11:28.791 [inf][/coordination/python_worker.py] Deployed module. module=ObjectSceneRegistrationModule module_id=6 worker_id=1
+23:11:29.006 [inf][n/engines/mujoco_sim_module.py] MujocoSimModule: gripper detected ctrl_range=(0.01081, 0.0594641) idx=6 joint_range=(0.01081, 0.0594641)
+23:11:29.007 [inf][ation/engines/mujoco_engine.py] connect() cls=MujocoEngine
+23:11:29.007 [inf][ation/engines/mujoco_engine.py] sim loop started cls=MujocoEngine
+23:11:29.024 [inf][n/engines/mujoco_sim_module.py] MujocoSimModule started address= camera=wrist_camera dof=6 robot_mjcf=/home/tule/dimos/dim-playground/tulipulation/spike/scene/arms/openyam.xml scene_xml=/home/tule/dimos/dim-playground/tulipulation/spike/scene/bench.variant.xml shm_key=2595ab679f2b
+23:11:29.336 [war][n/engines/mujoco_sim_module.py] MujocoSimModule: tracked body not in model body=/link_tcp
+23:11:29.337 [war][n/engines/mujoco_sim_module.py] MujocoSimModule: tracked body not in model body=/link6
+23:11:29.337 [war][n/engines/mujoco_sim_module.py] MujocoSimModule: tracked body not in model body=/finger_left_link
+23:11:29.337 [war][n/engines/mujoco_sim_module.py] MujocoSimModule: tracked body not in model body=/finger_right_link
+23:11:29.337 [war][n/engines/mujoco_sim_module.py] MujocoSimModule: tracked body not in model body=/left_finger
+23:11:29.337 [war][n/engines/mujoco_sim_module.py] MujocoSimModule: tracked body not in model body=/right_finger
+23:11:29.338 [inf][n/engines/mujoco_sim_module.py] MujocoSimModule first frame published depth_shape=(480, 640) rgb_shape=(480, 640, 3)
+23:11:29.351 [inf][re/manipulators/sim/adapter.py] ShmMujocoAdapter connected dof=7 gripper_dof=1 gripper_range=(0.01081, 0.0594641)
+23:11:29.351 [inf][dimos/control/coordinator.py  ] Added hardware arm with joints: ['arm/yam_joint1', 'arm/yam_joint2', 'arm/yam_joint3', 'arm/yam_joint4', 'arm/yam_joint5', 'arm/yam_joint6', 'arm/joint7']
+23:11:31.223 [inf][nning/monitor/world_monitor.py] World finalized
+23:11:31.223 [inf][itor/world_obstacle_monitor.py] World obstacle monitor started
+23:11:31.223 [inf][nning/monitor/world_monitor.py] Obstacle monitor started
+23:11:31.224 [inf][ulation/manipulation_module.py] TF publishing thread started
+23:11:31.224 [inf][ulation/manipulation_module.py] Subscribed to coordinator_joint_state port
+23:11:31.224 [inf][ulation/manipulation_module.py] ManipulationModule started
+23:11:32.270 [inf][dimos/control/coordinator.py  ] Added task eef_twist_arm
+23:11:32.271 [inf][ectory_task/trajectory_task.py] JointTrajectoryTask joint_trajectory initialized for joints: ('arm/yam_joint1', 'arm/yam_joint2', 'arm/yam_joint3', 'arm/yam_joint4', 'arm/yam_joint5', 'arm/yam_joint6')
+23:11:32.271 [inf][dimos/control/coordinator.py  ] Added task joint_trajectory
+23:11:32.274 [inf][dimos/control/coordinator.py  ] Added task arm_gripper
+23:11:32.277 [inf][dimos/control/coordinator.py  ] Added task operator_hold
+23:11:32.278 [inf][dimos/control/tick_loop.py    ] TickLoop started at 100.0Hz
+23:11:32.278 [inf][dimos/control/coordinator.py  ] Subscribed to stream for card-bound tasks stream=joint_command
+23:11:32.278 [inf][dimos/control/coordinator.py  ] Subscribed to stream for card-bound tasks stream=ee_twist_command
+23:11:32.279 [inf][dimos/control/coordinator.py  ] Subscribed to stream for card-bound tasks stream=gripper_command
+23:11:32.279 [inf][dimos/control/coordinator.py  ] ControlCoordinator started at 100.0Hz
+23:11:34.018 [inf][n/detection/detectors/yoloe.py] YOLO-E detector loaded model=yoloe-11s-seg.pt prompt_mode=prompt device=cuda conf=0.05
+23:11:34.032 [inf][dination/module_coordinator.py] Blueprint started build_s=0.005 deploy_s=3.443 slowest_starts={'objectsceneregistrationmodule': 5.135, 'ControlCoordinator': 3.395, 'manipulationmodule': 2.34, 'mujocosimmodule': 0.14, 'benchprobe': 0.008} start_s=5.138 wire_s=0.087
+[session] blueprint up in 8.7 s, pid 50035
+scan pose: planner tip [0.0417, 0.0, 0.3126] rpy [-180.0, -58.5, 0.0]; simulator {'/arm_tcp': [0.0417, 0.0, 0.3126]}
+   joints [0.0, 0.3, 1.35, -1.6, -0.0, -0.0, 0.0594]
+23:11:38.371 [inf][dimos/agents/annotation.py    ] SKILL move_to_pose duration_ms=754.5 message=No plan; planner returned FAILED: IK failed: NO_SOLUTION: Pink IK did not converge within the iteration budget
+23:11:38.884 [inf][dimos/agents/annotation.py    ] SKILL move_to_pose duration_ms=511.2 message=No plan; planner returned FAILED: IK failed: NO_SOLUTION: Pink IK did not converge within the iteration budget
+23:11:39.432 [inf][dimos/agents/annotation.py    ] SKILL move_to_pose duration_ms=546.7 message=No plan; planner returned FAILED: IK failed: NO_SOLUTION: Pink IK did not converge within the iteration budget
+move_to_pose(0.10,0,0.40,0,40): No plan; planner returned FAILED: IK failed: NO_SOLUTION: Pink IK did not converge within the iteration budget
+at (0.10,0,0.40,0,40): planner tip [0.0417, 0.0, 0.3126] rpy [-180.0, -58.5, 0.0]; simulator {'/arm_tcp': [0.0417, 0.0, 0.3126]}
+   joints [0.0, 0.3, 1.35, -1.6, -0.0, -0.0, 0.0594]
+23:11:41.461 [inf][dimos/agents/annotation.py    ] SKILL move_to_pose duration_ms=508.5 message=No plan; planner returned FAILED: IK failed: NO_SOLUTION: Pink IK did not converge within the iteration budget
+23:11:41.955 [inf][dimos/agents/annotation.py    ] SKILL move_to_pose duration_ms=492.8 message=No plan; planner returned FAILED: IK failed: NO_SOLUTION: Pink IK did not converge within the iteration budget
+23:11:42.569 [inf][dimos/agents/annotation.py    ] SKILL move_to_pose duration_ms=612.2 message=No plan; planner returned FAILED: IK failed: NO_SOLUTION: Pink IK did not converge within the iteration budget
+move_to_pose(0.10,0,0.40,0,-40): No plan; planner returned FAILED: IK failed: NO_SOLUTION: Pink IK did not converge within the iteration budget
+at (0.10,0,0.40,0,-40): planner tip [0.0417, 0.0, 0.3126] rpy [-180.0, -58.5, 0.0]; simulator {'/arm_tcp': [0.0417, 0.0, 0.3126]}
+   joints [0.0, 0.3, 1.35, -1.6, -0.0, -0.0, 0.0594]
+23:11:44.496 [inf][dimos/agents/annotation.py    ] SKILL move_to_pose duration_ms=409.1 message=No plan; planner returned FAILED: IK failed: NO_SOLUTION: Pink IK did not converge within the iteration budget
+23:11:45.064 [inf][dimos/agents/annotation.py    ] SKILL move_to_pose duration_ms=566.4 message=No plan; planner returned FAILED: IK failed: NO_SOLUTION: Pink IK did not converge within the iteration budget
+23:11:45.550 [inf][dimos/agents/annotation.py    ] SKILL move_to_pose duration_ms=483.5 message=No plan; planner returned FAILED: IK failed: NO_SOLUTION: Pink IK did not converge within the iteration budget
+move_to_pose(0.12,0,0.45,0,30): No plan; planner returned FAILED: IK failed: NO_SOLUTION: Pink IK did not converge within the iteration budget
+at (0.12,0,0.45,0,30): planner tip [0.0417, 0.0, 0.3126] rpy [-180.0, -58.5, 0.0]; simulator {'/arm_tcp': [0.0417, 0.0, 0.3126]}
+   joints [0.0, 0.3, 1.35, -1.6, -0.0, -0.0, 0.0594]
+23:11:47.571 [inf][dimos/agents/annotation.py    ] SKILL move_to_pose duration_ms=500.2 message=No plan; planner returned FAILED: IK failed: NO_SOLUTION: Pink IK did not converge within the iteration budget
+23:11:48.096 [inf][dimos/agents/annotation.py    ] SKILL move_to_pose duration_ms=523.2 message=No plan; planner returned FAILED: IK failed: NO_SOLUTION: Pink IK did not converge within the iteration budget
+23:11:48.647 [inf][dimos/agents/annotation.py    ] SKILL move_to_pose duration_ms=549.4 message=No plan; planner returned FAILED: IK failed: NO_SOLUTION: Pink IK did not converge within the iteration budget
+move_to_pose(0.05,0,0.45,0,45): No plan; planner returned FAILED: IK failed: NO_SOLUTION: Pink IK did not converge within the iteration budget
+at (0.05,0,0.45,0,45): planner tip [0.0417, 0.0, 0.3126] rpy [-180.0, -58.5, 0.0]; simulator {'/arm_tcp': [0.0417, 0.0, 0.3126]}
+   joints [0.0, 0.3, 1.35, -1.6, -0.0, -0.0, 0.0594]
+23:11:50.591 [inf][dimos/agents/annotation.py    ] SKILL move_to_pose duration_ms=427.6 message=No plan; planner returned FAILED: IK failed: NO_SOLUTION: Pink IK did not converge within the iteration budget
+23:11:50.997 [inf][dimos/agents/annotation.py    ] SKILL move_to_pose duration_ms=404.4 message=No plan; planner returned FAILED: IK failed: NO_SOLUTION: Pink IK did not converge within the iteration budget
+23:11:51.511 [inf][dimos/agents/annotation.py    ] SKILL move_to_pose duration_ms=512.3 message=No plan; planner returned FAILED: IK failed: NO_SOLUTION: Pink IK did not converge within the iteration budget
+move_to_pose(0.15,0,0.40,0,20): No plan; planner returned FAILED: IK failed: NO_SOLUTION: Pink IK did not converge within the iteration budget
+at (0.15,0,0.40,0,20): planner tip [0.0417, 0.0, 0.3126] rpy [-180.0, -58.5, 0.0]; simulator {'/arm_tcp': [0.0417, 0.0, 0.3126]}
+   joints [0.0, 0.3, 1.35, -1.6, -0.0, -0.0, 0.0594]
+[session] stopping
+23:11:53.028 [inf][ation/worker_manager_python.py] Shutting down all workers...
+23:11:53.029 [inf][/coordination/python_worker.py] Worker stopping module... module=HeuristicGraspModule module_id=5 worker_id=5
+23:11:53.029 [inf][/coordination/python_worker.py] Worker stopping module... module=ManipulationSkills module_id=3 worker_id=4
+23:11:53.030 [inf][/coordination/python_worker.py] Worker stopping module... module=ManipulationModule module_id=2 worker_id=3
+23:11:53.030 [inf][ulation/manipulation_module.py] Stopping ManipulationModule
+23:11:53.030 [inf][/coordination/python_worker.py] Worker stopping module... module=BenchProbe module_id=7 worker_id=2
+23:11:53.031 [inf][/coordination/python_worker.py] Worker stopping module... module=PickAndPlaceModule module_id=4 worker_id=0
+23:11:53.031 [inf][/coordination/python_worker.py] Worker module stopped. module=ManipulationSkills module_id=3 worker_id=4
+23:11:53.031 [inf][/coordination/python_worker.py] Worker stopping module... module=ObjectSceneRegistrationModule module_id=6 worker_id=1
+23:11:53.032 [inf][/coordination/python_worker.py] Worker module stopped. module=HeuristicGraspModule module_id=5 worker_id=5
+23:11:53.032 [inf][/coordination/python_worker.py] Worker module stopped. module=PickAndPlaceModule module_id=4 worker_id=0
+23:11:53.033 [inf][itor/world_obstacle_monitor.py] World obstacle monitor stopped
+23:11:53.033 [inf][nning/monitor/world_monitor.py] All monitors stopped
+23:11:53.035 [inf][/coordination/python_worker.py] Worker module stopped. module=BenchProbe module_id=7 worker_id=2
+23:11:53.035 [inf][/coordination/python_worker.py] Worker stopping module... module=MujocoSimModule module_id=1 worker_id=2
+23:11:53.036 [inf][/coordination/python_worker.py] Worker module stopped. module=ManipulationModule module_id=2 worker_id=3
+23:11:53.072 [inf][ation/engines/mujoco_engine.py] disconnect() cls=MujocoEngine
+23:11:53.093 [inf][ation/engines/mujoco_engine.py] sim loop stopped cls=MujocoEngine
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_2595ab679f2b_pos'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_2595ab679f2b_vel'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_2595ab679f2b_eff'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_2595ab679f2b_pos_t'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_2595ab679f2b_vel_t'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_2595ab679f2b_grp'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_2595ab679f2b_imu'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_2595ab679f2b_kp_t'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_2595ab679f2b_kd_t'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_2595ab679f2b_tau_t'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_2595ab679f2b_seq'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_2595ab679f2b_ctl'
+23:11:53.107 [inf][/coordination/python_worker.py] Worker module stopped. module=MujocoSimModule module_id=1 worker_id=2
+23:11:53.258 [err][re/manipulators/sim/adapter.py] MuJoCo joint state stopped updating shm_key=2595ab679f2b
+23:11:53.921 [inf][ption/experimental/objectDB.py] ObjectDB cleared
+23:11:53.921 [inf][l/object_scene_registration.py] ObjectSceneRegistrationModule stopped
+23:11:53.924 [inf][/coordination/python_worker.py] Worker module stopped. module=ObjectSceneRegistrationModule module_id=6 worker_id=1
+23:11:53.924 [inf][/coordination/python_worker.py] Worker stopping module... module=ArmTwistCoordinator module_id=0 worker_id=1
+23:11:53.925 [inf][dimos/control/coordinator.py  ] Stopping ControlCoordinator...
+23:11:53.931 [inf][dimos/control/tick_loop.py    ] TickLoop stopped
+23:11:53.931 [inf][dimos/control/coordinator.py  ] Disconnected hardware arm
+23:11:53.933 [inf][dimos/control/coordinator.py  ] ControlCoordinator stopped
+23:11:53.933 [inf][/coordination/python_worker.py] Worker module stopped. module=ArmTwistCoordinator module_id=0 worker_id=1
+23:11:54.145 [inf][ation/worker_manager_python.py] All workers shut down
+[session] stopped

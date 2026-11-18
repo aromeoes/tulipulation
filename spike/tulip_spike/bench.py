@@ -8,6 +8,7 @@ the DimOS run load the same model.
 
 from __future__ import annotations
 
+import hashlib
 import os
 from pathlib import Path
 
@@ -33,17 +34,47 @@ CATALOG = {
     "bottle": {"prompt": "bottle", "centre": (0.0, 0.0, 0.10)},
     "marker": {"prompt": "orange marker", "centre": (0.0, 0.0, 0.016)},
     "can": {"prompt": "red can", "centre": (0.0, 0.0, 0.0397)},
+    "block35": {"prompt": "cube", "centre": (0.0, 0.0, 0.0175)},
     "can_small": {"prompt": "red can", "centre": (0.0, 0.0, 0.0305)},
     "can_full": {"prompt": "red can", "centre": (0.0, 0.0, 0.061)},
     "box": {"prompt": "brown box", "centre": (0.0, 0.0, 0.015)},
+    "box_tall": {"prompt": "brown box", "centre": (0.0, 0.0, 0.0225)},
+    "box_slim": {"prompt": "brown box", "centre": (0.0, 0.0, 0.0225)},
+    "can_squat": {"prompt": "red can", "centre": (0.0, 0.0, 0.0256)},
 }
 #: The objects on the table and where: name -> (x, y) or (x, y, yaw in degrees about z).
 #: Bodies in bench.xml that are not named here are left out of the scene.
+#: This is the recommended set (README, "The bench"): what DimOS's official pick skills picked
+#: and binned. Why the objects are where and how they are:
+#: - the block is turned 30 degrees so a camera in front of it sees two of its sides; seen
+#:   square on, the detector keeps only its top face;
+#: - the box lies with its long side across the camera's view (along y, bench.xml's own
+#:   turn): end on or at 45 degrees it is labelled "cube". It is on the left because the B601
+#:   does not recognise it on the right.
+#: LAYOUT is the B601's (and the xArm7's) layout; the OpenYAM has its own below.
 LAYOUT: dict[str, tuple[float, ...]] = {
-    "duck": (0.33, 0.15),
-    "block": (0.36, 0.0),
-    "bottle": (0.33, -0.15),
+    "block35": (0.36, 0.0, 30.0),
+    "box_tall": (0.30, 0.15),
+    "can_small": (0.30, -0.15),
 }
+#: The same objects 3 cm nearer the centre line for the OpenYAM. The stock grasp closes the
+#: jaws across the box, and on the left of the arm that turns the wrist roll toward its limit
+#: of 105 degrees: 101 to 105 with the box at (0.30, 0.15) (IK failed in 3 runs of 6), 97 to
+#: 98 here (picked in 4 of 4). The B601 cannot use these positions: its jaws land on the box.
+LAYOUT_FOR: dict[str, dict[str, tuple[float, ...]]] = {
+    "openyam": {
+        "block35": (0.38, 0.0, 30.0),
+        "box_tall": (0.33, 0.12),
+        "can_small": (0.33, -0.12),
+    },
+}
+
+
+def layout_for(arm: str) -> dict[str, tuple[float, ...]]:
+    """The recommended layout for an arm."""
+    return dict(LAYOUT_FOR.get(arm, LAYOUT))
+
+
 #: Centre of the bin on the table (scene/bench.xml) and the x and y ranges of its inside.
 BIN_CENTRE = (0.17, 0.0)
 BIN_INNER = ((BIN_CENTRE[0] - 0.078, BIN_CENTRE[0] + 0.078), (BIN_CENTRE[1] - 0.100, BIN_CENTRE[1] + 0.100))
@@ -103,7 +134,7 @@ def build_tag() -> Path:
 def bench_xml(layout: dict[str, tuple[float, ...]] | None = None) -> Path:
     """Write the scene for a layout (default LAYOUT) and return its path.
 
-    The file is written beside bench.xml (its asset paths are relative) as bench.variant.xml:
+    The file is written beside bench.xml (its asset paths are relative) as bench.variant.<id>.xml:
     bench.xml with the free objects that are not in the layout removed and the others moved.
     """
     import math
@@ -128,7 +159,9 @@ def bench_xml(layout: dict[str, tuple[float, ...]] | None = None) -> Path:
     unknown = set(layout) - {body.get("name") for body in world.findall("body")}
     if unknown:
         raise ValueError(f"not in bench.xml: {sorted(unknown)}")
-    variant = SCENE_DIR / "bench.variant.xml"
+    # One file per layout, so runs started side by side do not overwrite each other's scene.
+    digest = hashlib.sha1(repr(sorted(layout.items())).encode()).hexdigest()[:8]
+    variant = SCENE_DIR / f"bench.variant.{digest}.xml"
     tree.write(variant)
     return variant
 

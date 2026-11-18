@@ -1,0 +1,266 @@
+arm b601 grasp stock layout {'block35': (0.36, 0.0, 30.0), 'box_tall': (0.3, 0.15), 'can_small': (0.3, -0.15)} prompts ['cube', 'brown box', 'red can']
+23:30:51.730 [inf][dination/module_coordinator.py] Building the blueprint
+23:30:51.731 [war][ce/system_configurator/base.py] System configuration changes are recommended/required:
+
+23:30:51.732 [war][ce/system_configurator/base.py] Zenoh shared memory: locked-memory limit is 8MB, below the 64MB its SHM pool needs. Without it zenoh logs 'Unable to create POSIX shm segment: OS error 12' and falls back to a slower same-host transport.
+- This run: sudo prlimit --pid=98869 --memlock=67108864:67108864
+- Future logins: write /etc/security/limits.d/99-dimos-memlock.conf for user tule (needs a re-login to take effect)
+23:30:51.732 [inf][dination/module_coordinator.py] Starting the modules
+23:30:51.779 [inf][ation/worker_manager_python.py] Worker pool started. n_workers=6
+23:30:52.345 [inf][/coordination/python_worker.py] Deployed module. module=HeuristicGraspModule module_id=5 worker_id=5
+23:30:52.350 [inf][/coordination/python_worker.py] Deployed module. module=ManipulationSkills module_id=3 worker_id=4
+23:30:52.576 [inf][dimos/control/coordinator.py  ] ControlCoordinator initialized at 100.0Hz
+23:30:52.616 [inf][ulation/manipulation_module.py] ManipulationModule initialized
+23:30:52.618 [inf][/coordination/python_worker.py] Deployed module. module=ManipulationModule module_id=2 worker_id=3
+23:30:52.623 [inf][/coordination/python_worker.py] Deployed module. module=PickAndPlaceModule module_id=4 worker_id=0
+23:30:52.627 [inf][/coordination/python_worker.py] Deployed module. module=MujocoSimModule module_id=1 worker_id=2
+23:30:52.628 [inf][/coordination/python_worker.py] Deployed module. module=BenchProbe module_id=7 worker_id=2
+23:30:55.182 [inf][/coordination/python_worker.py] Deployed module. module=ArmTwistCoordinator module_id=0 worker_id=1
+23:30:55.183 [inf][/coordination/python_worker.py] Deployed module. module=ObjectSceneRegistrationModule module_id=6 worker_id=1
+23:30:55.601 [inf][n/engines/mujoco_sim_module.py] MujocoSimModule: gripper detected ctrl_range=(0.0, 0.0285) idx=6 joint_range=(0.0, 0.0285)
+23:30:55.601 [inf][ation/engines/mujoco_engine.py] connect() cls=MujocoEngine
+23:30:55.602 [inf][ation/engines/mujoco_engine.py] sim loop started cls=MujocoEngine
+23:30:55.619 [inf][n/engines/mujoco_sim_module.py] MujocoSimModule started address= camera=wrist_camera dof=6 robot_mjcf=/home/tule/dimos/dim-playground/tulipulation/spike/scene/arms/b601.xml scene_xml=/home/tule/dimos/dim-playground/tulipulation/spike/scene/bench.variant.8aed1cf4.xml shm_key=904b26ac2d14
+23:30:56.237 [war][n/engines/mujoco_sim_module.py] MujocoSimModule: tracked body not in model body=/arm_tcp
+23:30:56.238 [war][n/engines/mujoco_sim_module.py] MujocoSimModule: tracked body not in model body=/link_tcp
+23:30:56.238 [war][n/engines/mujoco_sim_module.py] MujocoSimModule: tracked body not in model body=/hand_right_finger
+23:30:56.239 [war][n/engines/mujoco_sim_module.py] MujocoSimModule: tracked body not in model body=/hand_left_finger
+23:30:56.239 [war][n/engines/mujoco_sim_module.py] MujocoSimModule: tracked body not in model body=/left_finger
+23:30:56.240 [war][n/engines/mujoco_sim_module.py] MujocoSimModule: tracked body not in model body=/right_finger
+23:30:56.240 [inf][n/engines/mujoco_sim_module.py] MujocoSimModule first frame published depth_shape=(480, 640) rgb_shape=(480, 640, 3)
+23:30:56.342 [inf][re/manipulators/sim/adapter.py] ShmMujocoAdapter connected dof=7 gripper_dof=1 gripper_range=(0.0, 0.0285)
+23:30:56.342 [inf][dimos/control/coordinator.py  ] Added hardware arm with joints: ['arm/joint1', 'arm/joint2', 'arm/joint3', 'arm/joint4', 'arm/joint5', 'arm/joint6', 'arm/finger_left']
+23:30:58.306 [inf][dimos/control/coordinator.py  ] Added task eef_twist_arm
+23:30:58.307 [inf][ectory_task/trajectory_task.py] JointTrajectoryTask joint_trajectory initialized for joints: ('arm/joint1', 'arm/joint2', 'arm/joint3', 'arm/joint4', 'arm/joint5', 'arm/joint6')
+23:30:58.307 [inf][dimos/control/coordinator.py  ] Added task joint_trajectory
+23:30:58.310 [inf][dimos/control/coordinator.py  ] Added task b601_dm_gripper
+23:30:58.321 [inf][dimos/control/coordinator.py  ] Added task operator_hold
+23:30:58.322 [inf][dimos/control/tick_loop.py    ] TickLoop started at 100.0Hz
+23:30:58.325 [inf][dimos/control/coordinator.py  ] Subscribed to stream for card-bound tasks stream=joint_command
+23:30:58.325 [inf][dimos/control/coordinator.py  ] Subscribed to stream for card-bound tasks stream=ee_twist_command
+23:30:58.329 [inf][dimos/control/coordinator.py  ] Subscribed to stream for card-bound tasks stream=gripper_command
+23:30:58.330 [inf][dimos/control/coordinator.py  ] ControlCoordinator started at 100.0Hz
+23:30:59.183 [inf][nning/monitor/world_monitor.py] World finalized
+23:30:59.183 [inf][itor/world_obstacle_monitor.py] World obstacle monitor started
+23:30:59.183 [inf][nning/monitor/world_monitor.py] Obstacle monitor started
+23:30:59.183 [inf][ulation/manipulation_module.py] TF publishing thread started
+23:30:59.184 [inf][ulation/manipulation_module.py] Subscribed to coordinator_joint_state port
+23:30:59.184 [inf][ulation/manipulation_module.py] ManipulationModule started
+23:31:00.903 [inf][n/detection/detectors/yoloe.py] YOLO-E detector loaded model=yoloe-11s-seg.pt prompt_mode=prompt device=cuda conf=0.05
+23:31:00.923 [inf][dination/module_coordinator.py] Blueprint started build_s=0.005 deploy_s=3.405 slowest_starts={'objectsceneregistrationmodule': 5.626, 'manipulationmodule': 3.905, 'ControlCoordinator': 3.055, 'mujocosimmodule': 0.341, 'benchprobe': 0.006} start_s=5.63 wire_s=0.088
+[session] blueprint up in 9.2 s, pid 98869
+Ultralytics 8.4.14 🚀 Python-3.12.15 torch-2.7.1+cu128 CUDA:0 (NVIDIA GeForce RTX 5070 Laptop GPU, 7747MiB)
+YOLOe-11s-seg summary (fused): 137 layers, 13,693,398 parameters, 1,857,958 gradients, 33.9 GFLOPs
+23:31:06.106 [inf][ption/experimental/objectDB.py] Created new pending object 09f859b881a6401f84f37fba8915fed0 (cube)
+23:31:06.107 [inf][ption/experimental/objectDB.py] Promoted object 09f859b881a6401f84f37fba8915fed0 (cube) to permanent with 1 detections
+23:31:06.107 [inf][ption/experimental/objectDB.py] Created new pending object 22681b3f36d4464eb85c7a6dff3f4bff (cube)
+23:31:06.107 [inf][ption/experimental/objectDB.py] Promoted object 22681b3f36d4464eb85c7a6dff3f4bff (cube) to permanent with 1 detections
+23:31:06.107 [inf][ption/experimental/objectDB.py] Created new pending object 5e974d72f3554d1382fce0eed0787831 (brown box)
+23:31:06.107 [inf][ption/experimental/objectDB.py] Promoted object 5e974d72f3554d1382fce0eed0787831 (brown box) to permanent with 1 detections
+23:31:06.107 [inf][ption/experimental/objectDB.py] Created new pending object fd0003ea82e340899bf1dc841295ff9d (red can)
+23:31:06.107 [inf][ption/experimental/objectDB.py] Promoted object fd0003ea82e340899bf1dc841295ff9d (red can) to permanent with 1 detections
+23:31:06.107 [inf][ption/experimental/objectDB.py] Created new pending object dfae05ed1f67405688fe80edfed3bc4a (cube)
+23:31:06.107 [inf][ption/experimental/objectDB.py] Promoted object dfae05ed1f67405688fe80edfed3bc4a (cube) to permanent with 1 detections
+23:31:06.107 [inf][ption/experimental/objectDB.py] Created new pending object f3696411db94486b95676d16558d44b3 (cube)
+23:31:06.107 [inf][ption/experimental/objectDB.py] Promoted object f3696411db94486b95676d16558d44b3 (cube) to permanent with 1 detections
+23:31:06.107 [inf][ption/experimental/objectDB.py] ObjectDB: {'input': 6, 'created': 6, 'updated': 0, 'promoted': 6, 'matched_track': 0, 'matched_distance': 0, 'pending': 0, 'permanent': 6}
+23:31:06.123 [inf][dimos/agents/annotation.py    ] SKILL scan_objects duration_ms=3147.3 message=Detected 6 object(s)
+  scan: cube           score 0.54 centre [0.35, -0.002, 0.02] size [0.048, 0.052, 0.036]
+  scan: cube           score 0.09 centre [1.1, 0.196, -0.424] size [2.576, 1.981, 0.587]
+  scan: brown box      score 0.53 centre [0.296, 0.157, 0.017] size [0.093, 0.068, 0.045]
+  scan: red can        score 0.30 centre [0.295, -0.149, 0.032] size [0.062, 0.031, 0.029]
+  scan: cube           score 0.11 centre [0.137, -0.029, 0.141] size [0.37, 0.232, 0.15]
+  scan: cube           score 0.10 centre [0.172, -0.211, 0.002] size [0.086, 0.078, 0.001]
+23:31:06.629 [inf][l/object_scene_registration.py] Found object '09f859b881a6401f84f37fba8915fed0' (cube) with 170 points
+23:31:08.412 [war][s/gripper_task/gripper_task.py] Measured joint is outside declared limits joint_name=arm/finger_left normalized=1.000000000000002 task=b601_dm_gripper value=0.02850000000000006
+23:31:08.466 [war][s/gripper_task/gripper_task.py] Measured joint is outside declared limits joint_name=arm/finger_left normalized=1.000000000000002 task=b601_dm_gripper value=0.02850000000000006
+23:31:08.520 [war][s/gripper_task/gripper_task.py] Measured joint is outside declared limits joint_name=arm/finger_left normalized=1.0000000000000022 task=b601_dm_gripper value=0.028500000000000063
+23:31:08.571 [inf][ulation/manipulation_module.py] IK solved position_error=0.0006912822097394315
+23:31:08.575 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:31:08.579 [inf][ectory_task/trajectory_task.py] Executing trajectory on joint_trajectory: 51 points, duration=7.383s
+23:31:15.973 [inf][ectory_task/trajectory_task.py] Trajectory completed task_name=joint_trajectory
+23:31:16.027 [inf][ectory_task/trajectory_task.py] Executing trajectory on joint_trajectory: 334 points, duration=3.322s
+23:31:19.363 [inf][ectory_task/trajectory_task.py] Trajectory completed task_name=joint_trajectory
+23:31:19.390 [war][s/gripper_task/gripper_task.py] Measured joint is outside declared limits joint_name=arm/finger_left normalized=1.0134553209766914 task=b601_dm_gripper value=0.028883476647835707
+23:31:19.626 [inf][ectory_task/trajectory_task.py] Executing trajectory on joint_trajectory: 335 points, duration=3.332s
+23:31:22.973 [inf][ectory_task/trajectory_task.py] Trajectory completed task_name=joint_trajectory
+23:31:22.984 [inf][dimos/agents/annotation.py    ] SKILL pick_object duration_ms=16356.1 message=Pick complete
+  pick_object try 1 (16.4 s): Pick complete {'object_id': '09f859b881a6401f84f37fba8915fed0', 'rank': 0, 'score': 1.0, 'candidates': 1}
+  grasp: tcp at (0.350, -0.002, 0.007), jaw yaw -83 deg; true centre [0.36, 0.0, 0.017]
+  lowest point of the arm's tip body during the pick: {'/link6': [0.35, -0.002, 0.164]}
+  after pick: block35 at [0.333, -0.002, 0.122], lifted 12.2 cm, gripper 0.0180
+23:31:24.015 [inf][ulation/manipulation_module.py] IK solved position_error=0.000722555020819072
+23:31:24.018 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:31:24.022 [inf][ectory_task/trajectory_task.py] Executing trajectory on joint_trajectory: 51 points, duration=3.645s
+23:31:27.673 [inf][ectory_task/trajectory_task.py] Trajectory completed task_name=joint_trajectory
+23:31:27.698 [inf][ectory_task/trajectory_task.py] Executing trajectory on joint_trajectory: 409 points, duration=4.075s
+23:31:31.783 [inf][ectory_task/trajectory_task.py] Trajectory completed task_name=joint_trajectory
+23:31:32.432 [inf][ectory_task/trajectory_task.py] Executing trajectory on joint_trajectory: 409 points, duration=4.075s
+23:31:36.513 [inf][ectory_task/trajectory_task.py] Trajectory completed task_name=joint_trajectory
+23:31:36.599 [inf][dimos/agents/annotation.py    ] SKILL place_at duration_ms=12597.0 message=Place complete
+  place_at(0.17, -0.06, 0.037): Place complete
+RESULT b601 block35: detected yes ('cube' score 0.54, error 1.0 cm, 4 with this label); picked yes (try 1, lifted 12.2 cm); placed yes (ends at [0.157, -0.049, 0.02]; Place complete)
+23:31:38.625 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:31:38.629 [inf][ectory_task/trajectory_task.py] Executing trajectory on joint_trajectory: 51 points, duration=4.151s
+23:31:42.793 [inf][ectory_task/trajectory_task.py] Trajectory completed task_name=joint_trajectory
+23:31:42.805 [inf][dimos/agents/annotation.py    ] SKILL go_home duration_ms=4194.7 message=ExecutionResult(COMPLETED, message='', coordinator_result=None, trajectory_status=TrajectoryStatus(state=COMPLETED, progress=1.0, time_elapsed=4.150503525184628, time_remaining=0.0, error=''))
+  go_home: ExecutionResult(COMPLETED, message='', coordinator_result=None, trajectory_status=TrajectoryStatus(state=COMPLETED, progress=1.0, time_elapsed=4.150503525184628, time_remaining=0.0, error=''))
+Ultralytics 8.4.14 🚀 Python-3.12.15 torch-2.7.1+cu128 CUDA:0 (NVIDIA GeForce RTX 5070 Laptop GPU, 7747MiB)
+23:31:44.406 [inf][ption/experimental/objectDB.py] Created new pending object 72f5b1d498b84c859bdc83127db15c1d (cube)
+23:31:44.407 [inf][ption/experimental/objectDB.py] Promoted object 72f5b1d498b84c859bdc83127db15c1d (cube) to permanent with 1 detections
+23:31:44.407 [inf][ption/experimental/objectDB.py] ObjectDB: {'input': 5, 'created': 1, 'updated': 4, 'promoted': 1, 'matched_track': 0, 'matched_distance': 4, 'pending': 0, 'permanent': 7}
+23:31:44.416 [inf][dimos/agents/annotation.py    ] SKILL scan_objects duration_ms=608.2 message=Detected 5 object(s)
+  scan: red can        score 0.26 centre [0.295, -0.149, 0.031] size [0.064, 0.031, 0.03]
+  scan: brown box      score 0.51 centre [0.297, 0.157, 0.019] size [0.093, 0.06, 0.047]
+  scan: cube           score 0.08 centre [0.127, -0.01, 0.142] size [0.373, 0.256, 0.15]
+  scan: cube           score 0.09 centre [0.172, -0.211, 0.002] size [0.086, 0.079, 0.001]
+  scan: cube           score 0.37 centre [0.164, -0.049, 0.026] size [0.049, 0.035, 0.027]
+23:31:44.929 [inf][l/object_scene_registration.py] Found object '5e974d72f3554d1382fce0eed0787831' (brown box) with 523 points
+23:31:45.066 [inf][ulation/manipulation_module.py] IK solved position_error=0.0007559500701100111
+23:31:45.069 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:31:45.071 [inf][ectory_task/trajectory_task.py] Executing trajectory on joint_trajectory: 51 points, duration=6.751s
+23:31:51.833 [inf][ectory_task/trajectory_task.py] Trajectory completed task_name=joint_trajectory
+23:31:51.911 [inf][ectory_task/trajectory_task.py] Executing trajectory on joint_trajectory: 333 points, duration=3.310s
+23:31:55.233 [inf][ectory_task/trajectory_task.py] Trajectory completed task_name=joint_trajectory
+23:31:55.271 [war][s/gripper_task/gripper_task.py] Measured joint is outside declared limits joint_name=arm/finger_left normalized=1.0183203778813839 task=b601_dm_gripper value=0.029022130769619438
+23:31:55.447 [inf][ectory_task/trajectory_task.py] Executing trajectory on joint_trajectory: 339 points, duration=3.370s
+23:31:58.833 [inf][ectory_task/trajectory_task.py] Trajectory completed task_name=joint_trajectory
+23:31:58.912 [inf][dimos/agents/annotation.py    ] SKILL pick_object duration_ms=13984.2 message=Pick complete
+  pick_object try 1 (14.0 s): Pick complete {'object_id': '5e974d72f3554d1382fce0eed0787831', 'rank': 0, 'score': 1.0, 'candidates': 1}
+  grasp: tcp at (0.282, 0.145, 0.006), jaw yaw -77 deg; true centre [0.3, 0.15, 0.022]
+  lowest point of the arm's tip body during the pick: {'/link6': [0.285, 0.145, 0.167]}
+  after pick: box_tall at [0.267, 0.143, 0.12], lifted 12.0 cm, gripper 0.0223
+23:31:59.935 [inf][ulation/manipulation_module.py] IK solved position_error=0.0007155569293155783
+23:31:59.938 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:31:59.942 [inf][ectory_task/trajectory_task.py] Executing trajectory on joint_trajectory: 51 points, duration=3.225s
+23:32:03.173 [inf][ectory_task/trajectory_task.py] Trajectory completed task_name=joint_trajectory
+23:32:03.213 [inf][ectory_task/trajectory_task.py] Executing trajectory on joint_trajectory: 413 points, duration=4.113s
+23:32:07.333 [inf][ectory_task/trajectory_task.py] Trajectory completed task_name=joint_trajectory
+23:32:07.843 [inf][ectory_task/trajectory_task.py] Executing trajectory on joint_trajectory: 413 points, duration=4.113s
+23:32:11.963 [inf][ectory_task/trajectory_task.py] Trajectory completed task_name=joint_trajectory
+23:32:12.021 [inf][dimos/agents/annotation.py    ] SKILL place_at duration_ms=12095.2 message=Place complete
+  place_at(0.17, 0.0, 0.036): Place complete
+RESULT b601 box_tall: detected yes ('brown box' score 0.51, error 0.8 cm, 1 with this label); picked yes (try 1, lifted 12.0 cm); placed yes (ends at [0.148, -0.002, 0.023]; Place complete)
+23:32:14.040 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:32:14.044 [inf][ectory_task/trajectory_task.py] Executing trajectory on joint_trajectory: 51 points, duration=3.928s
+23:32:17.983 [inf][ectory_task/trajectory_task.py] Trajectory completed task_name=joint_trajectory
+23:32:18.010 [inf][dimos/agents/annotation.py    ] SKILL go_home duration_ms=3980.2 message=ExecutionResult(COMPLETED, message='', coordinator_result=None, trajectory_status=TrajectoryStatus(state=COMPLETED, progress=1.0, time_elapsed=3.9284047164536995, time_remaining=0.0, error=''))
+  go_home: ExecutionResult(COMPLETED, message='', coordinator_result=None, trajectory_status=TrajectoryStatus(state=COMPLETED, progress=1.0, time_elapsed=3.9284047164536995, time_remaining=0.0, error=''))
+Ultralytics 8.4.14 🚀 Python-3.12.15 torch-2.7.1+cu128 CUDA:0 (NVIDIA GeForce RTX 5070 Laptop GPU, 7747MiB)
+23:32:19.538 [inf][dimos/agents/annotation.py    ] SKILL scan_objects duration_ms=524.0 message=Detected 4 object(s)
+  scan: red can        score 0.27 centre [0.295, -0.15, 0.031] size [0.064, 0.031, 0.03]
+  scan: cube           score 0.08 centre [0.13, -0.013, 0.141] size [0.37, 0.256, 0.157]
+  scan: cube           score 0.08 centre [0.173, -0.211, 0.002] size [0.084, 0.075, 0.001]
+  scan: cube           score 0.31 centre [0.165, -0.048, 0.03] size [0.047, 0.038, 0.023]
+23:32:20.055 [inf][l/object_scene_registration.py] Found object 'fd0003ea82e340899bf1dc841295ff9d' (red can) with 489 points
+23:32:20.183 [inf][ulation/manipulation_module.py] IK solved position_error=0.0007185252223051182
+23:32:20.187 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:32:20.190 [inf][ectory_task/trajectory_task.py] Executing trajectory on joint_trajectory: 51 points, duration=6.898s
+23:32:27.093 [inf][ectory_task/trajectory_task.py] Trajectory completed task_name=joint_trajectory
+23:32:27.207 [inf][ectory_task/trajectory_task.py] Executing trajectory on joint_trajectory: 338 points, duration=3.366s
+23:32:30.583 [inf][ectory_task/trajectory_task.py] Trajectory completed task_name=joint_trajectory
+23:32:30.907 [inf][ectory_task/trajectory_task.py] Executing trajectory on joint_trajectory: 339 points, duration=3.371s
+23:32:34.293 [inf][ectory_task/trajectory_task.py] Trajectory completed task_name=joint_trajectory
+23:32:34.364 [inf][dimos/agents/annotation.py    ] SKILL pick_object duration_ms=14313.8 message=Pick complete
+  pick_object try 1 (14.3 s): Pick complete {'object_id': 'fd0003ea82e340899bf1dc841295ff9d', 'rank': 0, 'score': 1.0, 'candidates': 1}
+  grasp: tcp at (0.289, -0.150, 0.011), jaw yaw -66 deg; true centre [0.3, -0.15, 0.03]
+  lowest point of the arm's tip body during the pick: {'/link6': [0.288, -0.15, 0.167]}
+  after pick: can_small at [0.29, -0.155, 0.1], lifted 10.0 cm, gripper 0.0158
+23:32:35.389 [inf][ulation/manipulation_module.py] IK solved position_error=0.0005617366941810081
+23:32:35.393 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:32:35.397 [inf][ectory_task/trajectory_task.py] Executing trajectory on joint_trajectory: 51 points, duration=4.476s
+23:32:39.883 [inf][ectory_task/trajectory_task.py] Trajectory completed task_name=joint_trajectory
+23:32:39.992 [inf][ectory_task/trajectory_task.py] Executing trajectory on joint_trajectory: 413 points, duration=4.114s
+23:32:44.113 [inf][ectory_task/trajectory_task.py] Trajectory completed task_name=joint_trajectory
+23:32:44.787 [inf][ectory_task/trajectory_task.py] Executing trajectory on joint_trajectory: 413 points, duration=4.115s
+23:32:48.913 [inf][ectory_task/trajectory_task.py] Trajectory completed task_name=joint_trajectory
+23:32:48.963 [inf][dimos/agents/annotation.py    ] SKILL place_at duration_ms=13589.2 message=Place complete
+  place_at(0.17, 0.06, 0.041): Place complete
+RESULT b601 can_small: detected yes ('red can' score 0.27, error 0.5 cm, 1 with this label); picked yes (try 1, lifted 10.0 cm); placed yes (ends at [0.172, 0.054, 0.003]; Place complete)
+23:32:50.983 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+23:32:50.987 [inf][ectory_task/trajectory_task.py] Executing trajectory on joint_trajectory: 51 points, duration=4.115s
+23:32:55.113 [inf][ectory_task/trajectory_task.py] Trajectory completed task_name=joint_trajectory
+23:32:55.155 [inf][dimos/agents/annotation.py    ] SKILL go_home duration_ms=4182.5 message=ExecutionResult(COMPLETED, message='', coordinator_result=None, trajectory_status=TrajectoryStatus(state=COMPLETED, progress=1.0, time_elapsed=4.114631477956867, time_remaining=0.0, error=''))
+  go_home: ExecutionResult(COMPLETED, message='', coordinator_result=None, trajectory_status=TrajectoryStatus(state=COMPLETED, progress=1.0, time_elapsed=4.114631477956867, time_remaining=0.0, error=''))
+[session] stopping
+23:32:56.156 [inf][ation/worker_manager_python.py] Shutting down all workers...
+23:32:56.157 [inf][/coordination/python_worker.py] Worker stopping module... module=HeuristicGraspModule module_id=5 worker_id=5
+23:32:56.157 [inf][/coordination/python_worker.py] Worker stopping module... module=ManipulationSkills module_id=3 worker_id=4
+23:32:56.157 [inf][/coordination/python_worker.py] Worker stopping module... module=ManipulationModule module_id=2 worker_id=3
+23:32:56.157 [inf][ulation/manipulation_module.py] Stopping ManipulationModule
+23:32:56.157 [inf][/coordination/python_worker.py] Worker stopping module... module=BenchProbe module_id=7 worker_id=2
+23:32:56.158 [inf][/coordination/python_worker.py] Worker stopping module... module=PickAndPlaceModule module_id=4 worker_id=0
+23:32:56.158 [inf][/coordination/python_worker.py] Worker stopping module... module=ObjectSceneRegistrationModule module_id=6 worker_id=1
+23:32:56.158 [inf][/coordination/python_worker.py] Worker module stopped. module=HeuristicGraspModule module_id=5 worker_id=5
+23:32:56.159 [inf][/coordination/python_worker.py] Worker module stopped. module=ManipulationSkills module_id=3 worker_id=4
+23:32:56.160 [inf][/coordination/python_worker.py] Worker module stopped. module=PickAndPlaceModule module_id=4 worker_id=0
+23:32:56.160 [inf][/coordination/python_worker.py] Worker module stopped. module=BenchProbe module_id=7 worker_id=2
+23:32:56.161 [inf][/coordination/python_worker.py] Worker stopping module... module=MujocoSimModule module_id=1 worker_id=2
+23:32:56.174 [inf][ation/engines/mujoco_engine.py] disconnect() cls=MujocoEngine
+23:32:56.200 [inf][ation/engines/mujoco_engine.py] sim loop stopped cls=MujocoEngine
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_904b26ac2d14_pos'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_904b26ac2d14_vel'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_904b26ac2d14_eff'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_904b26ac2d14_pos_t'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_904b26ac2d14_vel_t'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_904b26ac2d14_grp'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_904b26ac2d14_imu'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_904b26ac2d14_kp_t'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_904b26ac2d14_kd_t'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_904b26ac2d14_tau_t'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_904b26ac2d14_seq'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_904b26ac2d14_ctl'
+23:32:56.215 [inf][/coordination/python_worker.py] Worker module stopped. module=MujocoSimModule module_id=1 worker_id=2
+23:32:56.353 [err][re/manipulators/sim/adapter.py] MuJoCo joint state stopped updating shm_key=904b26ac2d14
+23:32:56.354 [inf][itor/world_obstacle_monitor.py] World obstacle monitor stopped
+23:32:56.354 [inf][nning/monitor/world_monitor.py] All monitors stopped
+23:32:56.354 [war][ulation/manipulation_module.py] Skipping incomplete model state missing_joints=['arm/joint1', 'arm/joint2', 'arm/joint3', 'arm/joint4', 'arm/joint5', 'arm/joint6']
+23:32:56.354 [war][ulation/manipulation_module.py] Skipping incomplete model state missing_joints=['arm/joint1', 'arm/joint2', 'arm/joint3', 'arm/joint4', 'arm/joint5', 'arm/joint6']
+23:32:56.357 [inf][/coordination/python_worker.py] Worker module stopped. module=ManipulationModule module_id=2 worker_id=3
+23:32:56.362 [inf][ption/experimental/objectDB.py] ObjectDB cleared
+23:32:56.363 [inf][l/object_scene_registration.py] ObjectSceneRegistrationModule stopped
+23:32:56.367 [inf][/coordination/python_worker.py] Worker module stopped. module=ObjectSceneRegistrationModule module_id=6 worker_id=1
+23:32:56.367 [inf][/coordination/python_worker.py] Worker stopping module... module=ArmTwistCoordinator module_id=0 worker_id=1
+23:32:56.367 [inf][dimos/control/coordinator.py  ] Stopping ControlCoordinator...
+23:32:56.373 [inf][dimos/control/tick_loop.py    ] TickLoop stopped
+23:32:56.374 [inf][dimos/control/coordinator.py  ] Disconnected hardware arm
+23:32:56.375 [inf][dimos/control/coordinator.py  ] ControlCoordinator stopped
+23:32:56.375 [inf][/coordination/python_worker.py] Worker module stopped. module=ArmTwistCoordinator module_id=0 worker_id=1
+23:32:56.565 [inf][ation/worker_manager_python.py] All workers shut down
+[session] stopped
