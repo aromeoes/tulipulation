@@ -61,13 +61,13 @@ def state_dir() -> Path:
 # `mount_z` the height of the arm's origin above the table; `gripper_joint` the coordinator's gripper joint.
 ARMS = [
     {"id": "b601", "name": "Seeed B601-DM", "model": "b601", "sim": True, "mount_z": 0.0,
-     "tcp": {"link": "link6", "xyz": [0.0, 0.0, 0.15539], "rpy": [0.0, 0.0, 0.0]}, "gripper_joint": "arm/finger_left",
+     "tcp": {"link": "link6", "xyz": [0.0, 0.0, 0.15539], "rpy": [0.0, 0.0, 0.0]}, "gripper_joint": "arm/finger_left", "dof": 6,
      # the B601's first three joints turn at 0.2 rad/s at most: a slower jog stays on its axis (docs/build-notes.md)
      "jog": {"lin": 0.025, "ang": 0.3}},
     {"id": "xarm7", "name": "UFACTORY xArm7", "model": "xarm7", "sim": True, "mount_z": 0.0,
-     "tcp": {"link": "link_tcp", "xyz": [0.0, 0.0, 0.0], "rpy": [0.0, 0.0, 0.0]}, "gripper_joint": "arm/gripper", "jog": {"lin": 0.06, "ang": 0.5}},
+     "tcp": {"link": "link_tcp", "xyz": [0.0, 0.0, 0.0], "rpy": [0.0, 0.0, 0.0]}, "gripper_joint": "arm/gripper", "gripper_asset": "drive_joint", "dof": 7, "jog": {"lin": 0.06, "ang": 0.5}},
     {"id": "openyam", "name": "OpenYAM", "model": "openyam", "sim": True, "mount_z": 0.0764,
-     "tcp": {"link": "arm_tcp", "xyz": [0.0, 0.0, 0.0], "rpy": [0.0, 1.5707963, 0.0]}, "gripper_joint": "arm/joint7", "jog": {"lin": 0.05, "ang": 0.5}},
+     "tcp": {"link": "tcp", "xyz": [0.0, 0.0, 0.0], "rpy": [0.0, 0.0, 0.0]}, "gripper_joint": "arm/joint7", "dof": 6, "jog": {"lin": 0.05, "ang": 0.5}},
 ]
 #: The bench as tulipulation/bench.py builds it (kept in step by tests/stories/test_slice4.py).
 SCENE = {
@@ -101,6 +101,7 @@ CAMERAS = [
     {"id": "d405", "name": "RealSense D405", "model": "d405"},
     {"id": "gemini2", "name": "Orbbec Gemini 2", "model": "gemini2"},
     {"id": "uvc", "name": "USB camera", "model": "uvc32"},
+    {"id": "other", "name": "Other camera", "model": None},
 ]
 
 

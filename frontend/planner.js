@@ -41,7 +41,8 @@
     G.handle.position.set(pose.position[0], pose.position[1], pose.position[2]); W.world.localToWorld(G.handle.position);
     G.handle.quaternion.copy(W.world.quaternion).multiply(new T.Quaternion(pose.orientation[0], pose.orientation[1], pose.orientation[2], pose.orientation[3]));
   }
-  function ghostJoints(names, positions) { G.names = names; G.q = positions.slice(); for (var i = 0; i < names.length; i++) G.ghost.setQ(names[i].split('/').pop(), positions[i]); }
+  function assetJoint(arm, name) { return arm.joints[name] ? name : name.split('/').pop(); }
+  function ghostJoints(names, positions) { G.names = names; G.q = positions.slice(); for (var i = 0; i < names.length; i++) G.ghost.setQ(assetJoint(G.ghost, names[i]), positions[i]); }
   function clearLine() { if (G && G.line) { W.scene.remove(G.line); G.line.geometry.dispose(); G.line = null; } }
   function note() { ui(); }
   function targetChanged() { pl.plan = null; clearLine(); if (!pl.anim) pl.status = 'Ready'; pl.evalDirty = true; note(); evaluate(); }
@@ -124,7 +125,7 @@
     if (box.dataset.arm === C.proj.arm && box.children.length === G.names.length) { ui(); return; }
     box.innerHTML = ''; box.dataset.arm = C.proj.arm;
     G.names.forEach(function (name, i) {
-      var J = W.arm.joints[name.split('/').pop()], lim = J ? [J.j.lower, J.j.upper] : [-3.14, 3.14];
+      var J = W.arm.joints[assetJoint(W.arm, name)], lim = J ? [J.j.lower, J.j.upper] : [-3.14, 3.14];
       var row = el('div', 'vrow'), lab = el('label', 'muted', name.split('/').pop()), r = document.createElement('input');
       r.type = 'range'; r.min = lim[0]; r.max = lim[1]; r.step = 0.01; r.id = 'pl-j' + i; lab.htmlFor = r.id; r.value = G.q[i];
       r.addEventListener('input', function () { var q = G.q.slice(); q[i] = +r.value; pl.target = 'joints'; pl.jointTarget = q; ghostJoints(G.names, q); targetChanged(); });

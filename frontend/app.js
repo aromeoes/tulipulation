@@ -184,8 +184,8 @@
       cam.position.set(ctr.x + dist * 0.66, ctr.y + dist * 0.36, ctr.z + dist * 0.66); cam.lookAt(ctr);
       disc.scale.setScalar(sph.radius * 1.5);
       k.arm = arm; k.scene = s; k.cam = cam; k.up = up; k.drawn = false;
-      var a = ARMS.find(function (x) { return x.model === model; }); if (!a) return; a.dof = d.meta.dof; a.reach = d.meta.reach;
-      var dd = canvas.closest('.arm').querySelector('.d'); if (dd) dd.textContent = d.meta.dof + ' DOF · ' + Math.round(d.meta.reach * 100) * 10 + ' mm';
+      var a = ARMS.find(function (x) { return x.model === model; }), dof = (a && a.dof) || d.meta.dof; if (!a || !/^arm:/.test(id)) return; a.reach = d.meta.reach;
+      var dd = canvas.closest('.arm').querySelector('.d'); if (dd) dd.textContent = dof + ' DOF · ' + Math.round(d.meta.reach * 100) * 10 + ' mm';
     }).catch(function () { var dd = canvas.closest('.arm').querySelector('.d'); if (dd) dd.textContent = 'model not available'; });
   }
   function preview(key, model, found) {
@@ -204,7 +204,7 @@
     ARMS.forEach(function (a) {
       var b = el('button', 'arm'); b.type = 'button'; b.dataset.arm = a.id; b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(a.id === draft.arm));
       b.appendChild(preview('arm:' + a.id, a.model, a.found));
-      var i = el('div', 'i'); i.appendChild(el('span', 'n', a.name)); i.appendChild(el('span', 'd', a.dof ? a.dof + ' DOF · ' + Math.round(a.reach * 100) * 10 + ' mm' : ' ')); b.appendChild(i);
+      var i = el('div', 'i'); i.appendChild(el('span', 'n', a.name)); i.appendChild(el('span', 'd', a.dof && a.reach ? a.dof + ' DOF · ' + Math.round(a.reach * 100) * 10 + ' mm' : ' ')); b.appendChild(i);
       b.addEventListener('click', function () { draft.arm = a.id; document.querySelectorAll('#arms .arm').forEach(function (x) { x.setAttribute('aria-checked', String(x === b)); }); summary(); });
       hover(b, 'arm:' + a.id); $('arms').appendChild(b);
     });
@@ -367,6 +367,28 @@
     ph.appendChild(mx); ph.appendChild(cl);
     ph.addEventListener('pointerdown', function (e) { if (e.target.closest('button,select,input')) return; startDrag(id, e); });
   });
+  /* a camera's mount: where it sits on the gripper or on the table. The simulated camera is placed from these six
+     numbers when the blueprint starts, so applying a change restarts the project. */
+  function mountMenu(i, anchor) {
+    if (!proj || !proj.cameras[i]) return; var m = Object.assign({}, proj.cameras[i].mount), grip = m.parent === 'gripper', dirty = false;
+    openMenu(anchor, function (pop) {
+      pop.classList.add('pop'); pop.dataset.mount = i; pop.appendChild(el('span', 'hd', camOf(proj.cameras[i].type).name + ' mount'));
+      function row(label, node) { var r = el('label', 'mrow'); r.appendChild(el('span', 'muted', label)); r.appendChild(node); pop.appendChild(r); }
+      var sel = document.createElement('select'); sel.dataset.field = 'parent'; [['gripper', 'Gripper'], ['table', 'Table (fixed)']].forEach(function (o) { var op = document.createElement('option'); op.value = o[0]; op.textContent = o[1]; sel.appendChild(op); });
+      sel.value = m.parent; sel.addEventListener('change', function () { proj.cameras[i].draft = sel.value === 'gripper' ? defMount(0) : defMount(i || 1); closeMenu(); mountMenu2(i, anchor, proj.cameras[i].draft); });
+      row('Attached to', sel);
+      [['fwd', grip ? 'Ahead of the fingertips, cm' : 'In front of the base, cm', 0.5], ['left', 'To the left, cm', 0.5], ['up', grip ? 'Above the gripper, cm' : 'Above the table, cm', 0.5], ['tilt', 'Tilt down, °', 1], ['pan', 'Pan left, °', 1], ['roll', 'Roll, °', 1]].forEach(function (f) {
+        var n = document.createElement('input'); n.type = 'number'; n.step = f[2]; n.value = m[f[0]]; n.dataset.field = f[0]; n.addEventListener('input', function () { var v = parseFloat(n.value); if (isFinite(v)) { m[f[0]] = v; dirty = true; ap.disabled = false; } }); row(f[1], n);
+      });
+      var ap = el('button', 'btn pri', 'Apply and restart'); ap.type = 'button'; ap.dataset.act = 'apply'; ap.disabled = !mountMenu.pending; ap.style.justifyContent = 'center';
+      ap.addEventListener('click', function () { closeMenu(); mountMenu.pending = false; proj.cameras[i].mount = m; delete proj.cameras[i].draft; saveProject({ cameras: proj.cameras.map(function (c) { return { type: c.type, mount: c.mount }; }) }).then(function () { tulip.relaunch(); }); });
+      pop.appendChild(ap);
+      var rs = el('button', '', 'Reset to the default'); rs.type = 'button'; rs.addEventListener('click', function () { closeMenu(); mountMenu2(i, anchor, defMount(grip ? 0 : (i || 1))); }); pop.appendChild(rs);
+      pop.appendChild(el('span', 'muted', 'Changing a mount restarts the project.'));
+    });
+  }
+  function mountMenu2(i, anchor, mount) { var keep = proj.cameras[i].mount; proj.cameras[i].mount = mount; mountMenu.pending = true; mountMenu(i, anchor); proj.cameras[i].mount = keep; }
+  document.querySelectorAll('.mnt').forEach(function (b) { b.addEventListener('click', function () { mountMenu.pending = false; mountMenu(+b.dataset.cam, b); }); });
   function find(id) { for (var c = 0; c < layout.length; c++) for (var i = 0; i < layout[c].items.length; i++) if (layout[c].items[i].id === id) return { c: c, i: i }; return null; }
   function removePanel(id) { var at = find(id); if (!at) return; layout[at.c].items.splice(at.i, 1); if (!layout[at.c].items.length) layout.splice(at.c, 1); if (layout.length && !layout.some(function (c) { return c.w === null; })) layout.reduce(function (a, b) { return a.w > b.w ? a : b; }).w = null; }
   function renderDock() {
@@ -548,7 +570,7 @@
 
     /** Joint positions by DimOS name ("arm/joint1"): the drawn arm follows them. */
     function setJoints(names, positions) {
-      for (var i = 0; i < names.length; i++) { var n = names[i].split('/').pop(); arm.setQ(armInfo.joint_map && armInfo.joint_map[n] || n, positions[i] * (armInfo.joint_scale && armInfo.joint_scale[n] || 1)); }
+      for (var i = 0; i < names.length; i++) { var full = names[i], n = full === armInfo.gripper_joint && armInfo.gripper_asset ? armInfo.gripper_asset : arm.joints[full] ? full : full.split('/').pop(); arm.setQ(n, positions[i]); }
     }
     var wp = new T.Vector3(), wq = new T.Quaternion(), wqi = new T.Quaternion(), eu = new T.Euler();
     /** The planning tip in the world frame (metres, degrees), from the drawn arm. */
