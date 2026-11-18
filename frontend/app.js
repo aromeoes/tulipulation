@@ -47,6 +47,7 @@
         if (has('plan_to_joints')) mods.planner = m.id;
         if (has('go_home') && has('move_to_joints')) mods.skills = m.id;
         if (has('pick_object')) mods.pick = m.id;
+        if (has('preview_grasps')) mods.grasps = m.id;
         if (has('get_detected_objects')) mods.scene = m.id;
         if (has('scene_path')) mods.sim = m.id;
         if (m['class'] === 'EpisodeMonitorModule') mods.episodes = m.id;
@@ -530,8 +531,9 @@
         else if (n.tagName === 'rect') c.fillRect(+n.getAttribute('x') || 0, +n.getAttribute('y') || 0, +n.getAttribute('width'), +n.getAttribute('height'));
       });
       var tex = new T.CanvasTexture(cv); tex.anisotropy = main.capabilities.getMaxAnisotropy(); tex.generateMipmaps = true; tex.minFilter = T.LinearMipmapLinearFilter;
-      var mat = new T.MeshStandardMaterial({ color: FLOOR.clone().multiplyScalar(1.4), roughness: 0.96, metalness: 0, alphaMap: tex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-      [[0.50, -1.20, 0.95], [1.80, 0.40, 0.5], [0.30, 1.50, 0.5], [-1.55, 0.55, 0.5]].forEach(function (p) {
+      var mat = new T.MeshStandardMaterial({ color: FLOOR.clone().multiplyScalar(1.58), roughness: 0.96, metalness: 0, alphaMap: tex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+      // the first two are wholly in view from the default camera (beyond the table: nearer floor is hidden by it)
+      [[-0.50, 2.40, 0.70], [-2.05, 0.95, 0.5], [0.50, -1.20, 0.95], [1.90, 0.40, 0.5]].forEach(function (p) {
         var m = new T.Mesh(new T.PlaneGeometry(p[2], p[2] * vb[3] / vb[2]), mat); m.position.set(p[0], p[1], -0.739); m.receiveShadow = true; m.renderOrder = 1; world.add(m);
       });
     }).catch(function () {});

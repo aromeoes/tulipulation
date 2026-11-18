@@ -21,7 +21,10 @@
       if (info.tcp && ghost.links[info.tcp.link]) { gtcp.position.fromArray(info.tcp.xyz); gtcp.rotation.set(info.tcp.rpy[0], info.tcp.rpy[1], info.tcp.rpy[2], 'ZYX'); ghost.links[info.tcp.link].add(gtcp); } else ghost.root.add(gtcp);
       var handle = new T.Object3D(); world.scene.add(handle);
       var gizmos = ['translate', 'rotate'].map(function (mode) {
-        var g = new T.TransformControls(world.cam, world.main.domElement); g.attach(handle); g.setMode(mode); g.setSpace('world'); g.setSize(mode === 'translate' ? 0.8 : 0.5); g.visible = false; g.enabled = false; world.scene.add(g);
+        var g = new T.TransformControls(world.cam, world.main.domElement); g.attach(handle); g.setMode(mode); g.setSpace('world'); g.setSize(mode === 'translate' ? 0.8 : 1.15); g.visible = false; g.enabled = false; world.scene.add(g);
+        // the rings sit outside the arrows so that each can be grabbed; the free-turn ball and the view ring of
+        // three.js's rotate handle would lie over the arrows, so they are taken out
+        if (mode === 'rotate' && g.children[0] && g.children[0].picker) ['picker', 'gizmo'].forEach(function (part) { var grp = g.children[0][part].rotate; grp.children.filter(function (c) { return c.name === 'XYZE' || c.name === 'E'; }).forEach(function (c) { grp.remove(c); }); });
         g.addEventListener('dragging-changed', function (e) { world.orbit.enabled = !e.value; });
         g.addEventListener('objectChange', function () { pl.target = 'pose'; targetChanged(); });
         return g;

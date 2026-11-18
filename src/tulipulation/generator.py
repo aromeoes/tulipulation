@@ -154,7 +154,10 @@ def build(project: dict[str, Any]) -> Blueprint:
             ObjectSceneRegistrationModule,
         )
 
+        from tulipulation.grasp_preview import GraspPreview
+
         parts += [
+            GraspPreview.blueprint(),
             PickAndPlaceModule.blueprint(planning_frame="world", robot=arm.model),
             # DimOS's stock grasp provider, aimed with the arm's gripper measurements.
             HeuristicGraspModule.blueprint(**arm.grasp_aim),

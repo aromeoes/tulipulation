@@ -114,6 +114,8 @@ input::placeholder,textarea::placeholder{color:var(--faint)}
 .ovl{position:absolute;left:8px;bottom:8px;z-index:2;height:22px;padding:0 9px;border-radius:4px;background:rgba(0,0,0,.62);color:#fff;font-size:11.5px}
 .ovl:hover{background:rgba(0,0,0,.8)}
 .ovl[aria-pressed="true"]{background:var(--accent);color:var(--on-accent)}
+.btn.lyr{height:22px;font-size:12px;padding:0 8px;flex:none}
+.btn.lyr[aria-pressed="true"]{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
 .loading{position:absolute;inset:0;display:grid;place-items:center;color:var(--muted);z-index:1;text-align:center;padding:12px}
 
 /* teleop */
@@ -415,7 +417,7 @@ body{padding:0}
       <div class="pb" id="pose-list"></div>
     </section>
     <section class="panel" data-id="view" data-title="3D view">
-      <div class="ph"><span class="t">3D view</span><span class="s" id="view-sub">MuJoCo state</span><span class="sp"></span></div>
+      <div class="ph"><span class="t">3D view</span><span class="s" id="view-sub">MuJoCo state</span><span class="sp"></span><button class="btn lyr" id="obs-clear" hidden title="Take the scanned objects out of the planner's world again">Clear</button><button class="btn lyr" id="obs-sync" hidden title="DimOS's refresh_obstacles: put the scanned objects into the planner's world">Add scanned</button><button class="btn lyr" id="obs-toggle" aria-pressed="false" title="Draw what the planner believes is in the way">Planner obstacles</button><button class="btn lyr" id="grasp-btn" title="Show how the arm would grasp a scanned object">Grasps</button></div>
       <div class="viewbox" id="mainbox"><canvas id="main"></canvas><div class="loading" id="main-load">Loading the scene…</div></div>
     </section>
     <section class="panel" data-id="teleop" data-title="Teleop">
@@ -603,6 +605,7 @@ body{padding:0}
 <script src="cloud.js"></script>
 <script src="headset.js"></script>
 <script src="calibrate.js"></script>
+<script src="layers.js"></script>
 <script type="module" src="bus.js"></script>
 </body>
 </html>

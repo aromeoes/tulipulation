@@ -221,6 +221,16 @@ class PlannerDoor(ManipulationModule):
             out.append(item)
         return {"obstacles": out, "perception": self._world_monitor.get_perception_status()}
 
+    @rpc
+    def door_detections(self) -> list[dict[str, Any]]:
+        """The scanned objects the planner has been told about (id, name, centre, size, whether it is an obstacle)."""
+        return self._world_monitor.list_cached_detections() if self._world_monitor is not None else []
+
+    @rpc
+    def door_clear_obstacles(self) -> int:
+        """Take the scanned objects out of the planning world again."""
+        return int(self._world_monitor.clear_perception_obstacles()) if self._world_monitor is not None else 0
+
     _door_grasps: dict[str, Any] | None = None
     _door_grasp_seq: int = 0
 

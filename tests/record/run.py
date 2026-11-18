@@ -48,9 +48,11 @@ PLAN: dict[str, tuple[list[str], str, str, str]] = {
     "V1": (["test_V1_camera_panel", "test_V1_H6_H7"], "B601", "One camera panel with a live picture, then a project with three cameras and three live panels.", "auto"),
     "V2": (["test_V2_3d_view"], "B601", "The 3D view orbits and zooms, and the drawn arm follows the joint state while it is jogged.", "auto"),
     "V3": (["test_V3_panels"], "B601", "Panels are minimised, maximised, closed and brought back, resized by a splitter and dragged onto another panel.", "auto"),
+    "V4": (["test_V4_planner"], "B601", "The Planner obstacles switch draws the planning world's obstacles as amber outlines with ids, exactly where DimOS's planner has them; after a scan they appear once DimOS's refresh_obstacles is asked (the Add scanned button), and a block moved without a new scan leaves its obstacle behind.", "auto"),
+    "V5": (["test_V5_grasp"], "B601", "The grasp provider's ranked proposals are drawn on the block before the arm moves, on demand from the Grasps menu and when a pick starts, the best one marked; count and poses match what the provider returned and they clear afterwards.", "auto"),
     "T1": (["test_T1_keyboard"], "B601", "W A S D Q E move the hand along the three axes; with Shift the same keys turn it.", "auto"),
     "T2": (["test_T2_gripper"], "B601", "[ and ] open and close the gripper; closed on the block, it lifts the block.", "auto"),
-    "T3": (["test_T3_plan"], "B601", "The target handle is dragged, the ghost arm shows feasible and infeasible, then Plan, Preview, Execute, Cancel and Clear plan on DimOS's planner.", "auto"),
+    "T3": (["test_T3_plan"], "B601", "The target is dragged with the arrows and turned with a ring of the handle; the ghost arm shows feasible and infeasible; Plan, Preview, Execute, Cancel and Clear plan run on DimOS's planner, and the hand ends turned as the target was.", "auto"),
     "T4": (["test_T4_headset_page", "test_T4_controller"], "B601", "Built; with controller data sent the way the headset page sends it, the arm follows with the grip held, the trigger works the gripper and B / Y start, stop and discard an episode. Not yet tried with a real headset.", "qa"),
     "T5": (["test_T5_save_a_pose"], "B601", "A pose is saved, the arm is moved away, Go brings it back; Home is in the list.", "auto"),
     "E1": (["test_E1_record"], "B601", "Record episode turns the whole app to RECORDING with Finish and Discard in reach; Discard drops it.", "auto"),
@@ -64,7 +66,7 @@ PLAN: dict[str, tuple[list[str], str, str, str]] = {
     "A2": (["test_A2_what_do_you_see"], "B601", "The agent scans with the camera and lists what it sees; with the can taken off the table the answer no longer has it.", "auto"),
     "A3": (["test_A3_pick_and_place"], "B601", "\"Pick up the block\", then \"Put it in the bin\": the block ends in the bin.", "auto"),
     "A4": (["test_A4_stock_skills"], "B601", "The calls shown in the chat are DimOS's own skills (scan_objects, pick_object, place_at and the others).", "auto"),
-    "A5": (["test_A5_every_skill"], "B601", "The agent runs the skills the blueprint has, one after another; query, look_out_for and stop_looking_out are not in the blueprint.", "partly"),
+    "A5": (["test_A5_every_skill"], "B601", "The agent runs all 17 skills once with a visible answer; query, look_out_for and stop_looking_out come with the project's watch setting and, because the lookout model does not fit beside the pick detector on this 8 GB GPU, are run in a second run of the project without the pick skills.", "auto"),
     "C1": (["test_C1_sign_in"], "none", "Built on DimOS's device login; the panel's states are shown (signed in, signed out, a code to enter) without requesting a code. Waiting for the owner's sign-in test.", "qa"),
     "C2": (["test_C2_upload"], "none", "Built; upload buttons are off when signed out, and the row shows progress and \"in cloud\" for the states the gateway reports. Nothing was uploaded.", "qa"),
     "C3": (["test_C3_view"], "none", "Built; View in Dimensional Cloud is off until a recording is in the cloud, then opens its link. Nothing was uploaded.", "qa"),
@@ -130,7 +132,7 @@ def report(log: str) -> int:
             complete = all(any(name.startswith(check) for name in mine) for check in checks)
             if failed or not complete:
                 entry["status"] = "fail" if kind == "auto" else kind
-                entry["note"] = "Its check failed: " + (reason(log, failed[0]) if failed else "not every check ran") + " The video shows what happened."
+                entry["note"] = "Its check failed: " + (reason(log, failed[0]) if failed else "not every check of this story ran.") + " The video shows what happened."
             elif kind == "auto":
                 entry["status"] = "pass" if video else "fail"
                 if not video:

@@ -10,7 +10,7 @@ import time
 
 import pytest
 
-from conftest import APP, OUT, SCREENS, api, call, cut_wait, ensure_calibrated, open_project, point, scene_rect, story_project, wait_until
+from conftest import APP, OUT, SCREENS, api, call, cut_wait, pause, resume, ensure_calibrated, open_project, point, rotation_between, scene_rect, story_project, wait_until
 
 
 def door(dimos, name, *args):
@@ -118,6 +118,60 @@ def test_T3_plan_with_a_handle_on_the_gripper(planner, dimos):
     wait_idle(dimos, 60)
     reached = tip(dimos)
     assert math.dist(reached, target) < 0.012, f"the arm ended at {reached}, target {target}"
+    page.wait_js("tulip.planner.state.status === 'Ready' && !tulip.planner.state.plan", 10)
+    # turn the target with a ring of the handle, with the mouse: the target is evaluated, planned and executed turned
+    def ring_arc(plane: str, start: float, sweep: float) -> list[list[float]]:
+        """Screen points along a ring of the turn handle ('xz' is the ring about the vertical axis)."""
+        return page.js("""((plane, start, sweep) => { const w = tulip.world(), g = tulip.planner.ghost(), T = THREE; const rect = w.main.domElement.getBoundingClientRect();
+            const R = g.handle.position.distanceTo(w.cam.position) * Math.min(1.9 * Math.tan(Math.PI * w.cam.fov / 360) / w.cam.zoom, 7) / 7 * g.gizmos[1].size;
+            const at = a => { const c = R * Math.cos(a), s = R * Math.sin(a); const v = plane === 'xz' ? new T.Vector3(c, 0, s) : plane === 'xy' ? new T.Vector3(c, s, 0) : new T.Vector3(0, c, s);
+              const p = g.handle.position.clone().add(v).project(w.cam); return [rect.left + (p.x + 1) / 2 * rect.width, rect.top + (1 - p.y) / 2 * rect.height] };
+            return [...Array(13)].map((_, k) => at(start + sweep * k / 12)) })(%s, %s, %s)""" % (json.dumps(plane), start, sweep))
+
+    before_turn = page.js("tulip.planner.handlePose()")
+    turned = None
+    tried = []
+    # the ring about the vertical axis first, on the side away from the arrows; then the other way and the other rings
+    for plane, start_angle, sweep in (("xz", math.pi * 1.25, 0.5), ("xz", math.pi * 1.25, -0.5), ("xy", math.pi * 0.75, 0.4), ("yz", math.pi * 0.75, 0.4), ("xy", math.pi * 0.75, -0.4), ("yz", math.pi * 0.75, -0.4)):
+        page.js(f"tulip.planner.setHandle({json.dumps(before_turn)})")
+        arc = ring_arc(plane, start_angle, sweep)
+        if turned is None and not tried:
+            point(page, {"x": arc[0][0] - 16, "y": arc[0][1] - 16, "w": 32, "h": 32}, 2.5, "turn the target with a ring")
+        page.mouse("mouseMoved", arc[0][0], arc[0][1])
+        page.pump(0.3)
+        page.mouse("mousePressed", arc[0][0], arc[0][1], button="left", clickCount=1)
+        for x, y in arc[1:]:
+            page.mouse("mouseMoved", x, y, button="left", buttons=1)
+            time.sleep(0.04)
+        page.mouse("mouseReleased", arc[-1][0], arc[-1][1], button="left", clickCount=1)
+        page.wait_js("!tulip.planner.state.evalBusy && tulip.planner.state.feasible !== null", 10)
+        now = page.js("tulip.planner.handlePose()")
+        axis, turned_by = rotation_between(before_turn["orientation"], now["orientation"])
+        moved = math.dist(now["position"], before_turn["position"])
+        feasible = page.js("document.getElementById('pl-feas').textContent") == "feasible"
+        tried.append({"ring": plane, "sweep": sweep, "turned_deg": round(turned_by, 1), "about": [round(v, 2) for v in axis], "moved_m": round(moved, 4), "feasible": feasible})
+        # whichever ring the pointer was on: a turn about one of the world's axes, and no move
+        assert turned_by > 8 and max(abs(v) for v in axis) > 0.95, f"dragging a ring turned the target by {turned_by:.1f} degrees about {axis}"
+        assert moved < 0.003, "turning the target also moved it"
+        if feasible:
+            turned = now
+            break
+    (OUT / "T3_turn_tries.json").write_text(json.dumps(tried, indent=1))
+    assert turned is not None, f"no turned target was reachable: {tried}"
+    evaluated = door(dimos, "door_evaluate_pose", turned, page.js("tulip.planner.ghost().q.slice()"))
+    assert evaluated["feasible"]
+    point(page, "#pl-feas", 2.0, "the turned target is evaluated")
+    page.click("#pl-plan")
+    page.wait_js("tulip.planner.state.status !== 'Planning'", 30)
+    assert page.js("tulip.planner.state.status") == "Planned", page.js("tulip.planner.state.status")
+    page.click("#pl-exec")
+    wait_until(lambda: door(dimos, "door_status")["state"] == "EXECUTING" or rotation_between(door(dimos, "door_status")["tip"]["orientation"], turned["orientation"])[1] < 2, 10, "the turn to start")
+    wait_idle(dimos, 60)
+    ended = door(dimos, "door_status")["tip"]
+    assert rotation_between(ended["orientation"], turned["orientation"])[1] < 3, f"the hand did not end at the turned target: {ended['orientation']} vs {turned['orientation']}"
+    assert rotation_between(ended["orientation"], upright)[1] > 8 and math.dist(ended["position"], target) < 0.012
+    (OUT / "T3_turn.json").write_text(json.dumps({"turned_by_deg": round(turned_by, 1), "about": axis, "hand_orientation": ended["orientation"]}, indent=1))
+    point(page, scene_rect(page, "arm") or "#mainbox", 2.5, f"the hand ends turned {turned_by:.0f} degrees")
     page.wait_js("tulip.planner.state.status === 'Ready' && !tulip.planner.state.plan", 10)
     # Cartesian mode also plans (the tip goes straight)
     page.js("(() => { const s = document.getElementById('pl-mode'); s.value = 'cart'; s.dispatchEvent(new Event('change')) })()")
@@ -350,14 +404,21 @@ def test_A5_every_skill_once(agent_project, dimos):
             if entry["kind"] == "result" and entry.get("tool") in used and not used[entry["tool"]]:
                 used[entry["tool"]] = entry["text"][:200]
         point(page, "#chat .call:not(.res) >>last", 2.0, "skills run one after another")
-    # query, look_out_for and stop_looking_out come with the project's "watch" setting: DimOS's PerceiveLoopSkill
-    # (a moondream model on this machine) and TemporalMemory (which asks OpenAI about the picture while it runs)
+    # query, look_out_for and stop_looking_out come with the "watch" feature: DimOS's TemporalMemory (it asks OpenAI
+    # about the picture while it runs) and PerceiveLoopSkill (a moondream model on this machine, about 4.5 GB of GPU
+    # memory). On this 8 GB GPU that model does not fit beside the pick skills' detector, so this part runs the
+    # project with the watching skills and without the pick skills; the page follows that run by itself.
     project = story_project()
-    api("PUT", f"projects/{project['id']}", {"watch": True})
+    launch = api("POST", f"projects/{project['id']}/activate", {"features": {"watch": True, "perception": False}})
     watch: dict = {}
     try:
-        page.js("tulip.relaunch()")
-        cut_wait(page, "tulip.ready && tulip.mods().agent", 400, "the project to restart with the watching skills")
+        pause()
+        dimos.stop()
+        wait_until(lambda: not dimos.active().get("running"), 60, "the project to stop")
+        call("POST", "apps/@launcher/launch", {"blueprint": launch["blueprint"], "config": launch["config"]})
+        wait_until(lambda: dimos.active().get("running") and (dimos.active().get("launch") or {}).get("phase") in (None, "running"), 300, "the run with the watching skills")
+        page.wait_js("tulip.ready && tulip.mods().agent && tulip.followed", 300, "the page to follow the new run")
+        resume()
         wait_until(lambda: set(A5_WATCH) <= {s["name"] for s in call("GET", "gateways/dimos/active/skills")["skills"]}, 120, "the watching skills")
         available |= {s["name"] for s in call("GET", "gateways/dimos/active/skills")["skills"]}
         page.wait_js("tulip.live.images[0] > 3", 60)
@@ -374,18 +435,23 @@ def test_A5_every_skill_once(agent_project, dimos):
                 if entry["kind"] == "result" and entry.get("tool") in used and not used[entry["tool"]]:
                     used[entry["tool"]] = entry["text"][:300]
             point(page, "#chat .call:not(.res) >>last", 2.5, "watching the camera")
-        # the lookout reports back by itself when the camera shows a red can
-        seen = dimos.rpc("agentchat", "chat_since", 0)["count"]
+        # the lookout reports back by itself when the camera shows a red can (it can be within the same turn)
+        def reported():
+            entries = dimos.rpc("agentchat", "chat_since", 0)["entries"]
+            last = max(i for i, e in enumerate(entries) if e["kind"] == "human" and "['red can']" in e["text"])
+            return [e["text"][:300] for e in entries[last + 1:] if e["kind"] in ("ai", "human") and "red can" in e["text"].lower() and any(w in e["text"].lower() for w in ("match", "found", "spotted", "detected", "see"))]
+
         try:
-            wait_until(lambda: any("match" in e["text"].lower() or "found" in e["text"].lower() or "red can" in e["text"].lower() for e in dimos.rpc("agentchat", "chat_since", seen)["entries"]), 90, "the lookout to report the red can")
-            watch["reported"] = [e["text"][:300] for e in dimos.rpc("agentchat", "chat_since", seen)["entries"]]
+            watch["reported"] = wait_until(reported, 90, "the lookout to report the red can")
         except TimeoutError as error:
             watch["reported"] = None
             watch["error"] = str(error)
         page.pump(2.0)
         point(page, "#chat .msg.ai >>last", 3.0, "the lookout reports the red can")
     finally:
-        api("PUT", f"projects/{project['id']}", {"watch": False})
+        resume()
+        dimos.stop()   # the next check starts the project the usual way, with the pick skills
+        wait_until(lambda: not dimos.active().get("running"), 60, "the watching run to stop")
     wanted = [name for name in A5_ALL if name in available]
     missing = [name for name in wanted if name not in used]
     absent = sorted(set(A5_ALL) - available)
