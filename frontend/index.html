@@ -159,6 +159,7 @@ input::placeholder,textarea::placeholder{color:var(--faint)}
 .keyask{flex:1 1 0;min-height:0;display:flex;flex-direction:column;gap:8px;padding:14px 12px;justify-content:center}
 .keyask input{width:100%}
 .sugg{display:flex;gap:6px;flex-wrap:wrap;padding:0 12px 8px}
+.sugg .chip:disabled{opacity:.45;cursor:not-allowed}
 .chip{height:24px;padding:0 9px;border:1px solid var(--line);border-radius:999px;font-size:12px;color:var(--muted);display:inline-flex;align-items:center;gap:6px;background:var(--panel)}
 button.chip:hover{color:var(--ink);border-color:var(--faint)}
 .sayf{display:flex;gap:6px;padding:8px 10px;border-top:1px solid var(--line)}
@@ -417,7 +418,7 @@ body{padding:0}
       <div class="pb" id="pose-list"></div>
     </section>
     <section class="panel" data-id="view" data-title="3D view">
-      <div class="ph"><span class="t">3D view</span><span class="s" id="view-sub">MuJoCo state</span><span class="sp"></span><button class="btn lyr" id="obs-clear" hidden title="Take the scanned objects out of the planner's world again">Clear</button><button class="btn lyr" id="obs-sync" hidden title="DimOS's refresh_obstacles: put the scanned objects into the planner's world">Add scanned</button><button class="btn lyr" id="obs-toggle" aria-pressed="false" title="Draw what the planner believes is in the way">Planner obstacles</button><button class="btn lyr" id="grasp-btn" title="Show how the arm would grasp a scanned object">Grasps</button></div>
+      <div class="ph"><span class="t">3D view</span><span class="s" id="view-sub">MuJoCo state</span><span class="sp"></span><button class="btn lyr" id="obs-clear" hidden title="Take the scanned objects out of the planner's world again">Clear</button><button class="btn lyr" id="obs-sync" hidden title="DimOS's refresh_obstacles: put the scanned objects into the planner's world">Add scanned</button><button class="btn lyr" id="obs-toggle" aria-pressed="false" title="Draw what the planner believes is in the way">Planner obstacles</button><button class="btn lyr" id="grasp-btn" title="Show how the arm would grasp a scanned object">Grasps</button><button class="btn lyr" id="view-reset" title="Back to the whole arm and table (or double-click empty space). Drag: turn the view. Scroll or pinch: zoom. Right-drag, Shift+drag or two fingers on a trackpad: move the view.">Reset view</button></div>
       <div class="viewbox" id="mainbox"><canvas id="main"></canvas><div class="loading" id="main-load">Loading the scene…</div></div>
     </section>
     <section class="panel" data-id="teleop" data-title="Teleop">
@@ -478,7 +479,7 @@ body{padding:0}
         <button class="btn pri" type="submit">Start the agent</button>
         <span class="muted" id="key-err" hidden>Paste a key first.</span>
       </form>
-      <div class="rtools" id="calib-need" hidden style="background:#F9EDD4;color:#4E3415"><span style="flex:1 1 160px">Picking is off until the camera is calibrated against the arm.</span><button class="btn" id="calib-need-go" style="height:26px">Calibrate</button></div>
+      <div class="rtools" id="calib-need" hidden style="background:#F9EDD4;color:#4E3415"><span style="flex:1 1 160px" id="calib-need-txt">The agent cannot see yet: calibrate the camera first.</span><button class="btn pri" id="calib-need-go" style="height:26px">Calibrate</button></div>
       <div class="chat" id="chat" aria-live="polite" hidden></div>
       <div class="sugg" id="sugg" hidden></div>
       <form class="sayf" id="say" hidden><input id="say-in" type="text" placeholder="Ask or tell the robot" aria-label="Message to the agent" autocomplete="off"><button class="btn pri" type="submit">Send</button></form>

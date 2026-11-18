@@ -147,7 +147,13 @@ def build(project: dict[str, Any]) -> Blueprint:
             HandEyeCalibration.blueprint(hand_frame=arm.tip_frame, tag_position=bench.TAG_POSITION, marker_length_m=bench.TAG_SIZE_M, arm=arm.arm),
         ]
     # Skills that act on what the camera sees (scan, pick, place) exist only once every camera is calibrated.
-    if features["perception"] and cameras and calibrated:
+    sees = bool(features["perception"] and cameras and calibrated)
+    if cameras:
+        from tulipulation.preview import PicturePreview
+
+        # JPEG copies of the camera pictures for the page (preview.py)
+        parts.append(PicturePreview.blueprint())
+    if sees:
         from dimos.manipulation.grasping.heuristic_grasp import HeuristicGraspModule
         from dimos.manipulation.pick_and_place_module import PickAndPlaceModule
         from dimos.perception.experimental.object_scene_registration import (
@@ -183,7 +189,7 @@ def build(project: dict[str, Any]) -> Blueprint:
 
         parts += [
             McpServer.blueprint(port=MCP_PORT),
-            Agent.blueprint(system_prompt=system_prompt(arm)),
+            Agent.blueprint(system_prompt=system_prompt(arm, sees=sees, cameras=len(cameras))),
             AgentChat.blueprint(),
         ]
         if features.get("watch") and cameras:

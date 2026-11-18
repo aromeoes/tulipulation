@@ -35,10 +35,10 @@ def test_H5_camera_is_calibrated_with_the_bench_tag(page, dimos):
     # until the camera is calibrated, picking is blocked: the blueprint has no scan, pick or place skill
     skills = {s["name"] for s in call("GET", "gateways/dimos/active/skills")["skills"]}
     assert not {"pick_object", "place_at", "scan_objects"} & skills, f"pick skills exist before calibration: {skills}"
-    assert page.js("document.getElementById('calb0').textContent") == "Calibrate"
+    assert page.js("document.getElementById('calb0').textContent") == "Not calibrated"
     page.shot(SCREENS / "calibration-needed.png")
     point(page, "#calb0", 2.8, "not calibrated yet")
-    point(page, "#calib-need", 3.0, "picking is off until then")
+    point(page, "#calib-need", 3.0, "the agent cannot see until then")
     # the guided step: the arm visits poses that see the bench's tag
     start = dimos.joints()
     result = calibrate_through_page(page, 0)

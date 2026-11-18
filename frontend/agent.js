@@ -10,7 +10,15 @@
     C.agentBusy = b; $('agent-state').textContent = b ? 'working' : 'idle';
     if (!C.replay) { $('owner').classList.toggle('busy', b); $('owner-txt').textContent = b ? 'The agent has the arm. E-STOP halts it.' : 'You have the arm'; }
   }
-  function suggest(list) { $('sugg').innerHTML = ''; list.forEach(function (t) { var b = el('button', 'chip', t); b.type = 'button'; b.addEventListener('click', function () { ask(t); }); $('sugg').appendChild(b); }); }
+  // The suggestions. Those that need the agent to see are off, with the reason, while the run has no scan and pick skills.
+  var SEEING = ['What do you see?', 'Pick up the block', 'Put it in the bin'], BLIND = ['Where is the arm?', 'Go home', 'Open the gripper'];
+  function suggest() {
+    var sees = !!tulip.mods().pick, why = (tulip.sight && tulip.sight.why) || 'The agent cannot see in this run';
+    $('sugg').innerHTML = '';
+    SEEING.forEach(function (t) { var b = el('button', 'chip', t); b.type = 'button'; b.dataset.sight = '1'; b.disabled = !sees; b.title = sees ? '' : why + ': the agent cannot see yet'; b.addEventListener('click', function () { ask(t); }); $('sugg').appendChild(b); });
+    if (!sees) BLIND.forEach(function (t) { var b = el('button', 'chip', t); b.type = 'button'; b.addEventListener('click', function () { ask(t); }); $('sugg').appendChild(b); });
+  }
+  tulip.agentChips = function () { if (tulip.mods().agent) suggest(); };
   function fmtArgs(a) { if (a == null) return ''; if (typeof a === 'string') { try { a = JSON.parse(a); } catch (e) { return a; } } return Object.keys(a).map(function (k) { return k + '=' + JSON.stringify(a[k]); }).join(', '); }
   function show(e) {
     if (e.kind === 'human') say('me', e.text);
@@ -39,7 +47,7 @@
   function onProject(p) {
     run++; clearTimeout(timer); seen = 0; calls = []; $('chat').innerHTML = ''; setBusy(false);
     if (tulip.mods().agent) {
-      agentOn(true); suggest(['What do you see?', 'Pick up the block', 'Put it in the bin']); poll(run);
+      agentOn(true); suggest(); poll(run);
     } else {
       agentOn(false, p.has_key ? 'This project has a key, but its blueprint was started without the agent. Paste the key again to restart with it.' : 'This project has no API key. Paste one to use the agent. It stays on this machine.');
     }

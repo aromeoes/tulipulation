@@ -50,10 +50,17 @@
     if (!C.proj) return;
     for (var i = 0; i < 4; i++) {
       var b = $('calb' + i); if (!b) continue; var c = cam(i); b.hidden = !c; if (!c) continue;
-      b.textContent = calibrated(i) ? 'Calibrated' : 'Calibrate'; b.classList.toggle('pri', !calibrated(i));
-      b.title = calibrated(i) ? 'Calibrated ' + new Date(c.calibration.date * 1000).toLocaleString() + ', error ' + c.calibration.error_mm + ' mm. Press to calibrate again' : 'This camera is not calibrated against the arm yet: picking is off until it is';
+      b.textContent = calibrated(i) ? 'Calibrated' : 'Not calibrated'; b.classList.toggle('pri', !calibrated(i));
+      b.title = calibrated(i) ? 'Calibrated ' + new Date(c.calibration.date * 1000).toLocaleString() + ', error ' + c.calibration.error_mm + ' mm. Press to calibrate again' : 'This camera is not calibrated against the arm yet. Until it is, the agent cannot see or pick. Press to calibrate';
     }
-    var need = !tulip.calibrated(); $('calib-need').hidden = !need || !tulip.mods().agent;
+    // the agent's sight: the scan, pick and place skills are in the run only with a camera, and only once it is calibrated
+    var none = !C.proj.cameras.length, need = none || !tulip.calibrated(), first = -1;
+    for (var k = 0; k < C.proj.cameras.length; k++) if (!calibrated(k) && first < 0) first = k;
+    $('calib-need').hidden = !need || !tulip.mods().agent;
+    $('calib-need-txt').textContent = none ? 'The agent cannot see: this project has no camera. Seeing needs one.' : 'The agent cannot see yet: calibrate the ' + String($('camt' + Math.max(0, first)).textContent).toLowerCase() + ' first.';
+    $('calib-need-go').hidden = none;
+    tulip.sight = { sees: !!tulip.mods().pick, cameras: C.proj.cameras.length, calibrated: !need, why: none ? 'This project has no camera' : need ? 'Calibrate the camera first' : '' };
+    if (tulip.agentChips) tulip.agentChips();
   }
   function line(text, cls) { var d = el('div', cls || '', text); $('calib-log').appendChild(d); $('calib-log').scrollTop = 1e6; return d; }
   function waitJoints(target, seconds) {

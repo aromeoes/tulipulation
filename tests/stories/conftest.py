@@ -251,9 +251,9 @@ def wait_until(predicate, seconds: float, what: str, interval: float = 0.25):
     raise TimeoutError(f"timed out after {seconds} s waiting for {what} (last: {last!r})")
 
 
-def calibrate_through_page(page: Page, camera: int = 0, seconds: float = 400) -> dict:
+def calibrate_through_page(page: Page, camera: int = 0, seconds: float = 400, opener: str | None = None) -> dict:
     """Run the app's guided calibration for a camera and accept it; the project restarts with the calibrated pose."""
-    page.click(f"#calb{camera}")
+    page.click(opener or f"#calb{camera}")
     page.wait_js("!document.getElementById('calib').hidden", 10)
     page.pump(1.5)
     page.click("#calib-go")

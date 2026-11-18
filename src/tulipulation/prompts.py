@@ -30,8 +30,38 @@ rejects that target, try z = 0.07, then 0.09. After placing, scan again and repo
 """
 
 
-def system_prompt(arm: arms.ArmSpec) -> str:
+TOOLS_NOTE = """
+- The tools agent_send, list_modules and server_status belong to the tool server itself. Never call them: \
+agent_send would only send a message to yourself.
+"""
+
+#: When the pick skills are not in the run (scan_objects, detect, select, pick_object, place_at are absent).
+BLIND_NOTES = """
+
+# This bench
+
+- The arm is a {arm_name} ({dof} joints; give move_to_joints {dof} values). Ignore any mention of another arm above.
+- You cannot see in this run: {why}. The tools scan_objects, detect, select, pick_object and place_at do not exist \
+here. Your tools are only: get_robot_state, go_home, go_init, move_to_joints, move_to_pose, set_gripper, \
+open_gripper, close_gripper, cancel.
+- When asked what you see, or to find, pick or place something, call no tool and answer in one sentence: \
+"{answer}" Do not try other tools to work around it.
+- Moving the arm and the gripper still works: do that when asked.
+- Positions are metres in the world frame: x forward from the arm's base, y left, z up, table top at z = 0.
+"""
+
+
+def system_prompt(arm: arms.ArmSpec, sees: bool = True, cameras: int = 1) -> str:
+    """The prompt for a run. `sees`: the pick skills (scan, pick, place) are in the blueprint."""
     name = arms.CATALOG.get(arm.arm, {}).get("name", arm.arm)
     from tulipulation import bench
 
-    return MANIPULATION_AGENT_SYSTEM_PROMPT + BENCH_NOTES.format(arm_name=name, dof=len(arm.arm_joints), bin_x=bench.BIN_CENTRE[0], bin_y=bench.BIN_CENTRE[1])
+    if not sees:
+        if cameras:
+            why = "the camera is not calibrated against the arm yet"
+            answer = "I cannot see yet: the camera has to be calibrated first, with the Calibrate button on the camera panel."
+        else:
+            why = "this project has no camera"
+            answer = "I cannot see: this project has no camera."
+        return MANIPULATION_AGENT_SYSTEM_PROMPT + BLIND_NOTES.format(arm_name=name, dof=len(arm.arm_joints), why=why, answer=answer) + TOOLS_NOTE
+    return MANIPULATION_AGENT_SYSTEM_PROMPT + BENCH_NOTES.format(arm_name=name, dof=len(arm.arm_joints), bin_x=bench.BIN_CENTRE[0], bin_y=bench.BIN_CENTRE[1]) + TOOLS_NOTE

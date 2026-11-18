@@ -78,6 +78,27 @@ def test_C2_upload_only_when_signed_in(page, dimos):
     freeze(page, signed)
     assert not page.js(f"document.querySelector({json.dumps(row)}).disabled") and not page.js("document.getElementById('save-up').disabled")
     point(page, row, 2.5, "signed in: upload is on")
+    # the request the page would send, caught in the page before it leaves (nothing is uploaded): the cloud
+    # accepts only these kinds and answered 400 to the 'episode' the app used to send
+    page.js("""(() => { const real = window.fetch; window.__uploads = []; window.__realFetch = real;
+        window.fetch = (url, init) => (init && init.method === 'POST' && /cloud[/]uploads$/.test(String(url)))
+            ? (window.__uploads.push(JSON.parse(init.body)), Promise.resolve(new Response('{"ok":true}', {status: 200, headers: {'content-type': 'application/json'}})))
+            : real(url, init) })()""")
+    try:
+        page.click(row)
+        page.wait_js("window.__uploads.length === 1", 5, "the upload request")
+        sent = page.js("window.__uploads[0]")
+        # and the save dialog's "Save and upload" goes the same way
+        page.js(f"tulip.cloud.upload({json.dumps(path)})")
+        page.wait_js("window.__uploads.length === 2", 5)
+        sent_again = page.js("window.__uploads[1]")
+    finally:
+        page.js("window.fetch = window.__realFetch")
+    for request in (sent, sent_again):
+        assert request["kind"] in ("recording", "video", "pointcloud", "log", "blob") and request["kind"] == "recording", request
+        assert request["path"] == path
+    assert len(call("GET", "gateways/dimos/cloud/uploads")["uploads"]) == queued_before, "something was queued for upload"
+    freeze(page, signed)
     freeze(page, signed, uploads=[{"id": "u1", "path": path, "state": "uploading", "bytesDone": 30, "bytesTotal": 120}])
     meta = page.js(f"document.querySelector('.rrow[data-episode=\"{episodes[0]['id']}\"] .meta').textContent")
     assert "uploading 25%" in meta and page.js(f"document.querySelector({json.dumps(row)}).disabled")
