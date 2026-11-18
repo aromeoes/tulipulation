@@ -11,7 +11,7 @@ import time
 
 import pytest
 
-from conftest import OUT, SCREENS, api, call, cut_wait, story_project, wait_until
+from conftest import OUT, SCREENS, api, call, cut_wait, point, story_project, wait_until
 
 DIMOS_DIR = Path(call("GET", "gateways/dimos/info")["paths"]["dimosDir"])
 PY = DIMOS_DIR / ".venv/bin/python"
@@ -80,6 +80,7 @@ def clean(bench, dimos):
 def test_E1_record_finish_discard(clean, dimos):
     page = clean
     assert page.js("document.querySelector('#dock .panel[data-id=recs] #rec').textContent.trim()") == "Record episode"
+    point(page, "#rec", 2.5, "one clear button")
     discarded = monitor(dimos)["episodes_discarded"]
     count = len(episodes(page.js("tulip.state().project")))
     page.click("#rec")
@@ -92,6 +93,8 @@ def test_E1_record_finish_discard(clean, dimos):
     assert page.js("document.getElementById('rec-time').textContent") != "0:00"
     assert page.js("!document.getElementById('band-mode').hidden")
     page.shot(SCREENS / "recording.png")
+    point(page, "#band", 3.0, "the whole app shows it")
+    point(page, ["#rec-discard", "#rec-finish"], 2.5, "Discard and Finish in reach")
     page.click("#rec-discard")
     wait_until(lambda: monitor(dimos)["state"] == "idle", 6, "the monitor to go idle")
     assert monitor(dimos)["episodes_discarded"] == discarded + 1
@@ -115,6 +118,9 @@ def test_E2_finish_says_what_is_saved(clean, dimos):
     page.wait_js("!document.getElementById('save').hidden && !document.getElementById('save-yes').disabled", 20)
     shown = page.js("({name: document.getElementById('save-name').value, noteField: !!document.getElementById('save-note'), task: document.getElementById('sv-task').textContent, dur: document.getElementById('sv-dur').textContent, size: document.getElementById('sv-size').textContent, path: document.getElementById('sv-path').textContent, rows: [...document.querySelectorAll('#sv-streams tr')].map(r => [...r.children].map(c => c.textContent))})")
     page.shot(SCREENS / "save-episode.png")
+    point(page, "#save-name", 2.5, "name, editable")
+    point(page, "#save .facts", 2.5, "duration and size")
+    point(page, "#sv-streams", 3.0, "the sensors recorded")
     assert shown["name"] == f"Episode {number}" and shown["noteField"] and shown["task"] == "Put the block in the bin"
     duration = float(shown["dur"].split()[0])
     assert abs(duration - elapsed) < 1.5, f"duration {duration} s, about {elapsed:.1f} s were recorded"
@@ -140,16 +146,20 @@ def test_E3_episodes_belong_to_project_and_task(clean, dimos):
     page = clean
     project = page.js("tulip.state().project")
     first = record(page, dimos, seconds=2)
+    point(page, "#task-btn", 2.5, "a second task")
     set_task(page, "Stack the block on the bin")
     second = record(page, dimos, name="Block run", seconds=2)
     assert first["task"] == "Put the block in the bin" and second["task"] == "Stack the block on the bin"
     page.wait_js(f"!!document.querySelector('#rlist .rrow[data-episode=\"{second['id']}\"]')", 10)
     listed = page.js("[...document.querySelectorAll('#rlist .rrow')].map(r => r.dataset.episode)")
     assert second["id"] in listed and first["id"] not in listed, "the other task's episodes are mixed in"
+    point(page, "#rlist", 2.5, "only this task's episodes")
+    point(page, "#r-task", 2.5, "This task / All tasks")
     page.js("(() => { const s = document.getElementById('r-task'); s.value = 'all'; s.dispatchEvent(new Event('change')) })()")
     listed = page.js("[...document.querySelectorAll('#rlist .rrow')].map(r => [r.dataset.episode, r.querySelector('.tg') && r.querySelector('.tg').textContent])")
     by_id = dict(listed)
     assert by_id[first["id"]] == "Put the block in the bin" and by_id[second["id"]] == "Stack the block on the bin"
+    point(page, "#rlist .rrow .tg", 2.5, "each with its task")
     page.js("(() => { const s = document.getElementById('r-task'); s.value = 'cur'; s.dispatchEvent(new Event('change')) })()")
     set_task(page, "Put the block in the bin")
     listed = page.js("[...document.querySelectorAll('#rlist .rrow')].map(r => r.dataset.episode)")
@@ -166,6 +176,8 @@ def test_E4_saved_the_way_dimos_saves(clean, dimos, tmp_path):
     path = Path(episode["path"])
     recordings = Path(call("GET", "gateways/dimos/history/recordings")["path"])
     assert path.is_file() and path.parent.parent == recordings, f"{path} is not in the DimOS recordings folder {recordings}"
+    point(page, "#r-path", 3.0, "a file in the DimOS recordings folder")
+    point(page, f'.rrow[data-episode="{episode["id"]}"]', 2.5, "this episode's file")
     # Desktop's own recordings API lists it and reads its index
     listed = call("GET", "gateways/desktop/recordings")["recordings"]
     ident = f"{path.parent.name}/{path.name}"
@@ -215,6 +227,10 @@ def test_E5_recordings_list_fields_and_sorting(clean, dimos):
     page.wait_js("document.querySelectorAll('#rlist .rrow').length >= 2 && [...document.querySelectorAll('#rlist .rrow img')].every(i => i.complete)", 20)
     rows = page.js("[...document.querySelectorAll('#rlist .rrow')].map(r => ({id: r.dataset.episode, preview: r.querySelector('img').naturalWidth, name: r.querySelector('.ename').textContent, meta: r.querySelector('.meta').textContent, note: r.querySelector('.note') ? r.querySelector('.note').textContent : ''}))")
     page.shot(SCREENS / "recordings.png")
+    point(page, "#rlist .rrow img", 2.2, "preview")
+    point(page, "#rlist .rrow .meta", 3.0, "time, duration, size, streams, warnings")
+    point(page, "#rlist .rrow .note", 2.2, "note")
+    point(page, "#r-sort", 2.5, "sort by date, size, duration, name")
     stored = {e["id"]: e for e in episodes(project)}
     for row in rows:
         e = stored[row["id"]]
@@ -266,6 +282,9 @@ def test_E6_replay_is_obviously_a_replay(clean, dimos):
     t0 = page.js("+document.getElementById('rp-seek').value")
     page.pump(1.2)
     page.shot(SCREENS / "replay.png")
+    point(page, "#band-what", 2.5, "REPLAY")
+    point(page, "#rp-seek", 2.5, "timeline")
+    point(page, "#rp-exit", 2.2, "Back to live")
     assert page.js("+document.getElementById('rp-seek').value") > t0, "the timeline does not advance"
     # the view shows the recording: the drawn joints are the recorded ones at that time, not the live ones
     page.click("#rp-play")   # pause
@@ -298,6 +317,7 @@ def test_E7_recording_saves_all_available_data(clean, dimos):
     episode = record(page, dimos, seconds=3)   # nothing chosen: just Record, move, Finish, Save
     info = api("GET", f"projects/{page.js('tulip.state().project')}/episodes/{episode['id']}/info")
     counts = {s["name"]: s["count"] for s in info["streams"]}
+    point(page, f'.rrow[data-episode="{episode["id"]}"] .meta', 3.0, "every stream, without choosing")
     (OUT / "E7_streams.json").write_text(json.dumps(info["streams"], indent=1))
     # every camera stream, the joint states, the commands and the transforms
     for stream in ("color_image", "depth_image", "camera_info", "coordinator_joint_state", "coordinator_joint_command", "ee_twist_command", "gripper_command", "tf"):
@@ -331,6 +351,8 @@ def test_E8_export_to_lerobot(clean, dimos):
     assert abs(float(shown["dur"].split()[0]) - sum(e["duration"] for e in mine)) < 0.2 and shown["size"].endswith(("MB", "GB")) and shown["name"]
     page.type("#lr-name", name)
     page.shot(SCREENS / "export.png")
+    point(page, "#lrx .facts", 2.5, "episodes, duration, size")
+    point(page, "#lr-name", 2.2, "dataset name")
     page.click("#lr-yes")
     state = cut_wait(page, "tulip.exportJob && tulip.exportJob.state !== 'running' && tulip.exportJob.state", 1500, "the export to end", lead=5.0)
     page.pump(3.0)
@@ -339,6 +361,7 @@ def test_E8_export_to_lerobot(clean, dimos):
     assert state == "done", f"export failed: {job['error']}"
     assert job["exported"] == 2 and not job["skipped"], f"episodes were left out: {job['skipped']}"
     assert "Exported 2 of 2" in page.js("document.getElementById('lr-st').textContent")
+    point(page, "#lr-st", 3.5, "the dataset that was written")
     dataset = Path(job["output"])
     assert (dataset / "meta" / "info.json").is_file(), sorted(p.name for p in dataset.iterdir())
     info = json.loads((dataset / "meta" / "info.json").read_text())

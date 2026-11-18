@@ -14,7 +14,7 @@ import urllib.request
 import pytest
 from websockets.sync.client import connect
 
-from conftest import OUT, SCREENS, api, cut_wait, open_project, rotation_between, story_project, wait_until
+from conftest import OUT, SCREENS, api, cut_wait, open_project, point, rotation_between, scene_rect, story_project, wait_until
 
 PORT = 8453
 
@@ -98,6 +98,8 @@ def test_T4_headset_page_is_served_over_https(headset, dimos):
     assert response.status == 200 and "xr" in body.lower()
     page.wait_js("document.getElementById('vr-state-txt').textContent === 'Waiting for a headset'", 10)
     page.shot(SCREENS / "headset-waiting.png")
+    point(page, "#vr-url", 3.0, "open this in the headset")
+    point(page, "#vr-state", 2.5, "connection state")
 
 
 def test_T4_controller_moves_the_arm_gripper_and_episodes(headset, dimos):
@@ -111,6 +113,7 @@ def test_T4_controller_moves_the_arm_gripper_and_episodes(headset, dimos):
         time.sleep(1.0)
         page.wait_js("document.getElementById('vr-state-txt').textContent === 'Headset connected'", 10)
         page.shot(SCREENS / "headset-connected.png")
+        point(page, "#vr-state", 2.5, "headset connected")
         # without the grip nothing follows
         start = tip(dimos)
         controller.glide([0.0, 0.0, -0.06], 1.0)
@@ -119,6 +122,7 @@ def test_T4_controller_moves_the_arm_gripper_and_episodes(headset, dimos):
         # grip held: the arm follows the controller
         controller.grip = 1.0
         time.sleep(0.6)
+        point(page, scene_rect(page, "arm") or "#mainbox", 2.5, "grip held: the arm follows the controller")
         moves = {}
         for name, delta in (("left", [-0.06, 0.0, 0.0]), ("right", [0.06, 0.0, 0.0]), ("down", [0.0, -0.05, 0.0]), ("up", [0.0, 0.05, 0.0])):
             before = tip(dimos)["position"]
@@ -143,6 +147,7 @@ def test_T4_controller_moves_the_arm_gripper_and_episodes(headset, dimos):
         opened = dimos.joints()["arm/finger_left"]
         controller.trigger = 1.0
         time.sleep(2.0)
+        point(page, "#pose", 2.5, "trigger: the gripper closes")
         squeezed = dimos.joints()["arm/finger_left"]
         controller.trigger = 0.0
         time.sleep(2.0)
@@ -160,6 +165,7 @@ def test_T4_controller_moves_the_arm_gripper_and_episodes(headset, dimos):
         controller.press("b")
         wait_until(lambda: dimos.rpc("episodes", "get_status")["state"] == "recording", 5, "B to start an episode")
         page.wait_js("tulip.state().recording && document.getElementById('band-what').textContent === 'RECORDING'", 6)
+        point(page, "#band", 2.5, "B: an episode starts")
         controller.grip = 1.0
         controller.glide([-0.04, 0.0, 0.0], 1.5)
         controller.grip = 0.0
@@ -167,6 +173,7 @@ def test_T4_controller_moves_the_arm_gripper_and_episodes(headset, dimos):
         wait_until(lambda: dimos.rpc("episodes", "get_status")["state"] == "idle", 5, "B to stop the episode")
         saved = wait_until(lambda: len(api("GET", f"projects/{project}/episodes")["episodes"]) == count + 1 and api("GET", f"projects/{project}/episodes")["episodes"][-1], 20, "the headset episode to be saved")
         assert saved["note"] == "recorded from the headset" and saved["exists"] and saved["duration"] > 1.5
+        point(page, "#rlist .rrow", 2.5, "B again: saved")
         # Y discards
         discarded = dimos.rpc("episodes", "get_status")["episodes_discarded"]
         controller.press("b")

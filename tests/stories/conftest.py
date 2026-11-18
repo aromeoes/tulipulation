@@ -257,11 +257,14 @@ def calibrate_through_page(page: Page, camera: int = 0, seconds: float = 400) ->
     page.wait_js("!document.getElementById('calib').hidden", 10)
     page.pump(1.5)
     page.click("#calib-go")
+    page.pump(4.0)
+    point(page, '#dock .panel[data-id="cam0"]', 2.5, "the tag on the bench")
     page.wait_js("tulip.calibration && !tulip.calibration.running && tulip.calibration.result", seconds, "the calibration to end")
     result = page.js("tulip.calibration.result")
     if not result.get("ok"):
         raise AssertionError(f"calibration failed: {result.get('message')}")
-    page.pump(3.0)
+    point(page, "#calib-log", 2.5, "the views of the tag")
+    point(page, "#calib-result", 3.5, "camera pose and its error")
     page.click("#calib-use")
     page.wait_js("!tulip.ready", 20)
     cut_wait(page, "tulip.ready && tulip.live.images[0] > 3", 400, "the restart with the calibrated camera")
@@ -275,3 +278,83 @@ def ensure_calibrated(page: Page, dimos: Dimos, project: dict) -> None:
         return
     open_project(page, dimos, project)
     calibrate_through_page(page, 0)
+
+
+# ───────── callouts: in recordings only ─────────
+_CALLOUT_JS = """
+(function (rects, label, side) {
+  document.querySelectorAll('.tulip-callout').forEach(function (e) { e.remove(); });
+  if (!document.getElementById('tulip-callout-style')) {
+    var st = document.createElement('style'); st.id = 'tulip-callout-style';
+    st.textContent = '@keyframes tulipCall{0%{transform:scale(1.5);opacity:0}100%{transform:scale(1);opacity:1}}.tulip-callout{position:fixed;z-index:99999;pointer-events:none;animation:tulipCall .35s ease-out both}';
+    document.head.appendChild(st);
+  }
+  var W = innerWidth, H = innerHeight;
+  rects.forEach(function (r, n) {
+    var pad = 7, x = Math.max(4, r.x - pad), y = Math.max(4, r.y - pad), w = Math.min(W - x - 4, r.w + 2 * pad), h = Math.min(H - y - 4, r.h + 2 * pad);
+    var ring = document.createElement('div'); ring.className = 'tulip-callout';
+    ring.style.cssText += 'left:' + x + 'px;top:' + y + 'px;width:' + w + 'px;height:' + h + 'px;border:5px solid #F52C54;border-radius:10px;box-shadow:0 0 0 2px #fff, inset 0 0 0 2px #fff;box-sizing:border-box';
+    document.body.appendChild(ring);
+    // the arrow comes from where there is most room, and stops short of the ring
+    var cx = x + w / 2, cy = y + h / 2, L = 120, sides = {below: [H - (y + h), 0, 1], above: [y, 0, -1], right: [W - (x + w), 1, 0], left: [x, -1, 0]}, room = sides[side] || Object.keys(sides).map(function (k) { return sides[k]; }).sort(function (a, b) { return b[0] - a[0]; })[0];
+    var dx = room[1], dy = room[2], tipx = cx + dx * (w / 2 + 10), tipy = cy + dy * (h / 2 + 10), tailx = tipx + dx * L, taily = tipy + dy * L;
+    var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('class', 'tulip-callout');
+    svg.style.cssText += 'left:0;top:0;width:' + W + 'px;height:' + H + 'px';
+    var ang = Math.atan2(tipy - taily, tipx - tailx), a1 = ang + 2.6, a2 = ang - 2.6, hd = 34;
+    var d = 'M' + tailx + ' ' + taily + ' L' + tipx + ' ' + tipy + ' M' + (tipx + hd * Math.cos(a1)) + ' ' + (tipy + hd * Math.sin(a1)) + ' L' + tipx + ' ' + tipy + ' L' + (tipx + hd * Math.cos(a2)) + ' ' + (tipy + hd * Math.sin(a2));
+    [['#fff', 13], ['#F52C54', 8]].forEach(function (c) { var pth = document.createElementNS('http://www.w3.org/2000/svg', 'path'); pth.setAttribute('d', d); pth.setAttribute('fill', 'none'); pth.setAttribute('stroke', c[0]); pth.setAttribute('stroke-width', c[1]); pth.setAttribute('stroke-linecap', 'round'); pth.setAttribute('stroke-linejoin', 'round'); svg.appendChild(pth); });
+    document.body.appendChild(svg);
+    if (label && n === 0) {
+      var t = document.createElement('div'); t.className = 'tulip-callout'; t.textContent = label;
+      t.style.cssText += 'font:700 19px Inter,Arial,sans-serif;color:#fff;background:#F52C54;padding:5px 11px;border-radius:6px;box-shadow:0 0 0 2px #fff;white-space:nowrap';
+      document.body.appendChild(t);
+      var tw = t.offsetWidth, th = t.offsetHeight; t.style.left = Math.max(6, Math.min(W - tw - 6, tailx + dx * (tw / 2 + 8) - tw / 2)) + 'px'; t.style.top = Math.max(6, Math.min(H - th - 6, taily + dy * (th / 2 + 8) - th / 2)) + 'px';
+    }
+  });
+})
+"""
+
+
+def unpoint(page: Page) -> None:
+    if RECORDER is not None:
+        page.js("document.querySelectorAll('.tulip-callout').forEach(e => e.remove())")
+
+
+def point(page: Page, target, seconds: float = 2.6, label: str | None = None, side: str | None = None, keep: bool = False) -> None:
+    """In a recording: a ring and a large arrow on what the story is about, for a few seconds. Nothing otherwise.
+
+    `target` is a CSS selector, a list of selectors, or rectangles {"x", "y", "w", "h"} in page pixels. The overlay
+    is put into the page only while a recording runs and is taken out again; the checks never read it.
+    `side` is where the arrow comes from (below, above, left, right; by default where there is most room);
+    with `keep` it stays until unpoint(), to show it during the action it is about.
+    """
+    if RECORDER is None:
+        return
+    items = target if isinstance(target, list) else [target]
+    rects = []
+    for item in items:
+        if isinstance(item, dict):
+            rects.append(item)
+            continue
+        selector, _, which = item.partition(" >>")   # "X >>last" or "X >>2": one of several matches
+        pick = "all[all.length - 1]" if which == "last" else f"all[{int(which)}]" if which else "all[0]"
+        found = page.js(f"(() => {{ const all = document.querySelectorAll({json.dumps(selector)}); const e = {pick}; if (!e) return null; e.scrollIntoView({{block: 'nearest', inline: 'nearest'}}); const r = e.getBoundingClientRect(); return r.width ? {{x: r.left, y: r.top, w: r.width, h: r.height}} : null }})()")
+        if found:
+            rects.append(found)
+    if not rects:
+        return
+    page.js(f"{_CALLOUT_JS}({json.dumps(rects)}, {json.dumps(label)}, {json.dumps(side)})")
+    page.pump(seconds)
+    if not keep:
+        unpoint(page)
+
+
+def scene_rect(page: Page, what: str) -> dict | None:
+    """The on-screen rectangle of something in the 3D view: 'camera0' (a frustum), 'arm', or an object's name."""
+    return page.js("""((what) => { const w = tulip.world(); if (!w) return null; let o = null;
+      if (/^camera/.test(what)) o = w.views[+what.slice(6)].rig; else if (what === 'arm') o = w.arm.root; else o = w.objs[what];
+      if (!o) return null; o.updateMatrixWorld(true); const box = new THREE.Box3().setFromObject(o); if (box.isEmpty()) return null;
+      const c = w.main.domElement.getBoundingClientRect(); let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+      for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) for (const z of [box.min.z, box.max.z]) { const p = new THREE.Vector3(x, y, z).project(w.cam); const sx = c.left + (p.x + 1) / 2 * c.width, sy = c.top + (1 - p.y) / 2 * c.height; x0 = Math.min(x0, sx); y0 = Math.min(y0, sy); x1 = Math.max(x1, sx); y1 = Math.max(y1, sy) }
+      x0 = Math.max(c.left, x0); y0 = Math.max(c.top, y0); x1 = Math.min(c.right, x1); y1 = Math.min(c.bottom, y1);
+      return x1 > x0 && y1 > y0 ? {x: x0, y: y0, w: x1 - x0, h: y1 - y0} : null })(%s)""" % json.dumps(what))

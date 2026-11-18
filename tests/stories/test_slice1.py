@@ -8,7 +8,7 @@ import time
 
 import pytest
 
-from conftest import APP, OUT, SCREENS, api, open_project, rotation_between, story_project, wait_until
+from conftest import unpoint, APP, OUT, SCREENS, api, open_project, point, rotation_between, scene_rect, story_project, wait_until
 
 CAMERA = "wrist_camera_truth_optical_frame"
 
@@ -35,6 +35,9 @@ def test_P4_starting_a_project_shows_progress(page, dimos):
         samples.append(s)
         if len(samples) == 12:
             page.shot(SCREENS / "starting.png")
+            point(page, "#prog", 2.5, "progress and current step")
+        if len(samples) == 60:
+            point(page, "#logt", 2.0, "launch log")
         if s["ready"]:
             break
         time.sleep(0.3)
@@ -76,6 +79,7 @@ def test_P4_a_failure_says_what_failed(page, dimos):
         page.wait_js(f"!!document.querySelector('[data-project=\"{broken['id']}\"]')", 20)
         page.click(f'[data-project="{broken["id"]}"]')
         said = page.wait_js("document.getElementById('prog').dataset.failed && document.getElementById('prog-st').textContent", 120, "a failure message")
+        point(page, "#prog-st", 3.0, "what failed")
         page.shot(SCREENS / "start-failed.png")
         assert "Could not start" in said and "no-such-arm" in said, said
         assert not page.js("tulip.ready")
@@ -99,6 +103,7 @@ def test_S1_band_says_simulation(bench, dimos):
     assert page.js("document.getElementById('band-what').textContent") == "SIMULATION"
     assert page.js("getComputedStyle(document.getElementById('band')).display") != "none"
     page.shot(SCREENS / "workbench.png")
+    point(page, "#band-what", 3.0, "always says where it runs")
     # it is true: the run's only hardware is the simulator's adapter, and DimOS runs with simulation on
     command = dimos.active()["launch"]["output"].split("\n")[0]
     assert "--simulation=mujoco" in command
@@ -107,6 +112,7 @@ def test_S1_band_says_simulation(bench, dimos):
     wait_until(lambda: dimos.hold().get("estopped"), 5, "the e-stop latch")
     assert page.js("document.getElementById('band-what').textContent") == "E-STOP"
     assert page.js("!document.getElementById('band-mode').hidden && document.getElementById('band-mode').textContent") == "SIMULATION"
+    point(page, "#band-mode", 3.0, "still says SIMULATION")
     page.click("#stop")
     wait_until(lambda: not dimos.hold().get("estopped") and not dimos.hold().get("on"), 5, "the e-stop to clear")
 
@@ -121,6 +127,9 @@ def test_S2_new_project_starts_on_the_bench(bench, dimos):
     for name in ("block35", "box_tall", "can_small"):
         x, y, z = bodies[name][:3]
         assert -0.15 < x < 0.75 and abs(y) < 0.4 and abs(z) < 0.02, f"{name} is not standing on the table: {bodies[name][:3]}"
+    point(page, [r for r in (scene_rect(page, name) for name in ("block35", "box_tall", "can_small")) if r], 3.0, "block, box, can")
+    point(page, scene_rect(page, "bin") or "#mainbox", 2.5, "the bin")
+    point(page, scene_rect(page, "arm") or "#mainbox", 2.5, "the arm on the table")
     joints = dimos.joints()
     assert len([j for j in joints if "joint" in j]) == 6 and "arm/finger_left" in joints
     assert "MujocoSimModule" in page.js("JSON.stringify(tulip.mods())") or page.js("tulip.mods().sim") == "mujocosimmodule"
@@ -134,6 +143,7 @@ def test_S2_new_project_starts_on_the_bench(bench, dimos):
 def test_V1_camera_panel_shows_live_picture(bench, dimos):
     page = bench
     assert page.js("document.querySelectorAll('#dock .panel[data-id^=cam]').length") == 1
+    point(page, '#dock .panel[data-id="cam0"]', 3.0, "the camera's own panel")
     first = page.js("tulip.live.images[0]")
     page.pump(2)
     assert page.js("tulip.live.images[0]") - first >= 10, "the camera picture is not updating"
@@ -175,7 +185,9 @@ def test_V2_3d_view_follows_the_arm(bench, dimos):
     position, _ = dimos.camera_pose()
     frustum = page.js("(() => { const w = tulip.world(), v = w.views[0]; const p = w.world.worldToLocal(v.rig.getWorldPosition(new THREE.Vector3())); return [v.rig.visible, p.x, p.y, p.z] })()")
     assert frustum[0] and math.dist(frustum[1:], position) < 0.02
+    point(page, scene_rect(page, "camera0") or "#mainbox", 3.0, "the camera's frustum")
     page.key_hold("d", 1.5)
+    point(page, scene_rect(page, "arm") or "#mainbox", 2.5, "the arm follows the joint state")
     page.shot(SCREENS / "view-3d.png")
 
 
@@ -189,19 +201,23 @@ def test_V3_panels_move_resize_minimise_maximise_close(bench):
         return page.rect(f'#dock .panel[data-id="{panel}"]')["h"]
 
     start = layout()
+    point(page, '.panel[data-id="recs"] [data-act="min"]', 2.2, "minimise")
     # minimise and back
     page.click('.panel[data-id="recs"] [data-act="min"]')
     assert height("recs") <= 31 and ":min" in layout()
     page.click('.panel[data-id="recs"] [data-act="min"]')
     assert height("recs") > 60
     # maximise and back
+    point(page, '.panel[data-id="view"] [data-act="max"]', 2.2, "maximise")
     page.click('.panel[data-id="view"] [data-act="max"]')
     assert page.js("document.querySelectorAll('#dock .panel').length") == 1 and page.js("tulip.state().max") == "view"
     page.click('.panel[data-id="view"] [data-act="max"]')
     assert page.js("document.querySelectorAll('#dock .panel').length") >= 5
     # close, then bring back from the Panels menu
+    point(page, '.panel[data-id="poses"] [data-act="close"]', 2.2, "close")
     page.click('.panel[data-id="poses"] [data-act="close"]')
     assert page.js("!document.querySelector('#dock .panel[data-id=poses]')")
+    point(page, "#panels-btn", 2.2, "bring it back")
     page.click("#panels-btn")
     page.click('.menu [data-panel="poses"]')
     assert page.js("!!document.querySelector('#dock .panel[data-id=poses]')")
@@ -209,9 +225,11 @@ def test_V3_panels_move_resize_minimise_maximise_close(bench):
     h0 = height("view")
     splitter = page.js("(() => { const p = document.querySelector('#dock .panel[data-id=view]'); const s = p.nextElementSibling; const r = s.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2, s.className] })()")
     assert "hs" in splitter[2]
+    point(page, {"x": splitter[0] - 60, "y": splitter[1] - 6, "w": 120, "h": 12}, 2.2, "drag the splitter")
     page.drag(splitter[0], splitter[1], splitter[0], splitter[1] - 120)
     assert h0 - height("view") > 80, "the splitter did not resize the panels"
     # drag a header onto another panel: the camera goes under the agent
+    point(page, '#dock .panel[data-id="cam0"] .ph', 2.2, "drag a header onto another panel")
     head = page.rect('#dock .panel[data-id="cam0"] .ph .t')
     target = page.rect('#dock .panel[data-id="agent"]')
     page.drag(head["x"] + 5, head["y"] + 8, target["x"] + target["w"] / 2, target["y"] + target["h"] * 0.8, steps=20)
@@ -241,12 +259,15 @@ def test_T1_keyboard_moves_all_six_axes(bench, dimos):
     dimos.rpc("manipulationskills", "go_init")
     page.pump(1.0)
     results = {}
+    point(page, "#kpad", 2.5, "each key says what it does")
     for key in ("q", "e", "w", "s", "a", "d"):
         axis, sign = TRANSLATE[key]
+        point(page, f'#kpad .k[data-k="{key}"]', 0.6, side="right", keep=True)
         # the planning tip: forward kinematics of the joint state DimOS reports (test_V2 checks the drawn arm is that state)
         _, q0 = dimos.camera_pose(CAMERA)
         t0 = tcp(page)
         page.key_hold(key, 2.5)
+        unpoint(page)
         page.pump(0.6)
         _, q1 = dimos.camera_pose(CAMERA)
         t1 = tcp(page)
@@ -256,10 +277,14 @@ def test_T1_keyboard_moves_all_six_axes(bench, dimos):
         assert abs(delta[axis]) > 1.2 * max(abs(v) for i, v in enumerate(delta) if i != axis), f"{key}: not along {'xyz'[axis]}: {results[key]} cm"
         _, turned = rotation_between(q0, q1)
         assert turned < 8, f"{key}: the hand turned {turned:.1f} deg while translating"
+    point(page, '.k[data-k="shift"]', 2.5, "with Shift the keys rotate")
+    point(page, "#pose", 2.5, "the hand's pose")
     for key in ("w", "s", "a", "d", "q", "e"):
         axis, sign = ROTATE[key]
         _, q0 = dimos.camera_pose(CAMERA)
+        point(page, f'#kpad .k[data-k="{key}"]', 0.6, side="right", keep=True)
         page.key_hold(key, 1.6, shift=True)
+        unpoint(page)
         page.pump(0.6)
         _, q1 = dimos.camera_pose(CAMERA)
         direction, angle = rotation_between(q0, q1)
@@ -290,8 +315,11 @@ def steer(page, dimos, target, tolerance=0.006, rounds=40):
 
 def test_T2_gripper_keys_and_holding(bench, dimos):
     page = bench
+    point(page, '.k[data-k="]"]', 2.2, "] closes")
     page.key_hold("]", 0.1)
     wait_until(lambda: dimos.joints()["arm/finger_left"] < 0.003, 6, "the gripper to close")
+    point(page, "#pose", 2.2, "gripper closed")
+    point(page, '.k[data-k="["]', 2.2, "[ opens")
     page.key_hold("[", 0.1)
     wait_until(lambda: dimos.joints()["arm/finger_left"] > 0.025, 6, "the gripper to open")
     # a closed gripper holds an object: keyboard only, to the block, close, lift
@@ -304,6 +332,7 @@ def test_T2_gripper_keys_and_holding(bench, dimos):
     steer(page, dimos, [block[0], block[1], 0.13], tolerance=0.01)
     lifted = dimos.bodies()["block35"]
     page.shot(SCREENS / "holding-block.png")
+    point(page, scene_rect(page, "block35") or "#mainbox", 3.0, "the closed gripper holds the block")
     assert lifted[2] > 0.06, f"the block was not lifted: z {lifted[2]:.3f}"
     page.pump(1.5)
     assert dimos.bodies()["block35"][2] > 0.06, "the block slipped out"
@@ -324,6 +353,7 @@ def test_S4_estop_halts_and_latches(bench, dimos):
     p_moving, _ = dimos.camera_pose(CAMERA)
     assert math.dist(p_start, p_moving) > 0.008, "the arm was not moving before the e-stop"
     page.click("#stop")
+    point(page, "#stop", 2.0, "E-STOP pressed")
     page.pump(0.6)
     p_stopped, _ = dimos.camera_pose(CAMERA)
     page.pump(1.0)   # the key is still held
@@ -336,6 +366,8 @@ def test_S4_estop_halts_and_latches(bench, dimos):
     assert page.js("document.getElementById('band-what').textContent") == "E-STOP"
     assert page.js("document.getElementById('stop').textContent") == "CLEAR E-STOP"
     page.shot(SCREENS / "estop.png")
+    point(page, "#band", 3.0, "everything is stopped")
+    point(page, scene_rect(page, "arm") or "#mainbox", 2.5, "the arm holds, keys do nothing")
     # teleop does nothing
     sent = page.js("tulip.jogs")
     page.key_hold("w", 1.0)
@@ -353,6 +385,7 @@ def test_S4_estop_halts_and_latches(bench, dimos):
     # it stays on until cleared
     page.pump(1.5)
     assert dimos.hold()["estopped"]
+    point(page, "#stop", 2.5, "Clear E-STOP")
     page.click("#stop")
     wait_until(lambda: not dimos.hold()["estopped"] and not dimos.hold()["on"], 6, "the e-stop to clear")
     assert page.js("document.getElementById('band-what').textContent") == "SIMULATION"

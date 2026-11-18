@@ -197,7 +197,7 @@ def create_project(body: dict) -> dict:
 def update_project(project_id: str, body: dict) -> dict:
     with _lock:
         project = load_project(project_id)
-        for key in ("name", "cameras", "tasks", "task", "poses", "layout", "calibration", "headset"):
+        for key in ("name", "cameras", "tasks", "task", "poses", "layout", "calibration", "headset", "watch"):
             if key in body:
                 project[key] = body[key]
         save_project(project)
@@ -248,7 +248,7 @@ def activate(project_id: str, body: dict) -> dict:
         "arm": project["arm"],
         "cameras": [{**c, "mount": c.get("mount") or default_mount(project["arm"], i)} for i, c in enumerate(project["cameras"])],
         "task": task["name"],
-        "features": {"headset": bool(project.get("headset")), **(body.get("features") or {})},
+        "features": {"headset": bool(project.get("headset")), "watch": bool(project.get("watch")), **(body.get("features") or {})},
     }
     directory = state_dir()
     directory.mkdir(parents=True, exist_ok=True)

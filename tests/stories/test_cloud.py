@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 import time
 
-from conftest import SCREENS, api, call, story_project, open_project, wait_until
+from conftest import SCREENS, api, call, open_project, point, story_project, wait_until
 
 
 def cloud_page(page, dimos):
@@ -32,12 +32,14 @@ def test_C1_sign_in_state_and_code_flow(page, dimos):
         assert text.startswith("Dimensional Cloud:") and (account.get("email") or "signed in") in text
     else:
         assert text == "Sign in to Dimensional Cloud"
+    point(page, "#cloud-btn", 3.0, "who is signed in")
     # signed out: the popup offers a one-time code (not pressed here: that would send a real request)
     freeze(page, {"loggedIn": False, "email": None, "login": {"state": "idle", "url": None, "urlComplete": None, "code": None, "expiresAt": None, "email": None, "error": None}})
     assert page.js("document.getElementById('cloud-btn').textContent") == "Sign in to Dimensional Cloud"
     page.click("#cloud-btn")
     assert page.js("!!document.querySelector('#cloud-pop [data-act=start]') && document.querySelector('#cloud-pop [data-act=start]').textContent") == "Get a one-time code"
     page.shot(SCREENS / "cloud-signed-out.png")
+    point(page, "#cloud-pop", 3.0, "signed out: get a one-time code")
     page.click("#cloud-btn")
     # a login in progress: the code and the address to enter it at, as the gateway's login record gives them
     freeze(page, {"loggedIn": False, "email": None, "login": {"state": "pending", "url": "https://example.invalid/activate", "urlComplete": "https://example.invalid/activate?code=ABCD-1234", "code": "ABCD-1234", "expiresAt": int(time.time() * 1000) + 600000, "email": None, "error": None}})
@@ -45,6 +47,7 @@ def test_C1_sign_in_state_and_code_flow(page, dimos):
     shown = page.js("({code: document.getElementById('cloud-code').textContent, url: document.getElementById('cloud-url').textContent, href: document.getElementById('cloud-url').href, cancel: !!document.querySelector('#cloud-pop [data-act=cancel]')})")
     assert shown == {"code": "ABCD-1234", "url": "https://example.invalid/activate", "href": "https://example.invalid/activate?code=ABCD-1234", "cancel": True}
     page.shot(SCREENS / "cloud-code.png")
+    point(page, "#cloud-code", 3.0, "the one-time code and where to enter it")
     page.click("#cloud-btn")
     # the real state again; nothing was changed on the gateway
     page.js("tulip.cloud.refresh()")
@@ -69,14 +72,17 @@ def test_C2_upload_only_when_signed_in(page, dimos):
     freeze(page, out)
     assert page.js(f"document.querySelector({json.dumps(row)}).disabled") and "Sign in" in page.js(f"document.querySelector({json.dumps(row)}).title")
     assert page.js("document.getElementById('save-up').disabled")
+    point(page, row, 3.0, "signed out: upload is off")
     # signed in: enabled; while it uploads the row shows the progress the gateway reports, then "in cloud"
     signed = {**out, "loggedIn": True, "email": "owner@example.invalid"}
     freeze(page, signed)
     assert not page.js(f"document.querySelector({json.dumps(row)}).disabled") and not page.js("document.getElementById('save-up').disabled")
+    point(page, row, 2.5, "signed in: upload is on")
     freeze(page, signed, uploads=[{"id": "u1", "path": path, "state": "uploading", "bytesDone": 30, "bytesTotal": 120}])
     meta = page.js(f"document.querySelector('.rrow[data-episode=\"{episodes[0]['id']}\"] .meta').textContent")
     assert "uploading 25%" in meta and page.js(f"document.querySelector({json.dumps(row)}).disabled")
     page.shot(SCREENS / "cloud-uploading.png")
+    point(page, f'.rrow[data-episode="{episodes[0]["id"]}"] .meta', 3.0, "progress")
     freeze(page, signed, by_path={path: {"path": path, "uploadId": "x", "size": 1, "mtimeMs": 1, "uploadedAt": 1, "link": "https://example.invalid/recordings/x", "changed": False}})
     meta = page.js(f"document.querySelector('.rrow[data-episode=\"{episodes[0]['id']}\"] .meta').textContent")
     assert "in cloud" in meta and page.js(f"document.querySelector({json.dumps(row)}).dataset.cloud") == "done"
@@ -102,6 +108,7 @@ def test_C3_view_in_cloud(page, dimos):
     page.click(more)
     assert not page.js("document.querySelector('.menu [data-menu=view]').disabled")
     page.shot(SCREENS / "cloud-view.png")
+    point(page, ".menu [data-menu=view]", 3.0, "opens the recording in the cloud")
     page.js("document.querySelector('.menu [data-menu=view]').click()")
     assert page.js("window.__opened") == [link]
     page.js("tulip.cloud.refresh()")

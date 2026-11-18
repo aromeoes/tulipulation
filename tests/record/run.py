@@ -34,8 +34,8 @@ PLAN: dict[str, tuple[list[str], str, str, str]] = {
     "P4": (["test_P4_starting", "test_P4_a_failure"], "B601", "The launch shows a moving bar, the current step and the log until ready; a project that cannot start says why.", "auto"),
     "P5": (["test_P1_P3_P2_P5"], "B601", "The key field is skipped at creation; the Agent panel then says a key is missing and offers the field (adding a key there is not clicked by the check).", "auto"),
     "H1": (["test_H1_H3_H4"], "none", "The Seeed B601-DM and the OAK-D S2, both plugged in, carry the REAL tag; the other arms only SIM.", "auto"),
-    "H2": (["test_S5_same_bench_other_arm[xarm7]"], "xArm7", "A project with the xArm7, which is not plugged in, opens and runs in simulation.", "auto"),
-    "H3": (["test_H1_H3_H4"], "none", "Each arm card draws the arm's own model with joints and reach, and moves on hover.", "auto"),
+    "H2": (["test_H2_every_arm"], "B601, xArm7, OpenYAM", "Each of the three arms, in its own project with a RealSense D435i that is not plugged in, is teleoperated in simulation: left, right, up, down, then pitch, yaw and roll with Shift, measured from DimOS, while both cameras keep delivering pictures.", "auto"),
+    "H3": (["test_H3_arm_cards"], "none", "Each arm card draws the arm's own model with joints and reach; the hovered card's model sways gently, the others stay still, and it returns to rest when the pointer leaves.", "auto"),
     "H4": (["test_H1_H3_H4"], "none", "Cameras are added one by one; one with a model draws it, one without shows as text only.", "auto"),
     "H5": (["test_H5_camera"], "B601", "Before calibration the project has no pick skills; the guided step moves the arm through views of the bench's tag, shows the camera pose and its error, and after Use this calibration the skills are there (wrist camera on the B601; a fixed camera's one-look calibration is built but not checked).", "auto"),
     "H6": (["test_V1_H6_H7"], "B601", "The wrist camera's mount is changed (3 cm higher, 15 degrees more tilt); after the restart the camera, its frustum and its picture have moved.", "auto"),
@@ -98,6 +98,16 @@ def main() -> int:
     return report(log_file.read_text())
 
 
+def reason(log: str, check: str) -> str:
+    """The whole error of a failed check, as a sentence (pytest's summary line cuts it short)."""
+    section = re.search(rf"^_+ {re.escape(check)} _+$(.*?)(?=^_+ \S+ _+$|^=+ )", log, re.M | re.S)
+    errors = re.findall(r"^E\s+(.+)$", section.group(1), re.M) if section else []
+    text = next((e for e in errors if re.match(r"\w*(Error|Exception)\b", e)), errors[0] if errors else "the check stopped without a message")
+    text = re.sub(r"^AssertionError: ", "", text).strip()
+    text = re.sub(r"^TimeoutError: ", "it waited too long: ", text)
+    return text[:1].lower() + text[1:].rstrip(".") + "."
+
+
 def report(log: str) -> int:
     ran = outcomes(log)
     print(log.strip().splitlines()[-1])
@@ -119,9 +129,8 @@ def report(log: str) -> int:
             failed = sorted(name for name, verdict in mine.items() if verdict != "PASSED")
             complete = all(any(name.startswith(check) for name in mine) for check in checks)
             if failed or not complete:
-                why = re.search(rf"^(?:FAILED|ERROR) \S+::{re.escape(failed[0])} - (.*)$", log, re.M) if failed else None
                 entry["status"] = "fail" if kind == "auto" else kind
-                entry["note"] = ("Its check failed: " + (why.group(1)[:200] if why else ", ".join(failed) or "not every check ran") + ". The video shows what happened.")
+                entry["note"] = "Its check failed: " + (reason(log, failed[0]) if failed else "not every check ran") + " The video shows what happened."
             elif kind == "auto":
                 entry["status"] = "pass" if video else "fail"
                 if not video:

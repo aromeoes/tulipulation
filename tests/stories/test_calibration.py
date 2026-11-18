@@ -7,7 +7,7 @@ from __future__ import annotations
 import json
 import math
 
-from conftest import OUT, SCREENS, api, calibrate_through_page, call, cut_wait, open_project, rotation_between, story_project, wait_until
+from conftest import OUT, SCREENS, api, calibrate_through_page, call, cut_wait, open_project, point, rotation_between, story_project, wait_until
 
 
 def quat_mul(a, b):
@@ -37,6 +37,8 @@ def test_H5_camera_is_calibrated_with_the_bench_tag(page, dimos):
     assert not {"pick_object", "place_at", "scan_objects"} & skills, f"pick skills exist before calibration: {skills}"
     assert page.js("document.getElementById('calb0').textContent") == "Calibrate"
     page.shot(SCREENS / "calibration-needed.png")
+    point(page, "#calb0", 2.8, "not calibrated yet")
+    point(page, "#calib-need", 3.0, "picking is off until then")
     # the guided step: the arm visits poses that see the bench's tag
     start = dimos.joints()
     result = calibrate_through_page(page, 0)
@@ -63,4 +65,6 @@ def test_H5_camera_is_calibrated_with_the_bench_tag(page, dimos):
     skills = {s["name"] for s in call("GET", "gateways/dimos/active/skills")["skills"]}
     assert {"pick_object", "place_at", "scan_objects"} <= skills
     page.shot(SCREENS / "calibrated.png")
+    point(page, "#calb0", 2.8, "calibrated")
+    point(page, "#agent-state", 2.5, "the notice is gone: skills are on")
     page.pump(2.0)

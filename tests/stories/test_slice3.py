@@ -10,7 +10,7 @@ import time
 
 import pytest
 
-from conftest import APP, OUT, SCREENS, api, call, cut_wait, ensure_calibrated, open_project, story_project, wait_until
+from conftest import APP, OUT, SCREENS, api, call, cut_wait, ensure_calibrated, open_project, point, scene_rect, story_project, wait_until
 
 
 def door(dimos, name, *args):
@@ -73,6 +73,7 @@ def test_T3_plan_with_a_handle_on_the_gripper(planner, dimos):
     dragged = page.js("tulip.planner.handlePose().position")
     assert math.dist(dragged, handle) > 0.01, f"dragging the handle moved the target from {handle} to {dragged}"
     assert page.js("typeof tulip.planner.state.feasible") == "boolean"
+    point(page, "#pl-feas", 2.5, "feasible or infeasible")
     # a reachable target (a little lower and to the left): the ghost arm takes DimOS's joint solution for it, in blue
     upright = door(dimos, "door_status")["tip"]["orientation"]
     seed = arm_joints(dimos)
@@ -90,6 +91,7 @@ def test_T3_plan_with_a_handle_on_the_gripper(planner, dimos):
     page.wait_js("document.getElementById('pl-feas').textContent === 'infeasible'", 15)
     assert page.js("tulip.planner.ghost().mat.color.getHex()") == 0xF52C54 and page.js("document.getElementById('pl-plan').disabled")
     page.shot(SCREENS / "planner-infeasible.png")
+    point(page, "#pl-feas", 2.5, "out of reach: the ghost turns red")
     # a reachable target: Plan asks the stock planner, the plan is DimOS's
     target = reachable(dimos, start, upright, [(0.03, 0.09, 0.0), (0.02, 0.08, -0.02), (0.0, 0.07, 0.0), (0.04, 0.05, 0.0)], seed)
     page.js(f"tulip.planner.setHandle({{position: {json.dumps(target)}, orientation: {json.dumps(upright)}}})")
@@ -102,12 +104,15 @@ def test_T3_plan_with_a_handle_on_the_gripper(planner, dimos):
     assert status["has_plan"], "DimOS's planner holds no plan"
     assert page.js("tulip.planner.state.plan.path.length") >= 2 and page.js("!!tulip.planner.ghost().line")
     page.shot(SCREENS / "planner-planned.png")
+    point(page, "#pl-state", 2.5, "DimOS's planner made the plan")
+    point(page, "#pl-preview", 2.0, "Preview")
     # Preview: the ghost runs along the plan, the arm does not move
     page.click("#pl-preview")
     page.wait_js("tulip.planner.state.anim === 'preview' && tulip.planner.state.previewed > 0.2", 5)
     page.wait_js("tulip.planner.state.anim === null", 8)
     assert max(abs(a - b) for a, b in zip(joints_before, arm_joints(dimos))) < 0.005, "the preview moved the arm"
     # Execute: DimOS moves the arm to the target
+    point(page, "#pl-exec", 2.0, "Execute")
     page.click("#pl-exec")
     wait_until(lambda: door(dimos, "door_status")["state"] == "EXECUTING" or math.dist(tip(dimos), target) < 0.01, 10, "the execution to start")
     wait_idle(dimos, 60)
@@ -160,6 +165,7 @@ def test_T5_save_a_pose_and_go_back(planner, dimos):
     page.type("#pose-name", name)
     page.js("document.getElementById('pose-form').requestSubmit()")
     page.wait_js(f"!!document.querySelector('#pose-list .prow2[data-pose=\"{name}\"]')", 5)
+    point(page, f'#pose-list .prow2[data-pose="{name}"]', 2.5, "the saved pose")
     stored = next(p for p in api("GET", f"projects/{project}")["poses"] if p["name"] == name)
     assert max(abs(a - b) for a, b in zip(stored["joints"], saved_joints)) < 0.02
     # move away, then Go
@@ -167,12 +173,14 @@ def test_T5_save_a_pose_and_go_back(planner, dimos):
     page.key_hold("w", 1.5)
     page.pump(0.8)
     assert max(abs(a - b) for a, b in zip(arm_joints(dimos), saved_joints)) > 0.05
+    point(page, f'#pose-list .prow2[data-pose="{name}"] .btn', 2.2, "Go")
     page.click(f'#pose-list .prow2[data-pose="{name}"] .btn')
     page.wait_js("tulip.poseGo && tulip.poseGo.state !== 'planning' && tulip.poseGo.state !== 'executing'", 30)
     assert page.js("tulip.poseGo.state") == "sent", page.js("tulip.poseGo.state")
     wait_idle(dimos, 60)
     assert max(abs(a - b) for a, b in zip(arm_joints(dimos), saved_joints)) < 0.02, "Go did not bring the arm back to the saved pose"
     page.shot(SCREENS / "poses.png")
+    point(page, '#pose-list .prow2[data-pose="Home"]', 2.5, "Home is always there")
     # Home is always there and goes to the planner's home pose
     home = door(dimos, "door_status")["presets"]["home"]["position"]
     page.click('#pose-list .prow2[data-pose="Home"] .btn')
@@ -246,6 +254,8 @@ def test_A2_what_do_you_see_comes_from_the_camera(agent_project, dimos):
     first = chat(page, dimos, "What do you see?")
     (OUT / "A2_first.json").write_text(json.dumps(first, indent=1))
     page.shot(SCREENS / "agent-sees.png")
+    point(page, "#chat .call:not(.res)", 2.5, "DimOS's scan of the camera picture")
+    point(page, "#chat .msg.ai >>last", 3.0, "what it saw")
     assert "scan_objects" in first["calls"], f"the agent did not scan: {first['calls']}"
     answer = first["answer"].lower()
     assert "box" in answer and "can" in answer and ("cube" in answer or "block" in answer), answer
@@ -260,8 +270,10 @@ def test_A2_what_do_you_see_comes_from_the_camera(agent_project, dimos):
     dimos.rpc("mujocosimmodule", "move_body", "can_small", [0.9, 0.9, 0.0])
     time.sleep(1.5)
     assert math.dist(dimos.bodies()["can_small"][:2], truth[:2]) > 0.5
+    point(page, '#dock .panel[data-id="cam0"]', 2.5, "the can is gone from the bench")
     second = chat(page, dimos, "Look again. What do you see now?")
     (OUT / "A2_second.json").write_text(json.dumps(second, indent=1))
+    point(page, "#chat .msg.ai >>last", 3.5, "the answer changed")
     assert "scan_objects" in second["calls"]
     lowered = second["answer"].lower().replace("\u2019", "'")
     assert "can" not in lowered.replace("cannot", "").replace("can't", "").replace("scan", "") or any(p in lowered for p in ("no red can", "no can", "not see", "don't see", "do not see", "no longer", "isn't", "is not", "gone", "missing")), f"the can is gone but the agent still reports it: {second['answer']}"
@@ -278,6 +290,7 @@ def test_A3_pick_and_place(agent_project, dimos):
     assert "pick_object" in picked["calls"], picked["calls"]
     held = dimos.bodies()[target["body"]]
     page.shot(SCREENS / "agent-picked.png")
+    point(page, scene_rect(page, "block35") or "#mainbox", 3.0, "the block is in the gripper")
     assert held[2] > start[2] + 0.03, f"the {target['say']} was not lifted: z {held[2]:.3f} (said: {picked['answer']})"
     placed = chat(page, dimos, "Put it in the bin.", seconds=300)
     (OUT / "A3_place.json").write_text(json.dumps(placed, indent=1))
@@ -285,6 +298,7 @@ def test_A3_pick_and_place(agent_project, dimos):
     time.sleep(2.0)
     final = dimos.bodies()[target["body"]]
     page.shot(SCREENS / "agent-placed.png")
+    point(page, scene_rect(page, "bin") or "#mainbox", 3.5, "the block is in the bin")
     assert in_bin(final), f"the {target['say']} ended at {final[:3]}, not in the bin (said: {placed['answer']})"
 
 
@@ -293,6 +307,9 @@ def test_A4_stock_skills_only(agent_project, dimos):
     page = agent_project
     skills = call("GET", "gateways/dimos/active/skills")["skills"]
     by_name = {s["name"]: s for s in skills}
+    page.js("document.getElementById('chat').scrollTop = 0")
+    for index in range(min(4, page.js("document.querySelectorAll('#chat .call:not(.res)').length"))):
+        point(page, f"#chat .call:not(.res) >>{index}", 2.0, "a stock DimOS skill" if index == 0 else None)
     (OUT / "A4_skills.json").write_text(json.dumps(sorted(by_name), indent=1))
     for name in ("scan_objects", "pick_object", "place_at", "move_to_pose", "go_home", "open_gripper"):
         assert name in by_name, f"{name} is not a skill of the running blueprint"
@@ -322,7 +339,7 @@ def test_A5_every_skill_once(agent_project, dimos):
     steps = [
         "Call get_robot_state and tell me the gripper state. Then call close_gripper, then open_gripper, then set_gripper to half open (0.5), then open_gripper again.",
         "Call get_robot_state, then call move_to_joints with exactly the current joint values but the first joint 0.2 radians larger. Then call move_to_pose to move the end effector 3 cm lower than it is now (same x, y and orientation).",
-        "Call go_home, then scan_objects for the bench's things, then call detect with the prompt list ['cube'], then call select for the cube's object id. Tell me what each returned.",
+        "Call go_home, then scan_objects for the bench's things, then call the tool named detect with the prompt list ['cube'], then call the tool named select with the cube's object id (do call select, even if it seems redundant). Tell me what each returned.",
         "Pick up the cube with pick_object and put it in the bin with place_at. Then call go_init, and finally call cancel once (nothing is running: just report what it answers).",
     ]
     for text in steps:
@@ -332,7 +349,7 @@ def test_A5_every_skill_once(agent_project, dimos):
                 used.setdefault(entry["tool"], "")
             if entry["kind"] == "result" and entry.get("tool") in used and not used[entry["tool"]]:
                 used[entry["tool"]] = entry["text"][:200]
-        page.pump(1.5)
+        point(page, "#chat .call:not(.res) >>last", 2.0, "skills run one after another")
     missing = [name for name in wanted if name not in used]
     absent = sorted(set(A5_ALL) - available)
     (OUT / "A5_skills_run.json").write_text(json.dumps({"run": used, "not_run": missing, "not_in_blueprint": absent}, indent=1))

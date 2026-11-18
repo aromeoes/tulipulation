@@ -61,7 +61,10 @@ class Page:
         self.call("Emulation.setDeviceMetricsOverride", {"width": width, "height": height, "deviceScaleFactor": scale, "mobile": False})
 
     def goto(self, url: str) -> None:
-        self.call("Page.navigate", {"url": url})
+        try:
+            self.call("Page.navigate", {"url": url})
+        except TimeoutError:   # a slow first load: once more
+            self.call("Page.navigate", {"url": url}, 120)
 
     def js(self, expression: str, timeout: float = 60):
         reply = self.call("Runtime.evaluate", {"expression": expression, "returnByValue": True, "awaitPromise": True}, timeout)

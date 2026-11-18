@@ -183,6 +183,21 @@ def build(project: dict[str, Any]) -> Blueprint:
             Agent.blueprint(system_prompt=system_prompt(arm)),
             AgentChat.blueprint(),
         ]
+        if features.get("watch") and cameras:
+            # DimOS's skills that watch the camera: look_out_for / stop_looking_out (a local moondream model,
+            # loaded when first asked) and query (TemporalMemory, which asks OpenAI about the picture every
+            # stride, so it costs while the project runs: a project turns it on itself).
+            from dimos.perception.experimental.perceive_loop_skill import PerceiveLoopSkill
+            from dimos.perception.experimental.temporal_memory.temporal_memory import TemporalMemory
+
+            parts += [
+                PerceiveLoopSkill.blueprint(detection_model="moondream"),
+                TemporalMemory.blueprint(
+                    window_s=4.0, stride_s=20.0, max_frames_per_window=2, summary_interval_s=120.0,
+                    enable_distance_estimation=False, use_clip_filtering=False, new_memory=True, visualize=False,
+                    db_dir=str(Path(project["session_dir"]) / "temporal_memory") if project.get("session_dir") else None,
+                ),
+            ]
     if features["recorder"] and project.get("session_dir"):
         from dimos.imitation.collection.episode_monitor import EpisodeMonitorModule
         from tulipulation.recorder import bench_recorder
