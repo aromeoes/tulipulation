@@ -355,6 +355,11 @@ def canvas_pixels(page, arm):
     return page.js(f"(() => {{ const c = document.querySelector('#arms .arm[data-arm={arm}] canvas'); return Array.from(c.getContext('2d').getImageData(0, 0, c.width, c.height).data.filter((v, i) => i % 4 === 3)) }})()")
 
 
+def previews(page) -> dict:
+    """The arm cards' models as drawn, by arm id."""
+    return {key.split(":", 1)[1]: value for key, value in page.js("tulip.previews()").items() if key.startswith("arm:")}
+
+
 def test_H3_arm_cards_show_the_model_and_sway_on_hover(page, dimos):
     """Each arm card draws the arm's own model with joints and reach; hovering one makes that model sway gently."""
     leave_to_setup(page, dimos)
@@ -370,7 +375,7 @@ def test_H3_arm_cards_show_the_model_and_sway_on_hover(page, dimos):
     point(page, "#arms", 2.5, "each arm's own model, joints and reach")
     # read from the models themselves (joint values and redraws), not from pixels: a GPU does not render two
     # identical frames to identical pixels
-    rest = page.js("tulip.previews()")
+    rest = previews(page)
     assert all(len(rest[arm]["q"]) >= 6 for arm in arms), rest
     results = {}
     for arm in arms:
@@ -380,7 +385,7 @@ def test_H3_arm_cards_show_the_model_and_sway_on_hover(page, dimos):
         poses, changed, swing = [], 0.0, 0.0
         for _ in range(6):
             page.pump(0.4)
-            now = page.js("tulip.previews()")
+            now = previews(page)
             poses.append(tuple(round(v, 4) for v in now[arm]["q"]))
             swing = max(swing, max(abs(a - b) for a, b in zip(now[arm]["q"], rest[arm]["q"])))
             pixels = canvas_pixels(page, arm)
@@ -398,7 +403,7 @@ def test_H3_arm_cards_show_the_model_and_sway_on_hover(page, dimos):
         # and it goes back to rest when the pointer leaves
         page.mouse("mouseMoved", 5, 5)
         page.pump(0.8)
-        after = page.js("tulip.previews()")
+        after = previews(page)
         assert max(abs(a - b) for a, b in zip(after[arm]["q"], rest[arm]["q"])) < 1e-6, f"{arm} did not return to rest"
         rest = after
     (OUT / "H3_hover.json").write_text(json.dumps(results, indent=1))
