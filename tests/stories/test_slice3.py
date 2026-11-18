@@ -375,7 +375,10 @@ def test_A4_stock_skills_only(agent_project, dimos):
     assert set(used) <= set(by_name), f"calls that are not blueprint skills: {set(used) - set(by_name)}"
     shown = page.js("[...document.querySelectorAll('#chat .call:not(.res)')].map(e => e.dataset.tool)")
     assert set(shown) <= set(by_name)
-    assert not [s for s in skills if modules.get(s.get("module")) in ("AgentChat", "BenchSim", "Primer", "BenchRecorder")], "the app's own modules expose skills to the agent"
+    assert not [s for s in skills if modules.get(s.get("module")) in ("AgentChat", "BenchSim", "Primer", "BenchRecorder", "PlannerDoor", "GraspPreview", "PicturePreview")], "the app's own modules expose skills to the agent"
+    # the one skill that is the app's own: read-only, it reports what DimOS's scan found with positions (scene_facts.py)
+    ours = sorted(s["name"] for s in skills if modules.get(s.get("module")) == "SceneFacts")
+    assert ours == ["object_positions"], ours
     owners = {s["name"]: modules.get(s.get("module")) for s in skills}
     (OUT / "A4_skill_owners.json").write_text(json.dumps(owners, indent=1))
 

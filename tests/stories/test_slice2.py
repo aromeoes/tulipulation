@@ -330,6 +330,8 @@ def test_E7_recording_saves_all_available_data(clean, dimos):
     missing = published - set(counts) - unused - {"pointcloud", "imu", "odom", "depth_camera_info", "detections_2d", "detections_3d", "objects", "human_input"}
     # not recordable or not used: the agent's LangChain messages, the left controller, button edges, body tracking
     missing -= {"agent", "agent_idle", "left_controller_output", "left_gripper_command", "right_gripper_command", "right_controller_output", "button_pressed", "button_released", "body_tracking"}
+    # the JPEG copies of the pictures made for the page (preview.py): the pictures themselves are recorded, raw
+    missing -= {name for name in published if name.endswith("_jpeg")}
     (OUT / "E7_not_recorded.json").write_text(json.dumps(sorted(published - set(counts))))
     assert not missing, f"published but not recorded: {missing}"
 
