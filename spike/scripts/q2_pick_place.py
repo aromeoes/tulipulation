@@ -1,7 +1,7 @@
 """Question 2: can pick_object pick an object up and place_at put it in the bin?
 
     ./run.sh scripts/q2_pick_place.py [--object block35] [--prompt cube] [--grasp stock|centered|top]
-                                      [--place 0.17,0.0,0.12]
+                                      [--place 0.17,0.0,0.05]
 
 Scans, picks the named object with the stock skills, checks against the simulator's true
 pose whether it left the table, places it over the bin, and checks where it ended up.
@@ -28,7 +28,7 @@ def main() -> None:
     parser.add_argument("--object", default="block35")
     parser.add_argument("--prompt", default="cube")
     parser.add_argument("--grasp", default="stock")
-    parser.add_argument("--place", default="0.17,0.0,0.12")
+    parser.add_argument("--place", default="0.17,0.0,0.05")
     parser.add_argument("--tag", default="")
     parser.add_argument("--at", default="", help="move the object to x,y before starting")
     parser.add_argument("--pregrasp", type=float, default=0.10)
