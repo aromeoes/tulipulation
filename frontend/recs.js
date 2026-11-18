@@ -101,7 +101,13 @@
       meta.title = (e.warnings || []).join('\n') + '\n' + e.streams.map(function (s) { return s.name + ': ' + s.count; }).join('\n'); mid.appendChild(meta);
       if (e.note) mid.appendChild(el('div', 'note', e.note));
       row.appendChild(mid);
-      var acts = el('div', 'acts'), cu = el('button', 'ib'); cu.innerHTML = C.ICON.up; cu.disabled = true; cu.title = 'Sign in to Dimensional Cloud to upload'; cu.dataset.act = 'upload'; cu.setAttribute('aria-label', cu.title + ': ' + e.name); acts.appendChild(cu);
+      var cs = tulip.cloud ? tulip.cloud.of(e.path) : { state: 'none' }, signed = !!(tulip.cloud && tulip.cloud.signedIn());
+      if (cs.state === 'queued' || cs.state === 'uploading') meta.textContent += ' · uploading ' + Math.round(cs.progress * 100) + '%';
+      else if (cs.state === 'done') meta.textContent += ' · in cloud'; else if (cs.state === 'failed') meta.textContent += ' · upload failed';
+      var acts = el('div', 'acts'), cu = el('button', 'ib' + (cs.state === 'done' ? ' ok' : '')); cu.innerHTML = cs.state === 'done' ? C.ICON.done : C.ICON.up; cu.dataset.act = 'upload'; cu.dataset.cloud = cs.state;
+      cu.disabled = !signed || !e.exists || cs.state === 'queued' || cs.state === 'uploading' || cs.state === 'done';
+      cu.title = cs.state === 'done' ? 'In Dimensional Cloud' : cs.state === 'failed' ? 'Upload failed: ' + cs.error + '. Press to try again' : signed ? 'Upload to Dimensional Cloud' : 'Sign in to Dimensional Cloud to upload';
+      cu.setAttribute('aria-label', cu.title + ': ' + e.name); cu.addEventListener('click', function () { tulip.cloud.upload(e.path); }); acts.appendChild(cu);
       var pl = el('button', 'ib'); pl.innerHTML = C.ICON.play; pl.dataset.act = 'replay'; pl.disabled = !e.exists; pl.setAttribute('aria-label', 'Replay ' + e.name); pl.addEventListener('click', function () { startReplay(e); }); acts.appendChild(pl);
       var mo = el('button', 'ib'); mo.innerHTML = C.ICON.more; mo.dataset.act = 'more'; mo.setAttribute('aria-label', 'More for ' + e.name);
       mo.addEventListener('click', function () {
@@ -114,8 +120,8 @@
           C.item(m, 'Copy the file\'s path', function () { try { navigator.clipboard.writeText(e.path); } catch (x) {} }, '', '.db');
           C.item(m, 'Export this task to LeRobot', function () { openExport(e.task_id); });
           m.appendChild(el('div', 'sep'));
-          C.item(m, 'Upload to Dimensional Cloud', function () {}, '', 'sign in').disabled = true;
-          C.item(m, 'View in Dimensional Cloud', function () {}, '', 'not uploaded').disabled = true;
+          var up = C.item(m, cs.state === 'done' ? 'Uploaded to Dimensional Cloud' : 'Upload to Dimensional Cloud', function () { tulip.cloud.upload(e.path); }, '', signed ? '' : 'sign in'); up.dataset.menu = 'upload'; up.disabled = !signed || !e.exists || cs.state !== 'none' && cs.state !== 'failed';
+          var vw = C.item(m, 'View in Dimensional Cloud', function () { tulip.cloud.view(e.path); }, '', cs.state === 'done' && cs.link ? '↗' : 'not uploaded'); vw.dataset.menu = 'view'; vw.disabled = !(cs.state === 'done' && cs.link);
           m.appendChild(el('div', 'sep'));
           C.item(m, 'Delete', function () { if (C.replay && C.replay.id === e.id) stopReplay(); api.del(base).then(load); }, 'danger').dataset.menu = 'delete';
         });
@@ -198,6 +204,7 @@
     }).catch(function (e) { $('lr-prog').dataset.failed = '1'; $('lr-st').textContent = 'Export failed: ' + e.message; $('lr-yes').disabled = false; });
   });
 
+  tulip.saveEpisode = save;
   tulip.renderRecs = render; tulip.loadEpisodes = load; tulip.episodes = function () { return episodes; };
   tulip.onProject = (tulip.onProject || []).concat([function () { if (rp) stopReplay(); if (C.recording) endRecording(); load(); }]);
 })();

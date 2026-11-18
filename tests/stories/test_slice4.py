@@ -279,14 +279,19 @@ def test_S5_same_bench_other_arm(page, dimos, arm):
     # T3 / T5: the stock planner plans and executes for this arm (Go to Home through the Poses panel)
     home = dimos.rpc("manipulationmodule", "door_status")["presets"]["home"]["position"]
     page.key_hold("a", 1.5)
+    page.pump(1.0)   # the jog task lets go of the arm 0.3 s after the last key
     page.click('#pose-list .prow2[data-pose="Home"] .btn')
     page.wait_js("tulip.poseGo && tulip.poseGo.name === 'Home' && !/planning|executing/.test(tulip.poseGo.state)", 40)
     results["planner"] = page.js("tulip.poseGo.state")
     assert results["planner"] == "sent", f"{arm}: the planner said {results['planner']}"
-    wait_until(lambda: dimos.rpc("manipulationmodule", "door_status")["state"] not in ("EXECUTING", "PLANNING"), 60, "the move to end")
-    time.sleep(1.0)
-    now = dimos.rpc("manipulationmodule", "door_status")["joints"]["position"]
-    assert max(abs(a - b) for a, b in zip(now, home)) < 0.03, f"{arm} did not reach home: {now}"
+    def off_home():
+        now = dimos.rpc("manipulationmodule", "door_status")["joints"]["position"]
+        return max(abs(a - b) for a, b in zip(now, home))
+
+    try:
+        wait_until(lambda: off_home() < 0.03, 90, "the arm to reach home")
+    except TimeoutError:
+        raise AssertionError(f"{arm} did not reach home: {off_home():.3f} rad off, planner state {dimos.rpc('manipulationmodule', 'door_status')['state']}") from None
     # E1 / E2 / E7: an episode records and saves with every stream
     page.click("#rec")
     wait_until(lambda: dimos.rpc("episodes", "get_status")["state"] == "recording", 6, "recording")

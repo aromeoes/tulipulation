@@ -15,6 +15,13 @@ uses:
         - GET /active/modules
         - POST /active/modules/{id}/rpcs/{name}
         - GET /history/recordings
+        # Dimensional Cloud, as DimOS does it: who is signed in on this machine, the device login (a one-time code),
+        # and the upload queue (a recording is queued only when an upload button is pressed)
+        - GET /cloud/account
+        - POST /cloud/login
+        - DELETE /cloud/login
+        - GET /cloud/uploads
+        - POST /cloud/uploads
     "@launcher":
         # the open project's blueprint (tulipulation.project) with this launch's config
         - POST launch
