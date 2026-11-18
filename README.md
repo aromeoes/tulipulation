@@ -1,2 +1,22 @@
 # Tulipulation
-DimOS Desktop app for arm manipulation: projects, simulation and real hardware, teleop, episodes, agent
+
+DimOS Desktop app for arm manipulation: projects, a simulated bench, teleop (keyboard, planner, headset), episodes,
+the DimOS agent. Simulation only for now.
+
+| Read | For |
+|---|---|
+| `docs/stories-status.md` | which user stories pass, with the check and evidence for each |
+| `docs/build-notes.md` | how it is put together, how to run it and its checks, decisions, problems found in DimOS and Desktop |
+| `docs/qa-headset.md`, `docs/qa-cloud.md` | steps for the owner's tests with a Quest and with Dimensional Cloud |
+| `spike/README.md` | the step-0 spike: what the simulated bench can do with stock DimOS |
+
+| Path | What |
+|---|---|
+| `dimos.yaml`, `icon.svg`, `flake.nix` | the Desktop app |
+| `frontend/` | the page (Paper design) |
+| `server/` | the app's server (Python, standard library) |
+| `src/tulipulation/` | the DimOS package: bench scene, arms, blueprint generator (`tulipulation.project`) |
+| `desktop/` | start / stop the app's own Desktop (`desktop/run.sh start`) and its zenoh hub |
+| `tests/stories/` | the story checks |
+
+Run: `desktop/run.sh start`, then `http://127.0.0.1:5575/?app=tulipulation`. Stop: `desktop/run.sh stop`.

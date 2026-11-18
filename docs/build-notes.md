@@ -87,3 +87,47 @@ $H/dimos/.venv/bin/python -m pytest tests/stories -q -p no:cacheprovider
 | 11 | The recorder writes about 11 MB/s for as long as the blueprint runs (float depth at 30 Hz, lz4), not only during episodes | `CollectionModule` / `RustRecorder`: no start and stop at runtime, no rate limit per stream | The session file is scratch: episodes are cut out of it, and it is deleted at the next launch. An open workbench still grows by about 40 GB an hour: needs a recorder that can be paused, or depth left out (owner's decision) |
 | 12 | `coordinator_joint_command` has no messages until the arm is first commanded; an episode without motion has no actions | coordinator | The save dialog warns ("no joint commands") |
 | 10 | The first launch downloads `mobileclip_blt.ts` (572 MB) into the DimOS checkout's folder | ultralytics, via ObjectSceneRegistrationModule | Left there (git-untracked in the checkout) |
+
+## What should change upstream in DimOS (from the spike, `spike/README.md`)
+
+| # | Change | Where |
+|---|---|---|
+| 1 | Give the planning scene a valid value for joints it does not plan with: clamp RoboPlan's default into the joint's limits, or feed the gripper joint state into the world. Today any robot whose finger joint excludes 0 cannot plan | `RoboPlanWorld` |
+| 2 | Ship the three hand exclusion pairs (or an SRDF) with the OpenYAM model config | `openyam/config.py` |
+| 3 | Say which check failed and for which joint or link pair. "Invalid start configuration" names neither; finding it took a standalone script | `roboplan_planner.py` `_plan_group` |
+| 4 | `RobotModel.with_joint_position_limits` on a view with renamed joints wants the name before the rename (`joint7`, not `arm/joint7`); `with_joint_velocity_limits` already handles this | `dimos/robot/assets/model.py` |
+| 5 | A simulated OpenYAM: the vendor MJCF has no actuators, and `open_at="lower"` only fits the real motor | `openyam` blueprints, `dim_description` |
+| 6 | Offer each parallel-jaw grasp also turned half a turn (or pick the turn the wrist can reach) | `HeuristicGraspModule` |
+| 7 | A grasp aim and a `GripperConfig` for the OpenYAM, so the grasp check can run | `openyam/config.py` |
+| 8 | Wait until the arm has arrived (measured, not commanded) before the relative last leg of a pick, or make that leg absolute | `PickAndPlaceModule._servo`, trajectory task |
+
+Not tested: whether DimOS's real-arm OpenYAM blueprints (`openyam-planner-coordinator`) fail the same way on main
+`6dfbb4f`. They use the same model config and the same planner, so cause 1 and 2 should apply; `openyam-anvil-arm`
+ran that blueprint on the real arm in October on an older DimOS. Nothing was run on hardware here.
+
+## Slices 3 and 4, headset, cloud: what was added
+
+| What | Where | Why no primitive fitted |
+|---|---|---|
+| `PlannerDoor` | `tulipulation/planner.py` | `ManipulationModule` unchanged plus JSON RPCs over `ManipulationOperator`, the facade DimOS's viser panel drives in-process: target evaluation, plan (joint / pose / Cartesian), execute, cancel, clear. The module's own RPCs take DimOS message objects and there is no RPC for the evaluation |
+| `AgentChat` | `tulipulation/agent_chat.py` | The agent's streams (`human_input`, `agent`, `agent_idle`: what `dimos humancli` uses) carry LangChain messages a browser cannot decode; this keeps the conversation as JSON. It adds no prompt and no skill |
+| Agent prompt notes | `tulipulation/prompts.py` | DimOS's `MANIPULATION_AGENT_SYSTEM_PROMPT` plus the bench: scan with the whole word list, the block is "cube", the bin is fixed at (0.17, 0) and shows up as "black box", place at z 0.08, check the gripper after a pick |
+| `BenchSim` | `tulipulation/bench_sim.py` | `MujocoSimModule` publishes one camera; this registers the project's other cameras with the same engine (streams `cam1_*` ...), and adds `move_body` |
+| Mounts | `tulipulation/mounts.py` | Six numbers per camera to a MuJoCo camera pose, on the gripper or on the table; each arm's stock wrist camera is a mount (reproduced to under 0.5 mm) |
+| `Primer` | `tulipulation/primer.py` | The coordinator's command stream names a joint only while a task commands it; one invisible twist and "open" at start make every joint appear once |
+| Carried commands in a cut episode | `server/episodes.py` | Same reason: the last command of every joint before the episode is copied to its first instant, as DimOS's dataset preparation does inside one recording |
+| `BenchTeleopCoordinator` | `tulipulation/headset.py` | `TeleopControlCoordinator` plus the `tf` output |
+| Hardware detection | `server/hardware.py` | DimOS has none. USB ids and device names from sysfs only; nothing is opened |
+
+## More problems found (slices 3, 4, headset)
+
+| # | Problem | Where | What we do |
+|---|---|---|---|
+| 13 | `scan_objects` answers ids and names only: no position, no score. An agent cannot tell two "cube" detections apart or find the bin | `PickAndPlaceModule` | The prompt gives the bin's fixed position; the scan uses the whole word list so labels compete |
+| 14 | Scanning for one word alone labels other things with it (a scan for "brown box" named the block) | OWLv2 at confidence 0.07 | Prompt note: always scan with the whole list |
+| 15 | `pick_object` says "Pick complete" with nothing held, and then refuses the next pick ("Still holding") until a `place_at` | `PickAndPlaceModule` | The story check reads the simulator's truth; prompt note to check the gripper |
+| 16 | `place_at` above z 0.10 over the bin fails IK on the B601 | reach | Prompt: z 0.08 |
+| 17 | Raw pictures through the zenoh gateway: three cameras arrive at about 2 pictures a second each in the page (one camera: about 12) | uncompressed `sensor_msgs.Image` relayed to the page | None. A JPEG stream per camera for the page would fix it |
+| 18 | The headset page's certificate folder and port are fixed in code (`assets/teleop_certs`, self-signed) | `WebXRTeleopModule` | Port set to 8453 by config; the QA sheet says how to put the Tailscale certificate in that folder |
+| 19 | A planned move started within 0.3 s of the last jog key is preempted by the jog task and does not run | task priorities | Wait a moment before Go |
+| 20 | This machine already has a stored Dimensional Cloud login, so the gateway reports "signed in" in a fresh Desktop home | DimOS cloud credential store | Reported in `docs/qa-cloud.md`; nothing was uploaded |

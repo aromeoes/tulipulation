@@ -16,7 +16,9 @@ from dimos.core.stream import In
 from dimos.imitation.collection.profile import CollectionProfile
 from dimos.imitation.collection.recorder import CollectionModule
 from dimos.imitation.dataprep.schema import FeatureSpec
+from dimos.msgs.geometry_msgs.PoseStamped import PoseStamped
 from dimos.msgs.geometry_msgs.TwistStamped import TwistStamped
+from dimos.teleop.webxr.controller_types import Buttons
 from dimos.msgs.sensor_msgs.CameraInfo import CameraInfo
 from dimos.msgs.sensor_msgs.Image import Image
 from dimos.msgs.sensor_msgs.JointState import JointState
@@ -30,6 +32,9 @@ class BenchRecorder(CollectionModule):
     cam1_camera_info: In[CameraInfo]
     cam2_camera_info: In[CameraInfo]
     cam3_camera_info: In[CameraInfo]
+    # headset teleop, when the project has it: the controller pose the arm follows, and the buttons
+    right_cartesian_command: In[PoseStamped]
+    teleop_buttons: In[Buttons]
     ee_twist_command: In[TwistStamped]
     gripper_command: In[Float32]
     body_poses: In[TFMessage]

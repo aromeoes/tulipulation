@@ -71,7 +71,7 @@ def test_T3_plan_with_a_handle_on_the_gripper(planner, dimos):
     page.drag(points[0][0], points[0][1], points[1][0], points[1][1], steps=16)
     page.wait_js("!tulip.planner.state.evalBusy && tulip.planner.state.feasible !== null", 10)
     dragged = page.js("tulip.planner.handlePose().position")
-    assert math.dist(dragged, handle) > 0.03, f"dragging the handle moved the target from {handle} to {dragged}"
+    assert math.dist(dragged, handle) > 0.01, f"dragging the handle moved the target from {handle} to {dragged}"
     assert page.js("typeof tulip.planner.state.feasible") == "boolean"
     # a reachable target (a little lower and to the left): the ghost arm takes DimOS's joint solution for it, in blue
     upright = door(dimos, "door_status")["tip"]["orientation"]

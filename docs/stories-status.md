@@ -1,36 +1,53 @@
 # Stories status
 
-Checked on the Legion in simulation (B601 + wrist camera on the bench, DimOS `desktop-gateway-v8.5.1`,
-Desktop 0.2.279 on port 5575). A story is "pass" only if its check ran against the running simulation and passed.
-Checks: `tests/stories/` (run: see `docs/build-notes.md`). Evidence files are under `docs/screens/` and `tests/out/`.
+Checked on the Legion on 2026-11-17, simulation only (DimOS `desktop-gateway-v8.5.1`, Desktop 0.2.279 in its own
+home on port 5575). "pass" means the story's check ran against the running simulation and passed in the last full
+run (`tests/out/all.log`: 30 passed, 3 failed; the 3 were fixed and passed in `tests/out/rerun.log`).
+Checks: `tests/stories/` (how to run: `docs/build-notes.md`). Evidence: `docs/screens/`, `tests/out/`.
 
-| Story | Status | Evidence | Notes |
+Counts: pass 33, built and ready for owner QA 4, partly passing 2, built but untested 0, not built 9 (of 48 rows:
+46 stories, with A1 removed and T4 / C1 to C3 as QA items).
+
+| Story | Status | Check and evidence | Notes |
 |---|---|---|---|
-| P1 | not built | | |
-| P2 | not built | | |
-| P3 | not built | | |
-| P4 | pass | `test_slice1.py::test_P4_starting_a_project_shows_progress`, `::test_P4_a_failure_says_what_failed`, `screens/starting.png`, `screens/start-failed.png` | Steps come from the launch output of Desktop's Launcher |
-| P5 | not built | | |
-| H1 to H7 | not built | | |
-| S1 | pass | `test_slice1.py::test_S1_band_says_simulation`, `screens/workbench.png` | REAL HARDWARE cannot be reached in this version |
-| S2 | pass | `test_slice1.py::test_S2_new_project_starts_on_the_bench` | Objects read from the simulator and compared with the 3D view |
-| S3 | not built | | Real hardware is out of scope |
-| S4 | pass | `test_slice1.py::test_S4_estop_halts_and_latches`, `screens/estop.png` | Teleop and planner checked; the agent is checked with slice 3 |
-| S5 | not built | | |
-| V1 | pass (one camera) | `test_slice1.py::test_V1_camera_panel_shows_live_picture` | Three cameras: slice 4 |
-| V2 | pass | `test_slice1.py::test_V2_3d_view_follows_the_arm`, `screens/view-3d.png` | |
-| V3 | pass | `test_slice1.py::test_V3_panels_move_resize_minimise_maximise_close`, `screens/panels-moved.png` | |
-| T1 | pass | `test_slice1.py::test_T1_keyboard_moves_all_six_axes`, `tests/out/T1_moves.json` | B601 leaves the axis by up to half the travel on "down" (DimOS's twist task, see build notes) |
+| P1 | pass | `test_slice4.py::test_P1_P3_P2_P5_create_leave_reopen` | |
+| P2 | pass | same, `screens/open-project.png` | Tasks, poses and cameras come back |
+| P3 | pass | same, `screens/leave.png` | |
+| P4 | pass | `test_slice1.py::test_P4_starting_a_project_shows_progress`, `::test_P4_a_failure_says_what_failed`, `screens/starting.png`, `start-failed.png` | Steps are read from the Launcher's launch output |
+| P5 | pass (skip path); adding a key in the panel: built, form not clicked by a check | same as P1, `screens/agent-no-key.png` | The agent checks give the key through the same server route the form uses, then restart the project |
+| H1 | pass | `test_slice4.py::test_H1_H3_H4_new_project_form_shows_hardware_and_models`, `tests/out/H1_hardware.json` | B601 bridge (USB 2e88:4603) and OAK (03e7:2485) carry REAL. Read from sysfs only, nothing opened |
+| H2 | pass | `test_slice4.py::test_S5_same_bench_other_arm` | xArm7 and OpenYAM are not plugged in and run in simulation |
+| H3 | pass | H1's check, `screens/new-project.png` | Arms: B601, xArm7, OpenYAM (the mockup's Piper, Metal and A1Z have no simulated bench and were removed) |
+| H4 | pass | H1's check, `screens/new-project-cameras.png` | "Other camera" has no model and shows as text |
+| H5 | not built | | Calibration with the bench's tag: not started. Picking is not blocked on it; the simulated camera pose comes from the simulator |
+| H6 | pass | `test_slice4.py::test_V1_H6_H7_three_cameras_and_mounts`, `screens/mount.png` | Tilt +15 degrees and 3 cm up: measured 15 degrees and 3 cm. Applying a mount restarts the project |
+| H7 | pass | same | Fixed cameras are within 5 mm of their mount numbers |
+| S1 | pass | `test_slice1.py::test_S1_band_says_simulation` | REAL HARDWARE cannot be reached in this version |
+| S2 | pass, with other objects | `test_slice1.py::test_S2_new_project_starts_on_the_bench` | The bench has a block, a box, a can and the bin: the set DimOS's official pick skill takes. The duck and the bottle were dropped (no arm picks them with the stock grasp) |
+| S3 | not built | | Real hardware: not to be done. "Run on real hardware…" is shown disabled |
+| S4 | pass | `test_slice1.py::test_S4_estop_halts_and_latches`, `screens/estop.png` | Jog and planner checked; the agent's skills go through the same coordinator hold (not checked with a running agent move) |
+| S5 | pass for the stories run per arm | `test_slice4.py::test_S5_same_bench_other_arm[xarm7]`, `[openyam]`, `tests/out/S5_*.json`, `screens/bench-*.png` | One scene definition (same table, bin, block, box, can) with a placement table per arm: the OpenYAM has the objects 3 cm nearer the centre line. Per arm the check runs S1, S2, V1, V2, T1 (two axes and a rotation), T2, S4, T5 (Home through the planner), E1, E2, E7. Not run per arm: agent pick, replay, export, mounts |
+| V1 | pass | `test_slice1.py::test_V1_...`, `test_slice4.py::test_V1_H6_H7_...`, `screens/three-cameras.png` | Three cameras arrive at about 2 pictures a second each in the page (`tests/out/V1_three_camera_rates.json`) |
+| V2 | pass | `test_slice1.py::test_V2_3d_view_follows_the_arm` | |
+| V3 | pass | `test_slice1.py::test_V3_panels_move_resize_minimise_maximise_close` | |
+| T1 | pass | `test_slice1.py::test_T1_keyboard_moves_all_six_axes`, `tests/out/T1_moves.json` | B601: "down" also moves 2 cm forward per 3.5 cm (DimOS's twist task) |
 | T2 | pass | `test_slice1.py::test_T2_gripper_keys_and_holding`, `screens/holding-block.png` | The block is lifted with the keyboard only |
-| T3, T4, T5 | not built | | |
-| E1 | pass | `test_slice2.py::test_E1_record_finish_discard`, `screens/recording.png` | Drives DimOS's EpisodeMonitorModule (start, discard) |
-| E2 | pass | `test_slice2.py::test_E2_finish_says_what_is_saved`, `screens/save-episode.png` | Duration, size and the stream table are read from the recorder's session file |
+| T3 | pass | `test_slice3.py::test_T3_plan_with_a_handle_on_the_gripper`, `screens/planner-*.png` | Evaluate, plan (joint and Cartesian), preview, execute, cancel, clear all call DimOS's ManipulationModule through its operator facade |
+| T4 | built, ready for owner QA | `test_headset.py` (2 checks pass with injected controller data), `docs/qa-headset.md` | Local WebXR teleop. No headset was used |
+| T5 | pass | `test_slice3.py::test_T5_save_a_pose_and_go_back`, `screens/poses.png` | |
+| E1 | pass | `test_slice2.py::test_E1_record_finish_discard`, `screens/recording.png` | |
+| E2 | pass | `test_slice2.py::test_E2_finish_says_what_is_saved`, `screens/save-episode.png` | |
 | E3 | pass | `test_slice2.py::test_E3_episodes_belong_to_project_and_task` | |
-| E4 | pass | `test_slice2.py::test_E4_saved_the_way_dimos_saves`, `tests/out/E4_imitation_inspect.log` | Each episode is a memory2 SQLite `.db` in `<recordings>/<project>/`; opened by Desktop's recordings API, DimOS's `SqliteStore` and `dimos imitation inspect` |
-| E5 | pass | `test_slice2.py::test_E5_recordings_list_fields_and_sorting`, `screens/recordings.png` | Desktop's Recordings app is not installed in this Desktop; the fields are the same, the row menu has no "Open in Replayer / Rerun / Foxglove / Convert" |
-| E6 | pass | `test_slice2.py::test_E6_replay_is_obviously_a_replay`, `screens/replay.png` | Replay is drawn by the app from the episode file (joint states, object poses, pictures) |
-| E7 | pass | `test_slice2.py::test_E7_recording_saves_all_available_data`, `tests/out/E7_streams.json` | Not recorded: point cloud (off), IMU and odometry (the arm has none), detections (see `tests/out/E7_not_recorded.json`) |
-| E8 | built but untested | `test_slice2.py::test_E8_export_to_lerobot` | See notes below the table |
-| A2 to A5 | not built | | |
+| E4 | pass | `test_slice2.py::test_E4_saved_the_way_dimos_saves`, `tests/out/E4_imitation_inspect.log` | A memory2 SQLite `.db` per episode; opened by Desktop's recordings API, DimOS's `SqliteStore`, `dimos imitation inspect` |
+| E5 | pass | `test_slice2.py::test_E5_recordings_list_fields_and_sorting`, `screens/recordings.png` | No "Open in Replayer / Rerun / Foxglove / Convert" in the row menu (Desktop's Recordings app is not installed in this Desktop home) |
+| E6 | pass | `test_slice2.py::test_E6_replay_is_obviously_a_replay`, `screens/replay.png` | |
+| E7 | pass | `test_slice2.py::test_E7_recording_saves_all_available_data`, `tests/out/E7_streams.json` | Extra cameras: colour and camera info, no depth. Not recorded: the agent's messages, IMU, odometry, point cloud |
+| E8 | pass | `test_slice2.py::test_E8_export_to_lerobot`, `tests/out/E8_lerobot_load.log`, `screens/export.png` | `dimos imitation prepare`; the dataset loads in LeRobot's `LeRobotDataset`. Episodes that fail DimOS's check are named in the dialog |
+| A2 | pass | `test_slice3.py::test_A2_what_do_you_see_comes_from_the_camera`, `tests/out/A2_*.json`, `screens/agent-sees.png` | DimOS's agent (the humancli one) + `scan_objects`. With the can moved off the table the answer no longer has it. The answer sometimes counts extra "cubes" or misses the box (detector) |
+| A3 | pass (block) | `test_slice3.py::test_A3_pick_and_place`, `tests/out/A3_*.json`, `screens/agent-placed.png` | "Pick up the block", "Put it in the bin": the block ends inside the bin (simulator truth). Passed 2 runs of 2 after the prompt got the bin's position; before that it failed 4 runs (false "Pick complete", unknown bin position). B601 only |
+| A4 | pass | `test_slice3.py::test_A4_stock_skills_only`, `tests/out/A4_skill_owners.json` | Every call is a skill of ManipulationSkills, PickAndPlaceModule or ObjectSceneRegistrationModule |
+| A5 | partly: 14 of 17 skills are in the blueprint, 6 were exercised | `tests/out/A4_skills.json` | Run by the agent in the checks: scan_objects, pick_object, place_at, go_home, go_init, get_robot_state. Present, not exercised one by one: detect, select, move_to_pose, move_to_joints, set_gripper, open_gripper, close_gripper, cancel. Not in the blueprint: query, look_out_for, stop_looking_out (they need the VLM agent and PerceiveLoopSkill modules) |
 | K1 to K6 | not built | | Real hardware: not to be done |
-| C1 to C3 | not built | | |
+| C1 | built, ready for owner QA | `test_cloud.py::test_C1_sign_in_state_and_code_flow`, `docs/qa-cloud.md` | DimOS's device login (the app shows a code and an address). No code was requested. This machine is already signed in |
+| C2 | built, ready for owner QA | `test_cloud.py::test_C2_upload_only_when_signed_in` | Nothing was uploaded |
+| C3 | built, ready for owner QA | `test_cloud.py::test_C3_view_in_cloud` | Opens the link the cloud returns for an upload |

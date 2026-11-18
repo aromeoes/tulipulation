@@ -268,6 +268,7 @@
   function cleanOutput(out) { return (out || '').replace(/\r/g, '\n').split('\n').filter(function (l) { return l && l.indexOf('Downloading') < 0 && l.indexOf('\u001b[K') < 0; }); }
   function launchFail(run, what) {
     if (run !== launchRun) return;
+    tulip.launching = null;
     $('prog-st').textContent = ''; $('prog-st').appendChild(el('b', '', 'Could not start: ')); $('prog-st').appendChild(document.createTextNode(what));
     $('prog').dataset.failed = '1'; $('prog-bar').style.width = '0';
     var again = $('launch-again'); again.hidden = false;
@@ -292,7 +293,9 @@
           $('prog-bar').style.width = Math.max(2, Math.round((stage + 1) / STAGES.length * 100)) + '%';
         }
         if (L.error || /^(failed|exited|stopped)$/.test(L.phase || '')) {
-          clearInterval(tick); var errLine = lines.filter(function (l) { return /Error|\[err\]|error:/i.test(l); }).pop();
+          clearInterval(tick);
+          if (opts.attach) { resetSetupFooter(); tab('open'); return; }   // what was running when the page loaded has ended: show the projects
+          var errLine = lines.filter(function (l) { return /Error|\[err\]|error:/i.test(l); }).pop();
           launchFail(run, String(L.error || errLine || ('the blueprint ' + L.phase)).slice(0, 300)); return;
         }
         if (st.running && st.blueprint === tulip.blueprint && (L.phase === 'running' || !L.phase) && (!launchPid || st.pid === launchPid)) {

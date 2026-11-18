@@ -308,6 +308,8 @@ def test_E7_recording_saves_all_available_data(clean, dimos):
     cameras = len(api("GET", f"projects/{page.js('tulip.state().project')}")["cameras"])
     unused = {f"cam{i}_{kind}" for i in range(cameras, 4) for kind in ("color_image", "camera_info")}   # ports of cameras this project does not have
     missing = published - set(counts) - unused - {"pointcloud", "imu", "odom", "depth_camera_info", "detections_2d", "detections_3d", "objects", "human_input"}
+    # not recordable or not used: the agent's LangChain messages, the left controller, button edges, body tracking
+    missing -= {"agent", "agent_idle", "left_controller_output", "left_gripper_command", "right_gripper_command", "right_controller_output", "button_pressed", "button_released", "body_tracking"}
     (OUT / "E7_not_recorded.json").write_text(json.dumps(sorted(published - set(counts))))
     assert not missing, f"published but not recorded: {missing}"
 
