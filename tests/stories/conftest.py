@@ -72,6 +72,9 @@ class Dimos:
     def active(self) -> dict:
         return call("GET", "gateways/dimos/active")
 
+    def active_modules(self) -> list[dict]:
+        return call("GET", "gateways/dimos/active/modules").get("modules", [])
+
     def rpc(self, module: str, name: str, *args, **kwargs):
         reply = call("POST", f"gateways/dimos/active/modules/{module}/rpcs/{name}", {"args": list(args), "kwargs": kwargs})
         if not reply.get("ok", True):

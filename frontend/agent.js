@@ -7,7 +7,7 @@
   var seen = 0, timer = 0, run = 0, calls = [];
   function say(who, text, extra) { var m = el('div', who === 'call' || who === 'result' ? 'call' : 'msg ' + who, text); if (who === 'result') m.classList.add('res'); if (extra) for (var k in extra) m.dataset[k] = extra[k]; $('chat').appendChild(m); $('chat').scrollTop = 1e6; return m; }
   function setBusy(b) {
-    C.agentBusy = b; $('agent-state').textContent = b ? 'working' : 'idle';
+    C.agentBusy = b; $('agent-state').textContent = b ? 'working' : 'idle'; $('say-in').placeholder = b ? 'The agent is working…' : 'Ask or tell the robot';
     if (!C.replay) { $('owner').classList.toggle('busy', b); $('owner-txt').textContent = b ? 'The agent has the arm. E-STOP halts it.' : 'You have the arm'; }
   }
   // The suggestions. Those that need the agent to see are off, with the reason, while the run has no scan and pick skills.
@@ -40,6 +40,8 @@
     text = String(text || '').trim(); if (!text) return;
     if (C.replay) { say('me', text); say('ai', 'A recording is playing. Go back to live first.'); return; }
     if (C.estop) { say('me', text); say('ai', 'E-STOP is on. Clear it and I can move again.'); return; }
+    // one request at a time: a second one would be queued behind the first by DimOS's agent and answered out of order
+    if (C.agentBusy) { var note = say('ai', 'Still working on your last request. Wait for the answer, or press E-STOP to halt the arm.'); note.dataset.local = 'busy'; return; }
     rpc('agent', 'say', [text]).then(function () { setBusy(true); }).catch(function (e) { say('ai', 'The agent did not get that: ' + e.message); });
   }
   function agentOn(on, why) {

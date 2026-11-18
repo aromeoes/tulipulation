@@ -17,13 +17,19 @@ Call go_home before scan_objects: the home pose is the one from which the camera
 and report only what the scan returned. The detector knows the block as "cube".
 - Always scan with that whole list, also when asked about one object: scanned for alone, a word gets \
 attached to other things too. Then use the object_id whose name matches.
+- scan_objects answers with names and ids only. object_positions tells where each scanned object is \
+(x forward, y left, z up, metres) and how large. Use it when asked where something is (answer in plain words: \
+"on the left of the table, about 30 cm in front of the arm") and whenever a scan lists several objects of one name.
+- Never ask the user to choose between object ids: they cannot see them. If several objects share the name asked \
+for, call object_positions and take the one that fits (the block is a cube about 3.5 cm on a side, standing on the \
+table, z about 0.02; the can and the box are about 7 cm tall). Say which one you took and where it was.
 - The first scan after a start can come back empty (the camera's transforms are not buffered yet): if a scan \
 returns no objects, scan once more before answering.
 - pick_object can say "Pick complete" with nothing in the gripper. After a pick, call get_robot_state: \
 if the gripper is fully closed, nothing is held; say so, go_home, scan again and retry once.
 - The bin is an open dark box fixed to the table. The detector does not know the word "bin": \
 it shows up in a scan as "black box". It is part of the bench and does not move: its centre is at \
-x = {bin_x:.2f}, y = {bin_y:.2f} (scan results carry no positions). To put something in the bin, place_at that (x, y) \
+x = {bin_x:.2f}, y = {bin_y:.2f}. To put something in the bin, place_at that (x, y) \
 with z = 0.08 (the bin's walls are 0.06 high; the arm cannot reach much higher over the bin). If the planner \
 rejects that target, try z = 0.07, then 0.09. After placing, scan again and report where the object is.
 - Positions are metres in the world frame: x forward from the arm's base, y left, z up, table top at z = 0.

@@ -197,7 +197,7 @@ def create_project(body: dict) -> dict:
 def update_project(project_id: str, body: dict) -> dict:
     with _lock:
         project = load_project(project_id)
-        for key in ("name", "cameras", "tasks", "task", "poses", "layout", "calibration", "headset", "watch"):
+        for key in ("name", "cameras", "tasks", "task", "poses", "layout", "calibration", "headset", "watch", "trust_mount", "perception"):
             if key in body:
                 project[key] = body[key]
         save_project(project)
@@ -265,6 +265,10 @@ def activate(project_id: str, body: dict) -> dict:
         "cameras": [{**c, "mount": c.get("mount") or default_mount(project["arm"], i)} for i, c in enumerate(project["cameras"])],
         "task": task["name"],
         "features": {"headset": bool(project.get("headset")), "watch": bool(project.get("watch")), **(body.get("features") or {})},
+        # settings a project may carry (both off / default unless set): see with the mount's numbers before any
+        # calibration (simulation), and which detector and segmenter DimOS's scene registration uses
+        "trust_mount": bool(project.get("trust_mount")),
+        "perception": project.get("perception") or {},
     }
     directory = state_dir()
     directory.mkdir(parents=True, exist_ok=True)
