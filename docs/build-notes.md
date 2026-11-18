@@ -44,8 +44,9 @@ $H/dimos/.venv/bin/python -m pytest tests/stories -q -p no:cacheprovider
 | The project reaches the blueprint through a file | The Launcher launches a blueprint by name; `tulipulation.project` reads `~/.local/state/tulipulation/active-project.json` (written by the server right before the launch) at import and builds itself from it |
 | Start pose and home pose differ (B601) | Start: hand over the table pointing down, where the twist jog works. Home (`go_home`): the pose whose wrist picture is upright and shows the whole bench (spike finding) |
 | Jog speed per arm | B601: 2.5 cm/s and 0.3 rad/s. At 6 cm/s its first three joints (0.2 rad/s limit) saturate and the hand leaves the axis (measured: "left" moved 0.7 cm of 7.2; at 2 cm/s 4.2 of 7.2) |
-| Bench objects: duck, block (4.5 cm cube), bottle, bin | The stories name a block; the spike's mug cannot be grasped. Duck at (0.33, 0.17), block at (0.36, -0.15), bottle at (0.50, 0): inside the B601's reach |
+| Bench objects: block (3.5 cm), box, can, bin | The spike's final set: what DimOS's official pick skill takes (B601 and OpenYAM 3 of 3 each, xArm7 the block only). One scene, a placement table per arm (`bench.LAYOUT_FOR`): the OpenYAM needs the objects 3 cm nearer the centre line. The duck, mug and bottle were dropped |
 | The band names the mode at all times | In RECORDING, REPLAY and E-STOP the band's label changes (as in the mockup); a SIMULATION tag stays at its right end (story S1) |
+| Headset teleop is a project option | It adds DimOS's `ArmTeleopModule` and a `teleop_ik` task and changes the coordinator class, so turning it on restarts the project |
 | Paper look kept instead of Desktop's theme tokens | The owner approved the Paper design; Desktop's app rule 8 (follow the saved skin) is not followed |
 
 ## Episodes and recordings (slice 2)
