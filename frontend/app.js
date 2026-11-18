@@ -277,7 +277,7 @@
     showProgress(); tulip.launching = p.id;
     $('prog-st').innerHTML = '<span class="spin"></span>'; $('prog-st').appendChild(document.createTextNode(opts.attach ? 'Joining the running project' : 'Asking Desktop to launch ' + p.name));
     var tick = setInterval(function () { if (run !== launchRun) { clearInterval(tick); return; } $('prog-t').textContent = ((performance.now() - t0) / 1000).toFixed(1) + ' s'; }, 100);
-    var shown = 0, lastStage = -1;
+    var shown = 0, lastStage = -1, launchPid = null;
     function follow() {
       if (run !== launchRun) return;
       http('GET', GW + 'active').then(function (st) {
@@ -294,7 +294,7 @@
           clearInterval(tick); var errLine = lines.filter(function (l) { return /Error|\[err\]|error:/i.test(l); }).pop();
           launchFail(run, String(L.error || errLine || ('the blueprint ' + L.phase)).slice(0, 300)); return;
         }
-        if (st.running && st.blueprint === tulip.blueprint && (L.phase === 'running' || !L.phase)) {
+        if (st.running && st.blueprint === tulip.blueprint && (L.phase === 'running' || !L.phase) && (!launchPid || st.pid === launchPid)) {
           clearInterval(tick); $('prog-bar').style.width = '100%';
           findModules().then(function () { if (run === launchRun) openProject(p); }).catch(function (e) { launchFail(run, e.message); });
           return;
@@ -303,12 +303,19 @@
       }).catch(function (e) { if (run === launchRun) { clearInterval(tick); launchFail(run, 'Desktop did not answer (' + e.message + ')'); } });
     }
     if (opts.attach) { follow(); return; }
+    function stopped() {   // one blueprint at a time: stop what runs (another project, or this one with old settings) and wait for it to be gone
+      return http('GET', GW + 'active').then(function (st) {
+        if (!st.running && !(st.launch && st.launch.phase === 'starting')) return;
+        $('prog-st').innerHTML = '<span class="spin"></span>'; $('prog-st').appendChild(document.createTextNode('Stopping what was running'));
+        return http('POST', GW + 'active/stop', {}).catch(function () {}).then(function wait1(n) {
+          n = typeof n === 'number' ? n : 0;
+          return wait(500).then(function () { return http('GET', GW + 'active'); }).then(function (now) { if (now.running && n < 120 && run === launchRun) return wait1(n + 1); });
+        });
+      });
+    }
     api.post('projects/' + p.id + '/activate', {}).then(function (a) {
       if (run !== launchRun) return;
-      return http('GET', GW + 'active').then(function (st) {
-        // one blueprint at a time: stop what runs (another project, or this one with old settings) first
-        return st.running ? http('POST', GW + 'active/stop', {}).then(function () { return wait(800); }) : null;
-      }).then(function () { return http('POST', '../../apps/@launcher/launch', { blueprint: a.blueprint, config: a.config }); });
+      return stopped().then(function () { return http('POST', '../../apps/@launcher/launch', { blueprint: a.blueprint, config: a.config }); }).then(function (l) { launchPid = l && l.pid; });
     }).then(function () { setTimeout(follow, 300); }).catch(function (e) { clearInterval(tick); launchFail(run, e.message); });
   }
   $('launch').addEventListener('click', function () {
