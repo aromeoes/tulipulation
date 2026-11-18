@@ -28,7 +28,9 @@ FOVY = 60
 #: that body's frame, the approach axis there, and the stock camera's pose (scene/arms/*.xml).
 _ARMS = {
     "b601": {"tip": (0.0, 0.0, 0.15539), "approach": (0.0, 0.0, 1.0)},
-    "xarm7": {"tip": None, "approach": None},
+    # the planner's link_tcp (xArm Gripper, 17.2 cm from the flange) in the body the camera hangs on; the MJCF's own
+    # link_tcp body is not that frame (measured: hand <- camera of the stock camera is (0.05, 0, -0.172), a quarter turn)
+    "xarm7": {"tip": (0.0, 0.0, 0.172), "approach": (0.0, 0.0, 1.0)},
     "openyam": {"tip": None, "approach": None},
 }
 

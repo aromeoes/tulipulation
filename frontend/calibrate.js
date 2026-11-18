@@ -17,8 +17,9 @@
     function random() { rnd = (rnd * 1103515245 + 12345) & 0x7fffffff; return rnd / 0x7fffffff; }
     var keep = G.q ? G.q.slice() : null, keepNames = G.names, tagV = new T.Vector3().fromArray(tag), m = new T.Matrix4(), inv = new T.Matrix4(), p = new T.Vector3();
     var lim = names.map(function (n) { var J = G.ghost.joints[n] || G.ghost.joints[n.split('/').pop()]; return J ? [J.j.lower, J.j.upper] : [-3, 3]; });
-    for (var k = 0; k < 1500; k++) {
-      var q = home.map(function (v, j) { var span = j === 0 ? 0.7 : j >= home.length - 3 ? 0.6 : 0.3; return Math.min(lim[j][1] - 0.05, Math.max(lim[j][0] + 0.05, v + (random() * 2 - 1) * span)); });
+    var far = [];
+    for (var k = 0; k < 8000; k++) {
+      var q = home.map(function (v, j) { var span = j === 0 ? 0.9 : j >= home.length - 3 ? 0.7 : 0.8; return Math.min(lim[j][1] - 0.05, Math.max(lim[j][0] + 0.05, v + (random() * 2 - 1) * span)); });
       names.forEach(function (n, j) { G.ghost.setQ(G.ghost.joints[n] ? n : n.split('/').pop(), q[j]); });
       G.ghost.root.updateMatrixWorld(true);
       m.copy(W.world.matrixWorld).invert().multiply(G.gtcp.matrixWorld).multiply(handFromCamera);   // world <- camera optical
@@ -26,12 +27,13 @@
       var e = m.elements, down = -e[10];                                                          // how much the camera looks down
       if (p.z < 0.25 || p.z > 0.6 || Math.abs(p.x / p.z) > 0.42 || Math.abs(p.y / p.z) > 0.30 || down < 0.45) continue;
       if (new T.Vector3().setFromMatrixPosition(m).z < 0.18) continue;                            // keep the camera off the table
-      found.push({ q: q, z: new T.Vector3(e[8], e[9], e[10]), x: new T.Vector3(e[0], e[1], e[2]) });
+      (p.z < 0.42 ? found : far).push({ q: q, z: new T.Vector3(e[8], e[9], e[10]), x: new T.Vector3(e[0], e[1], e[2]) });   // near views first: the tag is small
     }
+    if (found.length < 30) found = found.concat(far);
     if (keep) keepNames.forEach(function (n, j) { G.ghost.setQ(G.ghost.joints[n] ? n : n.split('/').pop(), keep[j]); });
     // greedy: each next view is the one furthest (in viewing direction and roll) from those already chosen
     var chosen = [];
-    while (chosen.length < 14 && found.length) {
+    while (chosen.length < 18 && found.length) {
       var best = -1, bestD = -1;
       found.forEach(function (f, idx) {
         var dmin = chosen.length ? Math.min.apply(null, chosen.map(function (c) { return Math.acos(Math.min(1, f.z.dot(c.z))) + Math.acos(Math.min(1, Math.abs(f.x.dot(c.x)))) * 0.7; })) : 1 - Math.abs(f.q[0] - home[0]);
@@ -77,7 +79,7 @@
       if (!result || !result.ok) { line('Calibration failed: ' + ((result && result.message) || 'not enough views of the tag'), 'bad'); return; }
       $('calib-result').hidden = false; var m = result.mount;
       $('calib-pose').textContent = m ? (grip ? 'On the gripper: ' : 'On the table: ') + m.fwd + ' cm ahead, ' + m.left + ' cm left, ' + m.up + ' cm above · tilt ' + m.tilt + '°, pan ' + m.pan + '°, roll ' + m.roll + '°' : 'x ' + result.translation_xyz.map(function (v) { return (v * 100).toFixed(1); }).join(' cm, ') + ' cm from the ' + (grip ? 'fingertips' : 'arm\'s base');
-      $('calib-err').textContent = result.error_mm.toFixed(1) + ' mm over ' + result.samples + ' views';
+      $('calib-err').textContent = result.error_mm.toFixed(1) + ' mm over ' + result.samples + ' views' + (result.dropped ? ' (' + result.dropped + ' left out)' : '');
       $('calib-use').hidden = false;
     };
     if (!grip) { line('Looking at the tag…'); rpc('calibration', 'calibration_fixed', [i]).then(done).catch(function (e) { done({ ok: false, message: e.message }); }); return; }
@@ -89,7 +91,7 @@
       line(all.length + ' views of the tag chosen');
       function next() {
         if (mine !== run) return;
-        if (k >= all.length || state.samples >= 10) return rpc('calibration', 'calibration_solve', [i]).then(done);
+        if (k >= all.length || state.samples >= 12) return rpc('calibration', 'calibration_solve', [i]).then(done);
         var v = all[k++], row = line('View ' + k + ': moving…');
         return moveTo(v.q).then(function (ok) {
           if (!ok) { row.textContent = 'View ' + k + ': the arm could not go there, skipped'; return next(); }

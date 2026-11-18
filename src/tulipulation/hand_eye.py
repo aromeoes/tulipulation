@@ -147,6 +147,17 @@ class HandEyeCalibration(Module):
         if len(samples) < MIN_SAMPLES:
             return {"ok": False, "message": f"Need at least {MIN_SAMPLES} samples, have {len(samples)}"}
         hand_T_camera, spread_mm = solve_hand_eye(samples)
+        # A flat tag seen at a slant can be solved "flipped": such a view puts the tag somewhere else than the
+        # others do. Drop the view that disagrees most, as long as that helps and enough views remain.
+        dropped = 0
+        while len(samples) > MIN_SAMPLES and spread_mm > 3.0:
+            places = np.array([(hand @ hand_T_camera @ tag)[:3, 3] for hand, tag in samples])
+            worst = int(np.argmax(np.linalg.norm(places - np.median(places, axis=0), axis=1)))
+            trial = samples[:worst] + samples[worst + 1 :]
+            trial_T, trial_spread = solve_hand_eye(trial)
+            if trial_spread > spread_mm * 0.85:
+                break
+            samples, hand_T_camera, spread_mm, dropped = trial, trial_T, trial_spread, dropped + 1
         tag_world = np.mean([(hand @ hand_T_camera @ tag)[:3, 3] for hand, tag in samples], axis=0)
         mount = None
         try:
@@ -160,6 +171,7 @@ class HandEyeCalibration(Module):
             "mount": mount,
             "parent": self.config.hand_frame,
             "samples": len(samples),
+            "dropped": dropped,
             "error_mm": round(spread_mm, 2),
             "translation_xyz": [round(float(v), 5) for v in hand_T_camera[:3, 3]],
             "rotation_xyzw": [round(float(v), 6) for v in Rotation.from_matrix(hand_T_camera[:3, :3]).as_quat()],

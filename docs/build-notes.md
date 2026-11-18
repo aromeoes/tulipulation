@@ -132,3 +132,27 @@ ran that blueprint on the real arm in October on an older DimOS. Nothing was run
 | 18 | The headset page's certificate folder and port are fixed in code (`assets/teleop_certs`, self-signed) | `WebXRTeleopModule` | Port set to 8453 by config; the QA sheet says how to put the Tailscale certificate in that folder |
 | 19 | A planned move started within 0.3 s of the last jog key is preempted by the jog task and does not run | task priorities | Wait a moment before Go |
 | 20 | This machine already has a stored Dimensional Cloud login, so the gateway reports "signed in" in a fresh Desktop home | DimOS cloud credential store | Reported in `docs/qa-cloud.md`; nothing was uploaded |
+
+## Camera calibration (H5) and the story videos (2026-11-18)
+
+| What | Where | How |
+|---|---|---|
+| Calibration module | `tulipulation/hand_eye.py` | seeed-arm-web's hand-eye solver and capture step, copied; RPCs instead of agent skills, one camera per call, a fixed camera from one look at the tag whose place is known |
+| The camera's pose for perception | `tulipulation/camera_pose.py` (`CameraPoses`) | Publishes hand <- camera (gripper) or world <- camera (fixed) on tf from the project: the calibration once there is one, the mount's numbers until then |
+| The simulator's own camera pose | `tulipulation/bench_sim.py` | No longer published under the camera's frame: only as `<camera>_truth_optical_frame`, which the app never reads (the checks do, to judge the calibration) |
+| Guided step | `frontend/calibrate.js` | Chooses joint poses around home from which the tag would be inside the picture (tried on the arm model in the page with the camera's current believed pose), visits up to 14 through the planner, captures at each, solves, shows the pose in mount terms and the error, and stores it with the camera on "Use this calibration" (the project restarts) |
+| Picking blocked | `tulipulation/generator.py` | `PickAndPlaceModule`, the grasp provider and the scene registration are in the blueprint only when every camera of the project is calibrated; the Agent panel says so. Changing a mount drops the camera's calibration |
+| Result on the B601 | `tests/out/H5_against_truth.json` | 10 views, tag spread 3 mm; the calibrated pose is 2.9 mm and 1.0 degree from the simulator's |
+
+Why views are chosen in joint space: DimOS's IK reaches only poses near the current one and the B601's wrist is at its
+limits in the home pose, so "look at the tag from a dome of directions" found no reachable pose at all.
+
+Videos: `tests/record/run.py` runs the story checks with a second DevTools connection recording the page
+(`Page.startScreencast`, at most 10 frames a second). The checks name the story on screen (`story("P1")`) and cut slow
+waits (`cut_wait`); still screens are held for at most 2.5 s. Output: `../stories/videos/<ID>.mp4` (H.264, yuv420p,
+10 fps, 1280 wide, faststart, caption) and `../stories/results.json`. `run.py "<pytest -k expression>"` records only
+some stories and merges into results.json; `run.py --encode` encodes again from the last frames.
+
+A5: `query` (in this DimOS only `TemporalMemory` has it), `look_out_for` and `stop_looking_out` (`PerceiveLoopSkill`)
+need a vision-language model: "moondream" run locally (several GB on an 8 GB GPU that already holds the detector and
+the segmenter) or "qwen" (an Alibaba key). Not added.

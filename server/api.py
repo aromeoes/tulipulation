@@ -85,7 +85,7 @@ SCENE = {
 }
 WRIST_MOUNT = {
     "b601": {"parent": "gripper", "fwd": -10.5, "left": -7.5, "up": 0.0, "tilt": 0.0, "pan": 20.0, "roll": 0.0},
-    "xarm7": {"parent": "gripper", "fwd": -7.4, "left": 2.0, "up": 5.0, "tilt": 0.0, "pan": 0.0, "roll": 0.0},
+    "xarm7": {"parent": "gripper", "fwd": -17.2, "left": 0.0, "up": 5.0, "tilt": 0.0, "pan": 0.0, "roll": 0.0},
     "openyam": {"parent": "gripper", "fwd": -7.0, "left": 0.0, "up": 7.0, "tilt": 15.0, "pan": 0.0, "roll": 0.0},
 }
 TABLE_MOUNTS = [
