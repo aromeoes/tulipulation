@@ -111,6 +111,7 @@ def test_agent_one_request_at_a_time_and_estop(page, dimos):
     (OUT / "agent_estop.json").write_text(json.dumps([{k: e.get(k) for k in ("kind", "tool", "text", "failed", "ok")} for e in said], indent=1))
     told = " ".join(e["text"] for e in said if e["kind"] in ("ai", "result", "check")).lower()
     assert any(word in told for word in ("stop", "e-stop", "estop", "halt", "cancel", "abort", "fail", "did not", "could not", "error")), f"nothing in the chat says the action was stopped: {told[-600:]}"
+    assert page.js("!!document.querySelector('#chat [data-local=estop]')"), "the chat does not say that E-STOP was pressed"
     page.shot(SCREENS / "agent-estop.png")
     # asked while E-STOP is on: the page says so
     page.type("#say-in", "Open the gripper.")
@@ -119,8 +120,9 @@ def test_agent_one_request_at_a_time_and_estop(page, dimos):
     # cleared: it works again
     page.click("#stop")
     wait_until(lambda: not dimos.hold()["estopped"], 5, "the e-stop to clear")
+    page.wait_js("!tulip.state().estop", 5, "the page to see the e-stop cleared")
     reply = chat(page, dimos, "Open the gripper.", seconds=120)
-    assert "open_gripper" in reply["calls"], reply["calls"]
+    assert "open_gripper" in reply["calls"], (reply["calls"], reply["answer"])
     # and after the project is restarted
     page.js("tulip.relaunch()")
     page.pump(3.0)

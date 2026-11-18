@@ -32,6 +32,7 @@ from test_slice4 import project_named  # noqa: E402
 PROMPTS = ["cube", "brown box", "red can", "black box"]
 TRUTH = {"cube": "block35", "brown box": "box_tall", "red can": "can_small"}   # prompt -> simulated body
 BIN = (0.17, 0.0)
+BIN_WORD = "black box"
 
 
 def gpu_mb() -> int:
@@ -60,27 +61,28 @@ def judge(found: dict, bodies: dict) -> dict:
     out = {"seen": {}, "error_mm": {}, "false": [], "count": len(found["objects"])}
     used = set()
     for prompt, body in TRUTH.items():
-        truth = bodies[body][:3]
+        truth = bodies[body][:3]   # the simulator reports the object's base point: compare across the table (x, y)
         best = None
         for index, obj in enumerate(found["objects"]):
             if obj["name"] != prompt or obj["center"] is None or index in used:
                 continue
-            distance = math.dist(obj["center"], truth)
+            distance = math.dist(obj["center"][:2], truth[:2])
             if best is None or distance < best[0]:
                 best = (distance, index)
         if best and best[0] < 0.06:
             used.add(best[1])
             out["seen"][prompt] = True
             out["error_mm"][prompt] = round(best[0] * 1000, 1)
+            out.setdefault("height_mm", {})[prompt] = round((found["objects"][best[1]]["center"][2] - truth[2]) * 1000, 1)
         else:
             out["seen"][prompt] = False
     # the bin answers to "black box": anything of that name whose centre is over the bin
-    bins = [i for i, o in enumerate(found["objects"]) if o["name"] == "black box" and o["center"] and math.dist(o["center"][:2], BIN) < 0.13]
-    out["seen"]["bin (as black box)"] = bool(bins)
+    bins = [i for i, o in enumerate(found["objects"]) if o["name"] == BIN_WORD and o["center"] and math.dist(o["center"][:2], BIN) < 0.13]
+    out["seen"]["bin"] = bool(bins)
     used.update(bins[:1])
     for index, obj in enumerate(found["objects"]):
         if index not in used:
-            near = min(((math.dist(obj["center"], bodies[b][:3]), p) for p, b in TRUTH.items()), default=(9, "")) if obj["center"] else (9, "")
+            near = min(((math.dist(obj["center"][:2], bodies[b][:2]), p) for p, b in TRUTH.items()), default=(9, "")) if obj["center"] else (9, "")
             out["false"].append({"name": obj["name"], "center": [round(v, 3) for v in obj["center"]] if obj["center"] else None, "nearest": near[1], "mm": round(near[0] * 1000)})
     return out
 
@@ -108,7 +110,7 @@ def scans(dimos, count: int, where: str, home: list[float]) -> dict:
         verdict = judge(found, dimos.bodies())
         verdict["seconds"] = round(found["seconds"], 2)
         runs.append(verdict)
-    names = [*TRUTH, "bin (as black box)"]
+    names = [*TRUTH, "bin"]
     errors = {p: [r["error_mm"][p] for r in runs if p in r["error_mm"]] for p in TRUTH}
     return {
         "pose": where, "scans": count,
@@ -119,6 +121,8 @@ def scans(dimos, count: int, where: str, home: list[float]) -> dict:
         "false_examples": [f for r in runs for f in r["false"]][:6],
         "detections_per_scan": round(sum(r["count"] for r in runs) / count, 2),
         "scan_seconds_median": round(statistics.median(r["seconds"] for r in runs), 2),
+        "centre_height_mm_median": {p: round(statistics.median(r["height_mm"][p] for r in runs if p in r.get("height_mm", {})), 1) if any(p in r.get("height_mm", {}) for r in runs) else None for p in TRUTH},
+        "false_names": sorted({f["name"] + (" (the tag plate)" if f["center"] and math.dist(f["center"][:2], (0.17, -0.21)) < 0.04 else "") for r in runs for f in r["false"]}),
     }
 
 
@@ -135,11 +139,11 @@ def picks(page, dimos, tries: int) -> dict:
                 found = scan(dimos)
             start = dimos.bodies()[body]
             mine = [o for o in found["objects"] if o["name"] == prompt and o["center"]]
-            mine.sort(key=lambda o: math.dist(o["center"], start[:3]))
+            mine.sort(key=lambda o: math.dist(o["center"][:2], start[:2]))
             if not mine:
                 results.append({"ok": False, "why": "not detected"})
                 continue
-            wrong = math.dist(mine[0]["center"], start[:3]) > 0.06
+            wrong = math.dist(mine[0]["center"][:2], start[:2]) > 0.06
             try:
                 answer = dimos.rpc("pickandplacemodule", "pick_object", mine[0]["object_id"])
             except Exception as error:   # the call itself failed
@@ -180,7 +184,16 @@ def main() -> int:
     parser.add_argument("--confidence", type=float, default=0.0)
     parser.add_argument("--prompt-mode", default="")
     parser.add_argument("--tag", default="default")
+    parser.add_argument("--prompts", default="", help="four prompts in the order block, box, can, bin; default: cube,brown box,red can,black box")
     args = parser.parse_args()
+    if args.prompts:
+        words = [w.strip() for w in args.prompts.split(",")]
+        PROMPTS[:] = words
+        bodies = list(TRUTH.values())
+        TRUTH.clear()
+        TRUTH.update(dict(zip(words[:3], bodies)))
+        global BIN_WORD
+        BIN_WORD = words[3]
     dimos = Dimos()
     report: dict = {"date": time.strftime("%Y-%m-%d %H:%M"), "settings": vars(args), "arms": {}}
     out_file = OUT / f"perception_{args.tag}.json"

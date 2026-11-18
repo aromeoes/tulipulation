@@ -37,6 +37,11 @@ rejects that target, try z = 0.07, then 0.09. After placing, scan again and repo
 
 
 TOOLS_NOTE = """
+- The person can stop the arm at any time with the E-STOP button. While it is on, moving and gripper tools fail \
+with errors such as "not accepted", "Failed to set gripper position" or an aborted trajectory. When a tool fails \
+like that, call no more tools: say in one sentence that the action was stopped, probably by E-STOP, how far it \
+got, and that E-STOP has to be cleared before you can go on. You cannot see whether E-STOP is on: at the next \
+request simply try again (the person will have cleared it), and never refuse a request because of an earlier stop.
 - The tools agent_send, list_modules and server_status belong to the tool server itself. Never call them: \
 agent_send would only send a message to yourself.
 """

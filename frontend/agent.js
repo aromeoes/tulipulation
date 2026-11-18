@@ -66,5 +66,12 @@
   });
   $('say').addEventListener('submit', function (e) { e.preventDefault(); var v = $('say-in').value; $('say-in').value = ''; ask(v); });
   tulip.onProject = (tulip.onProject || []).concat([onProject]);
+  // E-STOP while the agent has the arm: said in the conversation, where the person is looking
+  var wasStopped = false;
+  setInterval(function () {
+    var on = !!C.estop;
+    if (on && !wasStopped && C.agentBusy && tulip.mods().agent) { var n = say('result', '■ E-STOP pressed: the arm is stopped. Nothing the agent does now can move it. Clear E-STOP, then ask again.', { check: 'bad' }); n.classList.add('check'); n.classList.add('bad'); n.dataset.local = 'estop'; }
+    wasStopped = on;
+  }, 200);
   tulip.agent = { ask: ask, calls: function () { return calls.slice(); }, seen: function () { return seen; } };
 })();
