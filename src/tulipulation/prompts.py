@@ -17,6 +17,8 @@ Call go_home before scan_objects: the home pose is the one from which the camera
 and report only what the scan returned. The detector knows the block as "cube".
 - Always scan with that whole list, also when asked about one object: scanned for alone, a word gets \
 attached to other things too. Then use the object_id whose name matches.
+- The first scan after a start can come back empty (the camera's transforms are not buffered yet): if a scan \
+returns no objects, scan once more before answering.
 - pick_object can say "Pick complete" with nothing in the gripper. After a pick, call get_robot_state: \
 if the gripper is fully closed, nothing is held; say so, go_home, scan again and retry once.
 - The bin is an open dark box fixed to the table. The detector does not know the word "bin": \

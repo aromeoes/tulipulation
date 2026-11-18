@@ -58,6 +58,48 @@ def solve_hand_eye(samples: list[tuple[np.ndarray, np.ndarray]]) -> tuple[np.nda
     return hand_T_camera, float(np.linalg.norm(tag_positions.std(axis=0)) * 1000.0)
 
 
+def refine(samples, views, hand_T_camera: np.ndarray, marker_length: float) -> tuple[np.ndarray, float]:
+    """Refine hand <- camera on the pictures themselves.
+
+    OpenCV's closed-form hand-eye works on one tag pose per view, and a small flat tag's pose is noisy in depth.
+    Here the camera's pose on the hand and the tag's pose in the world are adjusted together so that the tag's
+    four corners, projected into every view, land on the corners that were detected (least squares, robust to a
+    bad view). Returns the refined transform and the RMS reprojection error in pixels.
+    """
+    import cv2
+    from scipy.optimize import least_squares
+    from scipy.spatial.transform import Rotation
+
+    half = marker_length / 2.0
+    corners_tag = np.array([[-half, half, 0.0], [half, half, 0.0], [half, -half, 0.0], [-half, -half, 0.0]])  # OpenCV's ArUco order
+    world_T_tag = np.mean([hand @ hand_T_camera @ tag for hand, tag in samples], axis=0)
+    world_T_tag[:3, :3] = (samples[0][0] @ hand_T_camera @ samples[0][1])[:3, :3]
+
+    def pack(matrix: np.ndarray) -> np.ndarray:
+        return np.concatenate([Rotation.from_matrix(matrix[:3, :3]).as_rotvec(), matrix[:3, 3]])
+
+    def unpack(values: np.ndarray) -> np.ndarray:
+        return _matrix(Rotation.from_rotvec(values[:3]).as_matrix(), values[3:6])
+
+    def residuals(params: np.ndarray) -> np.ndarray:
+        x, w = unpack(params[:6]), unpack(params[6:])
+        out = []
+        for (hand, _), (corners, camera_matrix, dist) in zip(samples, views, strict=True):
+            camera_T_tag = np.linalg.inv(hand @ x) @ w
+            projected, _ = cv2.projectPoints(corners_tag, cv2.Rodrigues(camera_T_tag[:3, :3])[0], camera_T_tag[:3, 3], camera_matrix, dist)
+            out.append((projected.reshape(4, 2) - corners).ravel())
+        return np.concatenate(out)
+
+    start = np.concatenate([pack(hand_T_camera), pack(world_T_tag)])
+    solved = least_squares(residuals, start, loss="soft_l1", f_scale=2.0, max_nfev=200)
+    if not solved.success and solved.status <= 0:
+        raise RuntimeError("refinement did not converge")
+    before, after = float(np.sqrt(np.mean(residuals(start) ** 2))), float(np.sqrt(np.mean(solved.fun ** 2)))
+    if after > before:
+        raise RuntimeError("refinement made it worse")
+    return unpack(solved.x[:6]), float(np.sqrt(np.mean(residuals(solved.x) ** 2)))
+
+
 class HandEyeCalibrationConfig(ModuleConfig):
     marker_length_m: float = 0.06  # the tag's black square edge
     aruco_dictionary: str = "DICT_APRILTAG_36h11"
@@ -90,6 +132,9 @@ class HandEyeCalibration(Module):
         self._infos: dict[int, CameraInfo] = {}
         # per camera: (world <- hand, camera optical <- tag), 4x4 each
         self._samples: dict[int, list[tuple[np.ndarray, np.ndarray]]] = {}
+        # per camera, per sample: the tag's four corners in the picture, the camera matrix, the distortion
+        self._views: dict[int, list[tuple[np.ndarray, np.ndarray, np.ndarray | None]]] = {}
+        self._last_view: tuple[np.ndarray, np.ndarray, np.ndarray | None] | None = None
         self.tfbuffer  # start buffering transforms now, not at the first capture
         for index, prefix in enumerate(("", "cam1_", "cam2_", "cam3_")):
             image_port: In[Image] = getattr(self, f"{prefix}color_image")
@@ -113,6 +158,7 @@ class HandEyeCalibration(Module):
         if pose is None:
             raise RuntimeError("Tag pose could not be solved")
         rvec, tvec = pose
+        self._last_view = (np.asarray(corners[0], dtype=np.float64).reshape(4, 2), np.asarray(camera_matrix, dtype=np.float64), None if dist_coeffs is None else np.asarray(dist_coeffs, dtype=np.float64))
         return _matrix(cv2.Rodrigues(rvec)[0], tvec), image, int(ids[0][0])
 
     @rpc
@@ -128,6 +174,7 @@ class HandEyeCalibration(Module):
         with self._lock:
             samples = self._samples.setdefault(int(camera), [])
             samples.append((hand.to_matrix(), tag))
+            self._views.setdefault(int(camera), []).append(self._last_view)
             count = len(samples)
         return {"ok": True, "samples": count, "needed": max(0, MIN_SAMPLES - count), "tag": ident, "distance_m": float(np.linalg.norm(tag[:3, 3]))}
 
@@ -135,6 +182,7 @@ class HandEyeCalibration(Module):
     def calibration_reset(self, camera: int = 0) -> dict[str, Any]:
         with self._lock:
             self._samples.pop(int(camera), None)
+            self._views.pop(int(camera), None)
         return {"ok": True, "samples": 0}
 
     @rpc
@@ -144,13 +192,22 @@ class HandEyeCalibration(Module):
 
         with self._lock:
             samples = list(self._samples.get(int(camera), []))
+            views = list(self._views.get(int(camera), []))
         if len(samples) < MIN_SAMPLES:
             return {"ok": False, "message": f"Need at least {MIN_SAMPLES} samples, have {len(samples)}"}
         hand_T_camera, spread_mm = solve_hand_eye(samples)
+        pixels = None
+        if len(views) == len(samples):
+            try:
+                hand_T_camera, pixels = refine(samples, views, hand_T_camera, self.config.marker_length_m)
+                places = np.array([(hand @ hand_T_camera @ tag)[:3, 3] for hand, tag in samples])
+                spread_mm = float(np.linalg.norm(places.std(axis=0)) * 1000.0)
+            except Exception:  # keep the closed-form answer
+                pixels = None
         # A flat tag seen at a slant can be solved "flipped": such a view puts the tag somewhere else than the
         # others do. Drop the view that disagrees most, as long as that helps and enough views remain.
         dropped = 0
-        while len(samples) > MIN_SAMPLES and spread_mm > 3.0:
+        while pixels is None and len(samples) > MIN_SAMPLES and spread_mm > 3.0:
             places = np.array([(hand @ hand_T_camera @ tag)[:3, 3] for hand, tag in samples])
             worst = int(np.argmax(np.linalg.norm(places - np.median(places, axis=0), axis=1)))
             trial = samples[:worst] + samples[worst + 1 :]
@@ -172,6 +229,7 @@ class HandEyeCalibration(Module):
             "parent": self.config.hand_frame,
             "samples": len(samples),
             "dropped": dropped,
+            "reprojection_px": None if pixels is None else round(pixels, 2),
             "error_mm": round(spread_mm, 2),
             "translation_xyz": [round(float(v), 5) for v in hand_T_camera[:3, 3]],
             "rotation_xyzw": [round(float(v), 6) for v in Rotation.from_matrix(hand_T_camera[:3, :3]).as_quat()],
