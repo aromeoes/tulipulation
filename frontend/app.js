@@ -366,7 +366,7 @@
   /* ───────── dock: panels you can move, resize, maximise and close ───────── */
   for (var ci = 3; ci >= 0; ci--) {
     var sct = el('section', 'panel'); sct.dataset.id = 'cam' + ci; sct.dataset.title = MOUNTS[ci] + ' camera';
-    sct.innerHTML = '<div class="ph"><span class="t" id="camt' + ci + '">' + MOUNTS[ci] + ' camera</span><span class="s" id="camsub' + ci + '"></span><span class="sp"></span><button class="btn calb" id="calb' + ci + '" data-cam="' + ci + '" style="height:22px;font-size:12px">Calibrate</button><button class="btn quiet mnt" data-cam="' + ci + '" style="height:22px;font-size:12px">Mount</button></div><div class="viewbox" id="cambox' + ci + '"><canvas id="camcv' + ci + '"></canvas><span class="tagc" id="camtag' + ci + '" hidden>REPLAY</span><div class="loading" id="camload' + ci + '">Waiting for the camera…</div>' + (ci === 0 ? '<button class="ovl" id="det-toggle" aria-pressed="false">Detections</button>' : '') + '</div>';
+    sct.innerHTML = '<div class="ph"><span class="t" id="camt' + ci + '">' + MOUNTS[ci] + ' camera</span><span class="s" id="camsub' + ci + '"></span><span class="sp"></span><button class="btn quiet mnt" data-cam="' + ci + '" style="height:22px;font-size:12px">Mount</button></div><div class="viewbox" id="cambox' + ci + '"><canvas id="camcv' + ci + '"></canvas><span class="tagc" id="camtag' + ci + '" hidden>REPLAY</span><button class="btn calb" id="calb' + ci + '" data-cam="' + ci + '">Calibrate</button><div class="loading" id="camload' + ci + '">Waiting for the camera…</div>' + (ci === 0 ? '<button class="ovl" id="det-toggle" aria-pressed="false">Detections</button>' : '') + '</div>';
     $('stash').insertBefore(sct, $('stash').firstChild);
   }
   var P = {}; document.querySelectorAll('#stash .panel').forEach(function (p) { P[p.dataset.id] = p; });
@@ -673,7 +673,7 @@
     }
     resize(); paint(); requestAnimationFrame(frame);
     return { resize: resize, setCameras: setCameras, setCameraPose: setCameraPose, setJoints: setJoints, setBody: setBody3, tcpPose: tcpPose, arm: arm, objs: objs, views: views, cam: cam, orbit: orbit, scene: scene, world: world, tcp: tcp, hooks: hooks, main: main, MAINONLY: MAINONLY, layer: layer,
-      frames: function () { return frames; }, frameGaps: function () { return frameGaps.slice(); }, fit: fit, framed: framed, panBy: panBy, hasJoint: function (n) { return !!arm.joints[n]; },
+      frames: function () { return frames; }, frameGaps: function () { return frameGaps.slice(); }, fit: fit, framed: framed, panBy: panBy, hasJoint: function (n) { return !!arm.joints[n]; }, jointKind: function (n) { var J = arm.joints[n] || arm.joints[String(n).split('/').pop()]; return J && J.j ? J.j.type : (J && J.type) || ''; },
       dispose: function () { hooks.length = 0; disposed = true; } };
   }
 
@@ -795,6 +795,11 @@
     }).catch(function () {});
   }
   var poseT = 0;
+  /** The gripper's reading in its own unit: a sliding finger in millimetres, a turning one in degrees. */
+  function gripText(v) {
+    var info = armOf(proj.arm), kind = world3 && world3.jointKind ? world3.jointKind(info.gripper_asset || info.gripper_joint) : '';
+    return kind === 'prismatic' || !kind ? (v * 1000).toFixed(1) + ' mm' : T.MathUtils.radToDeg(v).toFixed(0) + '°';
+  }
   function poseTick() {
     var now = performance.now(); if (now - poseT < 110 || !world3 || !proj) return; poseT = now;
     var S = world3.tcpPose(); live.tcp = S;
@@ -802,7 +807,7 @@
     var stale = !live.jointsAt || now - live.jointsAt > 1500;
     $('pose').innerHTML = stale ? '<span style="grid-column:1 / -1">Waiting for the arm\'s joint states…</span>' :
       '<span>x <b>' + S.x.toFixed(3) + '</b></span><span>y <b>' + S.y.toFixed(3) + '</b></span><span>z <b>' + S.z.toFixed(3) + '</b></span><span>roll <b>' + S.roll.toFixed(0) + '°</b></span><span>pitch <b>' + S.pitch.toFixed(0) + '°</b></span><span>yaw <b>' + S.yaw.toFixed(0) + '°</b></span>' +
-      (grip ? '<span style="grid-column:1 / -1">gripper <b>' + (live.joints[grip] * 1000).toFixed(1) + ' mm</b></span>' : '');
+      (grip ? '<span style="grid-column:1 / -1">gripper <b>' + gripText(live.joints[grip]) + '</b></span>' : '');
   }
   $('view-reset').addEventListener('click', function () { if (world3) world3.fit(); });
   $('det-toggle').hidden = true;   // detections overlay: wired with the agent's perception

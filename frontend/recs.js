@@ -211,14 +211,16 @@
   /* episodes started or ended on the headset (B, Y): DimOS's episode monitor changes state by itself; the page follows it,
      and saves an episode that was ended there under its default name (there is no keyboard in a headset). */
   function follow() {
-    if (!C.launched || !C.proj || !C.proj.headset || !tulip.mods().episodes || pending) return;
+    // also after a reload in the middle of an episode, and on a second page: the episode monitor is the truth
+    if (!C.launched || !C.proj || !tulip.ready || !tulip.mods().episodes || pending) return;
     rpc('episodes', 'get_status').then(function (st) {
       if (st.state === 'recording' && !C.recording) {
         C.recording = { start: st.ts, t0: performance.now() - Math.max(0, Date.now() / 1000 - st.ts) * 1000, name: 'Episode ' + (countFor(curTask().id) + 1), task: curTask(), external: true };
         recUI(true); recTimer = setInterval(function () { if (C.recording) $('rec-time').textContent = C.fmt((performance.now() - C.recording.t0) / 1000); }, 250);
       } else if (st.state === 'idle' && C.recording) {   // ended on the headset
         var r = C.recording; endRecording();
-        if (st.last_event === 'save') api.post('projects/' + C.proj.id + '/episodes', { task_id: r.task.id, name: r.name, note: 'recorded from the headset', start: r.start, end: st.ts }).then(load).catch(function (e) { C.notify('Recording', 'Could not save the headset episode: ' + e.message); });
+        if (st.last_event === 'save' && C.proj.headset && r.external && !r.reloaded) api.post('projects/' + C.proj.id + '/episodes', { task_id: r.task.id, name: r.name, note: 'recorded from the headset', start: r.start, end: st.ts }).then(load).catch(function (e) { C.notify('Recording', 'Could not save the headset episode: ' + e.message); });
+        else setTimeout(load, 1500);   // ended on another page, which saves it
       }
     }).catch(function () {});
   }
