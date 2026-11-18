@@ -56,7 +56,11 @@ def test_C2_upload_only_when_signed_in(page, dimos):
     page = cloud_page(page, dimos)
     project = page.js("tulip.state().project")
     episodes = api("GET", f"projects/{project}/episodes")["episodes"]
-    assert episodes, "the story project has no episode to show an upload button for"
+    if not episodes:
+        from test_slice2 import record
+
+        record(page, dimos, seconds=2)
+        episodes = api("GET", f"projects/{project}/episodes")["episodes"]
     page.js("(() => { const s = document.getElementById('r-task'); s.value = 'all'; s.dispatchEvent(new Event('change')) })()")
     queued_before = len(call("GET", "gateways/dimos/cloud/uploads")["uploads"])
     path = episodes[0]["path"]

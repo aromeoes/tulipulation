@@ -14,7 +14,7 @@ import urllib.request
 import pytest
 from websockets.sync.client import connect
 
-from conftest import OUT, SCREENS, api, open_project, rotation_between, story_project, wait_until
+from conftest import OUT, SCREENS, api, cut_wait, open_project, rotation_between, story_project, wait_until
 
 PORT = 8453
 
@@ -80,7 +80,7 @@ def headset(page, dimos):
         page.click('[data-tab="vr"]')
         page.click("#vr-start")   # turns it on and restarts the project
         page.wait_js("!tulip.ready", 20)
-    page.wait_js("tulip.ready && Object.values(tulip.modsAll()).includes('ArmTeleopModule')", 400, "the project with headset teleop")
+    cut_wait(page, "tulip.ready && Object.values(tulip.modsAll()).includes('ArmTeleopModule')", 400, "the project with headset teleop")
     page.click('[data-tab="vr"]')
     yield page
     page.click('[data-tab="kb"]')

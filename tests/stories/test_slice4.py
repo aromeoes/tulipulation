@@ -9,7 +9,7 @@ import time
 
 import pytest
 
-from conftest import APP, OUT, SCREENS, api, call, open_project, rotation_between, wait_until
+from conftest import APP, OUT, SCREENS, api, call, cut_wait, open_project, rotation_between, story, wait_until
 
 
 def leave_to_setup(page, dimos):
@@ -36,8 +36,10 @@ def ensure(page, dimos, name: str, arm: str, cameras: list[dict]) -> dict:
 
 def test_H1_H3_H4_new_project_form_shows_hardware_and_models(page, dimos):
     leave_to_setup(page, dimos)
+    story("H1")
     page.click("#tab-new")
     page.wait_js("document.querySelectorAll('#arms .arm').length >= 3", 20)
+    page.pump(2.0)
     # H1: what is plugged in, read from sysfs here and by the app's server (nothing is opened)
     usb = {f"{(d / 'idVendor').read_text().strip()}:{(d / 'idProduct').read_text().strip()}" for d in Path("/sys/bus/usb/devices").glob("*") if (d / "idVendor").exists()}
     state = api("GET", "state")
@@ -52,6 +54,8 @@ def test_H1_H3_H4_new_project_form_shows_hardware_and_models(page, dimos):
     cam_tags = page.js("[...document.querySelectorAll('#cams .camc')].map(a => [a.dataset.cam, [...a.querySelectorAll('.tagm')].map(t => t.textContent)])")
     assert cam_tags[0][0] == "oak" and cam_tags[0][1] == (["SIM", "REAL"] if cameras["oak"]["found"] else ["SIM"])
     (OUT / "H1_hardware.json").write_text(json.dumps(api("GET", "hardware"), indent=1))
+    page.pump(1.5)
+    story("H3")
     # H3: each arm card draws the arm from its URDF, says joints and reach, and moves on hover
     page.wait_js("[...document.querySelectorAll('#arms .arm .d')].every(d => /DOF/.test(d.textContent))", 30, "the arm models")
     facts = page.js("Object.fromEntries([...document.querySelectorAll('#arms .arm')].map(a => [a.dataset.arm, a.querySelector('.d').textContent]))")
@@ -68,25 +72,36 @@ def test_H1_H3_H4_new_project_form_shows_hardware_and_models(page, dimos):
     page.pump(1.5)
     moving = picture("xarm7")
     assert moving[1] != still[1], "the arm does not move on hover"
+    for other in ("b601", "openyam"):   # and the other two, to be seen
+        r2 = page.rect(f'#arms .arm[data-arm="{other}"]')
+        page.mouse("mouseMoved", r2["x"] + r2["w"] / 2, r2["y"] + r2["h"] / 3)
+        page.pump(1.5)
     page.shot(SCREENS / "new-project.png")
     page.mouse("mouseMoved", 5, 5)
+    story("H4")
+    page.pump(1.0)
     # H4: cameras are added one by one; one with a model draws it, one without is text only
     assert page.js("document.querySelectorAll('#cams .camc').length") == 1
     for name in ("RealSense D435i", "Other camera"):
         page.click("#cam-add")
+        page.pump(1.0)
         page.js(f"[...document.querySelectorAll('.menu button')].find(b => b.firstChild.textContent === {json.dumps(name)}).click()")
+        page.pump(1.2)
     cards = page.js("[...document.querySelectorAll('#cams .camc')].map(c => ({cam: c.dataset.cam, canvas: !!c.querySelector('canvas'), name: c.querySelector('.n').textContent, mount: c.querySelector('.d').textContent}))")
     assert [c["cam"] for c in cards] == ["oak", "d435i", "other"] and [c["mount"] for c in cards] == ["wrist camera", "front camera", "side camera"]
     assert cards[1]["canvas"] and not cards[2]["canvas"], "a camera without a model must show as text only"
     page.wait_js("(() => { const c = document.querySelectorAll('#cams .camc canvas')[1]; const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 0) n++; return n > 500 })()", 20, "the camera model to be drawn")
     page.shot(SCREENS / "new-project-cameras.png")
+    page.pump(2.0)
     page.js("[...document.querySelectorAll('#cams .camc .rm')].slice(1).reverse().forEach(b => b.click())")
 
 
 def test_P1_P3_P2_P5_create_leave_reopen(page, dimos):
     leave_to_setup(page, dimos)
     name = f"Sorting {int(time.time()) % 100000}"
+    story("P1", "P5")
     page.click("#tab-new")
+    page.pump(1.0)
     page.type("#pname", name)
     page.type("#goal", "Sort the blocks")
     # P5: the key field is optional and is skipped here
@@ -94,8 +109,10 @@ def test_P1_P3_P2_P5_create_leave_reopen(page, dimos):
     page.click('#arms .arm[data-arm="b601"]')
     page.click("#cam-add")
     page.js("[...document.querySelectorAll('.menu button')].find(b => b.firstChild.textContent === 'RealSense D435i').click()")
+    page.pump(1.5)
     page.click("#launch")
-    page.wait_js("tulip.ready", 400, "the new project to start")
+    cut_wait(page, "tulip.ready", 400, "the new project to start", lead=3.0)
+    page.pump(2.5)
     # P1: it opens under that name, with its task, arm and cameras, and DimOS runs its blueprint
     assert page.js("document.getElementById('setup-name').textContent") == name and page.js("tulip.state().task") == "Sort the blocks"
     project = project_named(name)
@@ -103,13 +120,16 @@ def test_P1_P3_P2_P5_create_leave_reopen(page, dimos):
     active = api("GET", "active")
     assert active["id"] == project["id"] and dimos.active()["running"]
     assert page.js("document.querySelectorAll('#dock .panel[data-id^=cam]').length") == 2
+    story("P5")
     # P5: skipped key -> the Agent panel says a key is missing and lets me add one
     assert not project["has_key"]
     assert page.js("!document.getElementById('keyask').hidden && document.getElementById('chat').hidden")
     assert "no API key" in page.js("document.getElementById('key-why').textContent") and page.js("!!document.getElementById('key-in')")
     page.click("#keyask button[type=submit]")
     assert page.js("!document.getElementById('key-err').hidden"), "an empty key must be refused"
+    page.pump(1.5)
     page.shot(SCREENS / "agent-no-key.png")
+    story()
     # something to restore: a second task and a saved pose
     page.click("#task-btn")
     page.type(".menu form input", "Stack them")
@@ -119,17 +139,23 @@ def test_P1_P3_P2_P5_create_leave_reopen(page, dimos):
     wait_until(lambda: len(api("GET", f"projects/{project['id']}")["poses"]) == 1, 5, "the pose to be stored")
     # P3: leaving asks first; Stay keeps everything running
     run_id = dimos.active()["runId"]
+    story("P3")
+    page.pump(1.0)
     page.click("#setup-btn")
+    page.pump(1.5)
     assert page.js("!document.getElementById('leave').hidden") and name in page.js("document.getElementById('leave-h').textContent")
     page.shot(SCREENS / "leave.png")
     page.click("#leave-no")
-    page.pump(1.0)
+    page.pump(2.5)
     assert page.js("document.getElementById('leave').hidden && document.getElementById('setup').hidden && tulip.ready")
     assert dimos.active()["running"] and dimos.active()["runId"] == run_id
     # ... and Leave stops the blueprint and shows the projects
     page.click("#setup-btn")
+    page.pump(1.0)
     page.click("#leave-yes")
     page.wait_js("!document.getElementById('setup').hidden", 10)
+    page.pump(2.0)
+    story("P2")
     wait_until(lambda: not dimos.active().get("running"), 60, "the blueprint to stop")
     # P2: Open project lists it with its arm, cameras, tasks and episode count
     page.wait_js(f"!!document.querySelector('[data-project=\"{project['id']}\"]')", 20)
@@ -138,8 +164,13 @@ def test_P1_P3_P2_P5_create_leave_reopen(page, dimos):
     for part in (name, "Seeed B601-DM", "OAK-D S2, RealSense D435i", "2 tasks", "0 episodes"):
         assert part in row, f"{part!r} missing from the project row: {row}"
     # opening it restores them
+    page.pump(2.0)
     page.click(f'[data-project="{project["id"]}"]')
-    page.wait_js("tulip.ready", 400, "the project to reopen")
+    cut_wait(page, "tulip.ready", 400, "the project to reopen", lead=3.0)
+    page.pump(3.0)
+    page.click("#task-btn")
+    page.pump(1.5)
+    page.click("#task-btn")
     assert page.js("document.getElementById('setup-name').textContent") == name
     assert page.js("tulip.state().task") == "Stack them"
     assert page.js("[...document.querySelectorAll('#pose-list .prow2')].map(r => r.dataset.pose)") == ["Home", "Parked"]
@@ -152,6 +183,7 @@ def camera_in_world(dimos, frame):
 
 
 def test_V1_H6_H7_three_cameras_and_mounts(page, dimos):
+    story("V1")
     project = ensure(page, dimos, "Three cameras", "b601", [{"type": "oak"}, {"type": "d435i"}, {"type": "uvc"}])
     page.wait_js("tulip.live.images[0] > 3 && tulip.live.images[1] > 3 && tulip.live.images[2] > 3", 90, "three live pictures")
     # V1: three panels with live, different pictures
@@ -165,6 +197,7 @@ def test_V1_H6_H7_three_cameras_and_mounts(page, dimos):
     assert all(h[0] > 8 for h in hashes) and len({h[1] for h in hashes}) == 3, f"blank or identical pictures: {hashes}"
     page.shot(SCREENS / "three-cameras.png")
     stored = api("GET", f"projects/{project['id']}")["cameras"]
+    story("H7")
     # H7: fixed cameras sit where their mount says, relative to the arm's base (centimetres -> world metres)
     for index in (1, 2):
         mount = stored[index]["mount"]
@@ -180,9 +213,11 @@ def test_V1_H6_H7_three_cameras_and_mounts(page, dimos):
     for field, value in new.items():
         page.type(f'.menu.pop [data-field="{field}"]', str(value))
     page.shot(SCREENS / "mount.png")
+    page.pump(2.0)
     page.click('.menu.pop [data-act="apply"]')
     page.wait_js("!tulip.ready", 20)
-    page.wait_js("tulip.ready && tulip.live.images[2] > 3", 400, "the restart after the mount change")
+    cut_wait(page, "tulip.ready && tulip.live.images[2] > 3", 400, "the restart after the mount change")
+    page.pump(3.0)
     position, quat = camera_in_world(dimos, "cam2_color_optical_frame")
     assert math.dist(position, [0.40, -0.65, 0.55]) < 0.005, position
     # it looks toward +y (pan 90 = to the left) and 35 degrees down: its optical z axis in the world
@@ -190,6 +225,8 @@ def test_V1_H6_H7_three_cameras_and_mounts(page, dimos):
     look = [2 * (x * z + w * y), 2 * (y * z - w * x), 1 - 2 * (x * x + y * y)]
     assert abs(look[0]) < 0.02 and abs(look[1] - math.cos(math.radians(35))) < 0.02 and abs(look[2] + math.sin(math.radians(35))) < 0.02, look
     assert len({h[1] for h in hashes} | {page.js("(() => { const c = document.getElementById('camcv2'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let h = 0; for (let k = 0; k < d.length; k += 64) h = (h * 31 + d[k]) >>> 0; return h })()")}) == 4, "the picture did not change"
+    story("H6")
+    page.pump(1.5)
     # H6: the wrist camera: offsets and tilt relative to the gripper. Tilt it 15 degrees further down
     hand0 = dimos.rpc("manipulationmodule", "door_status")["tip"]
     p0, q0 = camera_in_world(dimos, "wrist_camera_color_optical_frame")
@@ -198,9 +235,11 @@ def test_V1_H6_H7_three_cameras_and_mounts(page, dimos):
     before = {f: float(page.js(f"document.querySelector('.menu.pop [data-field={f}]').value")) for f in ("fwd", "left", "up", "tilt", "pan", "roll")}
     page.type('.menu.pop [data-field="tilt"]', str(before["tilt"] + 15))
     page.type('.menu.pop [data-field="up"]', str(before["up"] + 3))
+    page.pump(2.0)
     page.click('.menu.pop [data-act="apply"]')
     page.wait_js("!tulip.ready", 20)
-    page.wait_js("tulip.ready && tulip.live.images[0] > 3", 400, "the restart after the wrist mount change")
+    cut_wait(page, "tulip.ready && tulip.live.images[0] > 3", 400, "the restart after the wrist mount change")
+    page.pump(3.0)
     hand1 = dimos.rpc("manipulationmodule", "door_status")["tip"]
     assert math.dist(hand0["position"], hand1["position"]) < 0.005, "the arm did not start at the same pose"
     p1, q1 = camera_in_world(dimos, "wrist_camera_color_optical_frame")
@@ -211,16 +250,19 @@ def test_V1_H6_H7_three_cameras_and_mounts(page, dimos):
     assert math.dist(drawn, p1) < 0.02, "the 3D view does not show the camera at its new place"
     stored = api("GET", f"projects/{project['id']}")["cameras"]
     assert stored[0]["mount"]["tilt"] == before["tilt"] + 15 and stored[2]["mount"]["fwd"] == 40
+    story()
     # put the mounts back
     stored[0]["mount"].update(tilt=before["tilt"], up=before["up"])
     api("PUT", f"projects/{project['id']}", {"cameras": stored})
 
 
-@pytest.mark.parametrize("arm", ["xarm7", "openyam"])
+@pytest.mark.parametrize("arm", ["b601", "xarm7", "openyam"])
 def test_S5_same_bench_other_arm(page, dimos, arm):
     """The bench with another arm (none of them plugged in: H2), and a pass over the other stories."""
-    name = {"xarm7": "Bench xArm7", "openyam": "Bench OpenYAM"}[arm]
+    name = {"b601": "Bench B601", "xarm7": "Bench xArm7", "openyam": "Bench OpenYAM"}[arm]
+    story("S5", "H2") if arm == "xarm7" else story("S5")
     project = ensure(page, dimos, name, arm, [{"type": "oak"}])
+    page.pump(2.5)
     info = next(a for a in api("GET", "state")["arms"] if a["id"] == arm)
     results = {"arm": arm, "detected": info["found"]}
     # S1 / S2: simulation, the same table and objects
@@ -241,6 +283,7 @@ def test_S5_same_bench_other_arm(page, dimos, arm):
     tip_page = page.js("[tulip.live.tcp.x, tulip.live.tcp.y, tulip.live.tcp.z]")
     assert math.dist(tip_door, tip_page) < 0.01, f"the page's tip {tip_page} is not the planner's {tip_door}"
     page.shot(SCREENS / f"bench-{arm}.png")
+    story("S5")
     # T1: keyboard jog, two axes and a rotation
     moves = {}
     for key, axis, sign in (("a", 1, 1), ("d", 1, -1), ("e", 2, -1), ("q", 2, 1)):

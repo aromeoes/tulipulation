@@ -22,6 +22,8 @@ import urllib.request
 from websockets.sync.client import connect
 
 PORT = int(os.environ.get("TULIP_CDP_PORT") or 9366)
+#: In a recording, a moment after each click, drag and entry, so a person can follow.
+PACE = 0.7 if os.environ.get("TULIP_RECORD") else 0.0
 
 
 class Page:
@@ -110,6 +112,8 @@ class Page:
         self.mouse("mouseMoved", x, y)
         self.mouse("mousePressed", x, y, button="left", clickCount=1)
         self.mouse("mouseReleased", x, y, button="left", clickCount=1)
+        if PACE:
+            self.pump(PACE)
 
     def drag(self, x0: float, y0: float, x1: float, y1: float, steps: int = 12, button: str = "left") -> None:
         self.mouse("mouseMoved", x0, y0)
@@ -118,6 +122,8 @@ class Page:
             self.mouse("mouseMoved", x0 + (x1 - x0) * i / steps, y0 + (y1 - y0) * i / steps, button=button, buttons=1)
             time.sleep(0.03)
         self.mouse("mouseReleased", x1, y1, button=button, clickCount=1)
+        if PACE:
+            self.pump(PACE)
 
     def wheel(self, x: float, y: float, delta: float) -> None:
         self.mouse("mouseWheel", x, y, deltaX=0, deltaY=delta)
@@ -140,6 +146,8 @@ class Page:
 
     def type(self, selector: str, text: str) -> None:
         self.js(f"(() => {{ const e = document.querySelector({json.dumps(selector)}); e.focus(); e.value = {json.dumps(text)}; e.dispatchEvent(new Event('input', {{bubbles: true}})); }})()")
+        if PACE:
+            self.pump(PACE)
 
     def errors(self) -> list[str]:
         return [line for line in self.console if line.startswith(("EXCEPTION", "error", "log error"))]

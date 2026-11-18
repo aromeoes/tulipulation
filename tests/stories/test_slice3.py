@@ -10,7 +10,7 @@ import time
 
 import pytest
 
-from conftest import APP, OUT, SCREENS, api, call, open_project, story_project, wait_until
+from conftest import APP, OUT, SCREENS, api, call, cut_wait, open_project, story_project, wait_until
 
 
 def door(dimos, name, *args):
@@ -206,7 +206,7 @@ def agent_project(page, dimos):
             pytest.skip("no OpenAI key in the keyring (it may be locked)")
         api("POST", f"projects/{project['id']}/key", {"api_key": key})
         page.js("tulip.relaunch()")
-        page.wait_js("tulip.ready && tulip.mods().agent", 400, "the project to restart with the agent")
+        cut_wait(page, "tulip.ready && tulip.mods().agent", 400, "the project to restart with the agent")
     page.wait_js("tulip.live.images[0] > 3", 60)
     return page
 
@@ -305,3 +305,39 @@ def test_A4_stock_skills_only(agent_project, dimos):
     assert not [s for s in skills if modules.get(s.get("module")) in ("AgentChat", "BenchSim", "Primer", "BenchRecorder")], "the app's own modules expose skills to the agent"
     owners = {s["name"]: modules.get(s.get("module")) for s in skills}
     (OUT / "A4_skill_owners.json").write_text(json.dumps(owners, indent=1))
+
+
+#: The stock skills of the blueprint (A5 lists 17; query, look_out_for and stop_looking_out are not in it).
+A5_SKILLS = ["get_robot_state", "close_gripper", "open_gripper", "set_gripper", "move_to_joints", "move_to_pose", "go_home", "scan_objects", "detect", "select", "pick_object", "place_at", "go_init", "cancel"]
+
+
+def test_A5_every_skill_once(agent_project, dimos):
+    """Each skill the blueprint has is run once by the agent, with its result shown in the chat."""
+    page = agent_project
+    reset_bench(page, dimos)
+    available = {s["name"] for s in call("GET", "gateways/dimos/active/skills")["skills"]}
+    wanted = [name for name in A5_SKILLS if name in available]
+    used: dict[str, str] = {}
+    steps = [
+        "Call get_robot_state and tell me the gripper state. Then call close_gripper, then open_gripper, then set_gripper to half open (0.5), then open_gripper again.",
+        "Call get_robot_state, then call move_to_joints with exactly the current joint values but the first joint 0.2 radians larger. Then call move_to_pose to move the end effector 3 cm lower than it is now (same x, y and orientation).",
+        "Call go_home, then scan_objects for the bench's things, then call detect with the prompt list ['cube'], then call select for the cube's object id. Tell me what each returned.",
+        "Pick up the cube with pick_object and put it in the bin with place_at. Then call go_init, and finally call cancel once (nothing is running: just report what it answers).",
+    ]
+    for text in steps:
+        reply = chat(page, dimos, text, seconds=400)
+        for entry in reply["entries"]:
+            if entry["kind"] == "call":
+                used.setdefault(entry["tool"], "")
+            if entry["kind"] == "result" and entry.get("tool") in used and not used[entry["tool"]]:
+                used[entry["tool"]] = entry["text"][:200]
+        page.pump(1.5)
+    missing = [name for name in wanted if name not in used]
+    absent = sorted(set(A5_ALL) - available)
+    (OUT / "A5_skills_run.json").write_text(json.dumps({"run": used, "not_run": missing, "not_in_blueprint": absent}, indent=1))
+    page.shot(SCREENS / "agent-skills.png")
+    assert not missing, f"skills the agent did not run: {missing}"
+    assert not absent, f"skills of the story that the blueprint does not have: {absent}"
+
+
+A5_ALL = [*A5_SKILLS, "query", "look_out_for", "stop_looking_out"]

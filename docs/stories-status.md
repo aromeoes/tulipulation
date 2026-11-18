@@ -1,12 +1,14 @@
 # Stories status
 
-Checked on the Legion on 2026-11-17, simulation only (DimOS `desktop-gateway-v8.5.1`, Desktop 0.2.279 in its own
-home on port 5575). "pass" means the story's check ran against the running simulation and passed in the last full
-run (`tests/out/all.log`: 30 passed, 3 failed; the 3 were fixed and passed in `tests/out/rerun.log`).
-Checks: `tests/stories/` (how to run: `docs/build-notes.md`). Evidence: `docs/screens/`, `tests/out/`.
+Checked on the Legion on 2026-11-18, simulation only (DimOS `desktop-gateway-v8.5.1`, Desktop 0.2.279 in its own
+home on port 5575), in one full run of `tests/stories` started from empty project data and recorded on video
+(`tests/record/run.py`, log `tests/out/all.log`): 35 checks, 32 passed, 3 failed. The 3: C2 and C3 needed an episode
+that the emptied project did not have yet (fixed in the check, both passed when run again), and A5, which fails by
+design while three of its skills are not in the blueprint. "pass" means the story's checks passed in that run and its
+video shows it. Videos: `../stories/videos/<ID>.mp4`, summary `../stories/results.json`.
 
-Counts: pass 33, built and ready for owner QA 4, partly passing 2, built but untested 0, not built 9 (of 48 rows:
-46 stories, with A1 removed and T4 / C1 to C3 as QA items).
+Counts (46 stories): pass 33, built and waiting for the owner's hands-on test 4 (T4, C1, C2, C3), partly 1 (A5),
+not built 8 (H5, S3, K1 to K6).
 
 | Story | Status | Check and evidence | Notes |
 |---|---|---|---|
@@ -26,7 +28,7 @@ Counts: pass 33, built and ready for owner QA 4, partly passing 2, built but unt
 | S2 | pass, with other objects | `test_slice1.py::test_S2_new_project_starts_on_the_bench` | The bench has a block, a box, a can and the bin: the set DimOS's official pick skill takes. The duck and the bottle were dropped (no arm picks them with the stock grasp) |
 | S3 | not built | | Real hardware: not to be done. "Run on real hardware…" is shown disabled |
 | S4 | pass | `test_slice1.py::test_S4_estop_halts_and_latches`, `screens/estop.png` | Jog and planner checked; the agent's skills go through the same coordinator hold (not checked with a running agent move) |
-| S5 | pass for the stories run per arm | `test_slice4.py::test_S5_same_bench_other_arm[xarm7]`, `[openyam]`, `tests/out/S5_*.json`, `screens/bench-*.png` | One scene definition (same table, bin, block, box, can) with a placement table per arm: the OpenYAM has the objects 3 cm nearer the centre line. Per arm the check runs S1, S2, V1, V2, T1 (two axes and a rotation), T2, S4, T5 (Home through the planner), E1, E2, E7. Not run per arm: agent pick, replay, export, mounts |
+| S5 | pass for the stories run per arm | `test_slice4.py::test_S5_same_bench_other_arm[b601]`, `[xarm7]`, `[openyam]`, `tests/out/S5_*.json`, `screens/bench-*.png` | One scene definition (same table, bin, block, box, can) with a placement table per arm: the OpenYAM has the objects 3 cm nearer the centre line. Per arm the check runs S1, S2, V1, V2, T1 (two axes and a rotation), T2, S4, T5 (Home through the planner), E1, E2, E7. Not run per arm: agent pick, replay, export, mounts |
 | V1 | pass | `test_slice1.py::test_V1_...`, `test_slice4.py::test_V1_H6_H7_...`, `screens/three-cameras.png` | Three cameras arrive at about 2 pictures a second each in the page (`tests/out/V1_three_camera_rates.json`) |
 | V2 | pass | `test_slice1.py::test_V2_3d_view_follows_the_arm` | |
 | V3 | pass | `test_slice1.py::test_V3_panels_move_resize_minimise_maximise_close` | |
@@ -46,7 +48,7 @@ Counts: pass 33, built and ready for owner QA 4, partly passing 2, built but unt
 | A2 | pass | `test_slice3.py::test_A2_what_do_you_see_comes_from_the_camera`, `tests/out/A2_*.json`, `screens/agent-sees.png` | DimOS's agent (the humancli one) + `scan_objects`. With the can moved off the table the answer no longer has it. The answer sometimes counts extra "cubes" or misses the box (detector) |
 | A3 | pass (block) | `test_slice3.py::test_A3_pick_and_place`, `tests/out/A3_*.json`, `screens/agent-placed.png` | "Pick up the block", "Put it in the bin": the block ends inside the bin (simulator truth). Passed 2 runs of 2 after the prompt got the bin's position; before that it failed 4 runs (false "Pick complete", unknown bin position). B601 only |
 | A4 | pass | `test_slice3.py::test_A4_stock_skills_only`, `tests/out/A4_skill_owners.json` | Every call is a skill of ManipulationSkills, PickAndPlaceModule or ObjectSceneRegistrationModule |
-| A5 | partly: 14 of 17 skills are in the blueprint, 6 were exercised | `tests/out/A4_skills.json` | Run by the agent in the checks: scan_objects, pick_object, place_at, go_home, go_init, get_robot_state. Present, not exercised one by one: detect, select, move_to_pose, move_to_joints, set_gripper, open_gripper, close_gripper, cancel. Not in the blueprint: query, look_out_for, stop_looking_out (they need the VLM agent and PerceiveLoopSkill modules) |
+| A5 | partly: 14 of 17 skills are in the blueprint; the agent ran 13 of them in the check | `test_slice3.py::test_A5_every_skill_once`, `tests/out/A5_skills_run.json` | Not run by the agent when asked: `select`. Not in the blueprint: query, look_out_for, stop_looking_out (they need the VLM agent and PerceiveLoopSkill modules) |
 | K1 to K6 | not built | | Real hardware: not to be done |
 | C1 | built, ready for owner QA | `test_cloud.py::test_C1_sign_in_state_and_code_flow`, `docs/qa-cloud.md` | DimOS's device login (the app shows a code and an address). No code was requested. This machine is already signed in |
 | C2 | built, ready for owner QA | `test_cloud.py::test_C2_upload_only_when_signed_in` | Nothing was uploaded |

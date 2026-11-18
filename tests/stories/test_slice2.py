@@ -11,7 +11,7 @@ import time
 
 import pytest
 
-from conftest import OUT, SCREENS, api, call, story_project, wait_until
+from conftest import OUT, SCREENS, api, call, cut_wait, story_project, wait_until
 
 DIMOS_DIR = Path(call("GET", "gateways/dimos/info")["paths"]["dimosDir"])
 PY = DIMOS_DIR / ".venv/bin/python"
@@ -73,7 +73,7 @@ def clean(bench, dimos):
         dimos.rpc("episodes", "command", "discard")
         page.goto(page.js("location.href"))
         page.wait_js("window.tulip && tulip.ready", 120)
-    set_task(page, "Put the duck in the bin")
+    set_task(page, "Put the block in the bin")
     return page
 
 
@@ -102,7 +102,7 @@ def test_E1_record_finish_discard(clean, dimos):
 def test_E2_finish_says_what_is_saved(clean, dimos):
     page = clean
     project = page.js("tulip.state().project")
-    number = 1 + len([e for e in episodes(project) if e["task"] == "Put the duck in the bin"])
+    number = 1 + len([e for e in episodes(project) if e["task"] == "Put the block in the bin"])
     page.click("#rec")
     wait_until(lambda: monitor(dimos)["state"] == "recording", 6, "recording")
     started = time.time()
@@ -115,7 +115,7 @@ def test_E2_finish_says_what_is_saved(clean, dimos):
     page.wait_js("!document.getElementById('save').hidden && !document.getElementById('save-yes').disabled", 20)
     shown = page.js("({name: document.getElementById('save-name').value, noteField: !!document.getElementById('save-note'), task: document.getElementById('sv-task').textContent, dur: document.getElementById('sv-dur').textContent, size: document.getElementById('sv-size').textContent, path: document.getElementById('sv-path').textContent, rows: [...document.querySelectorAll('#sv-streams tr')].map(r => [...r.children].map(c => c.textContent))})")
     page.shot(SCREENS / "save-episode.png")
-    assert shown["name"] == f"Episode {number}" and shown["noteField"] and shown["task"] == "Put the duck in the bin"
+    assert shown["name"] == f"Episode {number}" and shown["noteField"] and shown["task"] == "Put the block in the bin"
     duration = float(shown["dur"].split()[0])
     assert abs(duration - elapsed) < 1.5, f"duration {duration} s, about {elapsed:.1f} s were recorded"
     rows = {r[0]: r for r in shown["rows"]}
@@ -126,12 +126,12 @@ def test_E2_finish_says_what_is_saved(clean, dimos):
     assert rows["color_image"][1] == "Image" and "Hz" in rows["color_image"][2]
     assert float(shown["size"].split()[0]) > 5 and shown["path"].endswith(".db")
     # the name is editable, a note is optional
-    page.type("#save-name", "Duck from the left")
+    page.type("#save-name", "Block from the left")
     page.type("#save-note", "came in low")
-    assert "duck-from-the-left" in page.js("document.getElementById('sv-path').textContent")
+    assert "block-from-the-left" in page.js("document.getElementById('sv-path').textContent")
     page.click("#save-yes")
     page.wait_js("document.getElementById('save').hidden", 60)
-    saved = wait_until(lambda: [e for e in episodes(project) if e["name"] == "Duck from the left"], 10, "the saved episode")[0]
+    saved = wait_until(lambda: [e for e in episodes(project) if e["name"] == "Block from the left"], 10, "the saved episode")[0]
     assert saved["note"] == "came in low" and saved["exists"] and abs(saved["duration"] - duration) < 0.3
     assert monitor(dimos)["state"] == "idle" and monitor(dimos)["last_event"] == "save"
 
@@ -142,20 +142,20 @@ def test_E3_episodes_belong_to_project_and_task(clean, dimos):
     first = record(page, dimos, seconds=2)
     set_task(page, "Stack the block on the bin")
     second = record(page, dimos, name="Block run", seconds=2)
-    assert first["task"] == "Put the duck in the bin" and second["task"] == "Stack the block on the bin"
+    assert first["task"] == "Put the block in the bin" and second["task"] == "Stack the block on the bin"
     page.wait_js(f"!!document.querySelector('#rlist .rrow[data-episode=\"{second['id']}\"]')", 10)
     listed = page.js("[...document.querySelectorAll('#rlist .rrow')].map(r => r.dataset.episode)")
     assert second["id"] in listed and first["id"] not in listed, "the other task's episodes are mixed in"
     page.js("(() => { const s = document.getElementById('r-task'); s.value = 'all'; s.dispatchEvent(new Event('change')) })()")
     listed = page.js("[...document.querySelectorAll('#rlist .rrow')].map(r => [r.dataset.episode, r.querySelector('.tg') && r.querySelector('.tg').textContent])")
     by_id = dict(listed)
-    assert by_id[first["id"]] == "Put the duck in the bin" and by_id[second["id"]] == "Stack the block on the bin"
+    assert by_id[first["id"]] == "Put the block in the bin" and by_id[second["id"]] == "Stack the block on the bin"
     page.js("(() => { const s = document.getElementById('r-task'); s.value = 'cur'; s.dispatchEvent(new Event('change')) })()")
-    set_task(page, "Put the duck in the bin")
+    set_task(page, "Put the block in the bin")
     listed = page.js("[...document.querySelectorAll('#rlist .rrow')].map(r => r.dataset.episode)")
     assert first["id"] in listed and second["id"] not in listed
     stored = api("GET", f"projects/{project}")
-    assert [t["name"] for t in stored["tasks"]][:2] == ["Put the duck in the bin", "Stack the block on the bin"]
+    assert [t["name"] for t in stored["tasks"]][:2] == ["Put the block in the bin", "Stack the block on the bin"]
     # both files sit in the project's folder
     assert Path(first["path"]).parent == Path(second["path"]).parent and Path(first["path"]).parent.name == "story-bench"
 
@@ -207,7 +207,7 @@ def test_E4_saved_the_way_dimos_saves(clean, dimos, tmp_path):
 def test_E5_recordings_list_fields_and_sorting(clean, dimos):
     page = clean
     project = page.js("tulip.state().project")
-    mine = [e for e in episodes(project) if e["task"] == "Put the duck in the bin"]
+    mine = [e for e in episodes(project) if e["task"] == "Put the block in the bin"]
     if len(mine) < 2:
         record(page, dimos, seconds=2)
         record(page, dimos, name="Long one", note="twice as long", seconds=5)
@@ -332,7 +332,8 @@ def test_E8_export_to_lerobot(clean, dimos):
     page.type("#lr-name", name)
     page.shot(SCREENS / "export.png")
     page.click("#lr-yes")
-    state = page.wait_js("tulip.exportJob && tulip.exportJob.state !== 'running' && tulip.exportJob.state", 1500, "the export to end")
+    state = cut_wait(page, "tulip.exportJob && tulip.exportJob.state !== 'running' && tulip.exportJob.state", 1500, "the export to end", lead=5.0)
+    page.pump(3.0)
     job = page.js("tulip.exportJob")
     (OUT / "E8_export_log.txt").write_text("\n".join(job["log"]) + "\n" + json.dumps(job["skipped"]))
     assert state == "done", f"export failed: {job['error']}"

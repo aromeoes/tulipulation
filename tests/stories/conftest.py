@@ -24,6 +24,26 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from browser import Browser, Page  # noqa: E402
 
+# Recording (tests/record/run.py sets TULIP_RECORD to a folder): the checks tell the screencast which story is on screen.
+RECORDER = None
+
+
+def story(*ids: str) -> None:
+    """Say which story (or stories) the page is showing from now on."""
+    if RECORDER is not None:
+        RECORDER.story(*ids)
+
+
+def pause() -> None:
+    if RECORDER is not None:
+        RECORDER.pause()
+
+
+def resume() -> None:
+    if RECORDER is not None:
+        RECORDER.resume()
+
+
 DESKTOP = os.environ.get("TULIP_DESKTOP", "http://127.0.0.1:5575")
 APP = f"{DESKTOP}/apps/tulipulation/"
 REPO = Path(__file__).resolve().parents[2]
@@ -118,7 +138,7 @@ def story_project() -> dict:
     for project in api("GET", "projects")["projects"]:
         if project["name"] == PROJECT_NAME:
             return project
-    return api("POST", "projects", {"name": PROJECT_NAME, "task": "Put the duck in the bin", "arm": "b601", "cameras": [{"type": "oak"}]})
+    return api("POST", "projects", {"name": PROJECT_NAME, "task": "Put the block in the bin", "arm": "b601", "cameras": [{"type": "oak"}]})
 
 
 @pytest.fixture(scope="session")
@@ -140,9 +160,32 @@ def browser():
 def page(browser) -> Page:
     OUT.mkdir(parents=True, exist_ok=True)
     SCREENS.mkdir(parents=True, exist_ok=True)
-    instance = browser.open(APP)
+    width, height = (1440, 900) if os.environ.get("TULIP_RECORD") else (1500, 950)
+    instance = browser.open(APP, width, height)
     instance.wait_js("!!window.tulip", 30, "the app page")
-    return instance
+    if os.environ.get("TULIP_RECORD"):
+        global RECORDER
+        sys.path.insert(0, str(REPO / "tests" / "record"))
+        from screencast import Screencast
+
+        RECORDER = Screencast(browser.port, Path(os.environ["TULIP_RECORD"]))
+        RECORDER.start()
+        yield instance
+        RECORDER.stop()
+        return
+    yield instance
+
+
+@pytest.fixture(autouse=True)
+def _story_of_the_check(request):
+    """A check named test_<ID>_... records under that story id unless it says otherwise itself."""
+    import re
+
+    found = re.match(r"test_([A-Z]\d)_(?![A-Z]\d_)", request.node.name)
+    if found:
+        story(found.group(1))
+    yield
+    story()
 
 
 def open_project(page: Page, dimos: Dimos, project: dict, timeout: float = 300) -> None:
@@ -160,8 +203,14 @@ def open_project(page: Page, dimos: Dimos, project: dict, timeout: float = 300) 
         page.click("#tab-open")
         page.wait_js(f"!!document.querySelector('[data-project=\"{project['id']}\"]')", 20)
         page.click(f'[data-project="{project["id"]}"]')
+    waiting = not page.js("!!tulip.ready")
+    if waiting:
+        page.pump(2.0)   # the progress is seen starting...
+        pause()          # ...the wait itself is cut...
     page.wait_js("tulip.ready", timeout, "the project to be ready")
     page.wait_js("tulip.live.images[0] > 3 && Object.keys(tulip.live.joints).length > 0", 60, "live streams")
+    if waiting:
+        resume()         # ...and the project is seen ready
 
 
 @pytest.fixture()
@@ -175,6 +224,16 @@ def bench(page, dimos) -> Page:
     # nothing left open by an earlier check: dialogs, menus, a replay
     page.js("(() => { for (const id of ['lr-no', 'leave-no', 'stay']) { const b = document.getElementById(id); if (b && b.offsetParent) b.click() } if (tulip.state().replay) document.getElementById('rp-exit').click(); if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur(); document.body.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true})) })()")
     return page
+
+
+def cut_wait(page, expression: str, seconds: float, what: str = "", lead: float = 2.0):
+    """wait_js for something slow (a restart, a download): in a recording, only its first moments are kept."""
+    page.pump(lead)
+    pause()
+    try:
+        return page.wait_js(expression, seconds, what)
+    finally:
+        resume()
 
 
 def wait_until(predicate, seconds: float, what: str, interval: float = 0.25):

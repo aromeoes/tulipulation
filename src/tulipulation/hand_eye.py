@@ -1,0 +1,182 @@
+"""Camera calibration against the arm from a fixed AprilTag.
+
+The solver and the capture step are seeed-arm-web's (`seeed_arm_web/hand_eye.py`, copied
+here: DimOS has the marker detection, `dimos.perception.fiducial`, but no hand-eye solver).
+Changes for Tulipulation: the steps are RPCs the app's guided step calls (not agent skills),
+the camera to calibrate is chosen per call, a fixed camera is calibrated too (from the tag's
+known place on the bench), and the result is returned to the app, which stores it with the
+project. The same module and the same steps serve simulation and hardware: in simulation the
+tag is the one in the scene and the picture is the simulated camera's.
+"""
+
+from __future__ import annotations
+
+import threading
+from typing import Any
+
+import numpy as np
+from reactivex.disposable import Disposable
+
+from dimos.core.core import rpc
+from dimos.core.module import Module, ModuleConfig
+from dimos.core.stream import In
+from dimos.msgs.sensor_msgs.CameraInfo import CameraInfo
+from dimos.msgs.sensor_msgs.Image import Image
+from dimos.msgs.tf2_msgs.TFMessage import TFMessage
+from dimos.perception.fiducial.marker_pose import (
+    camera_info_to_cv_matrices,
+    create_aruco_detector,
+    estimate_marker_pose,
+)
+
+MIN_SAMPLES = 6
+
+
+def _matrix(rotation: np.ndarray, translation: np.ndarray) -> np.ndarray:
+    out = np.eye(4)
+    out[:3, :3] = rotation
+    out[:3, 3] = np.asarray(translation).reshape(3)
+    return out
+
+
+def solve_hand_eye(samples: list[tuple[np.ndarray, np.ndarray]]) -> tuple[np.ndarray, float]:
+    """Camera pose on the hand from (world <- hand, camera <- tag) pairs of a fixed tag.
+
+    Returns the 4x4 hand <- camera transform and, in millimetres, how far apart the
+    samples place the tag in the world with it.
+    """
+    import cv2
+
+    rotation, translation = cv2.calibrateHandEye(
+        [hand[:3, :3] for hand, _ in samples],
+        [hand[:3, 3] for hand, _ in samples],
+        [tag[:3, :3] for _, tag in samples],
+        [tag[:3, 3] for _, tag in samples],
+    )
+    hand_T_camera = _matrix(rotation, translation)
+    tag_positions = np.array([(hand @ hand_T_camera @ tag)[:3, 3] for hand, tag in samples])
+    return hand_T_camera, float(np.linalg.norm(tag_positions.std(axis=0)) * 1000.0)
+
+
+class HandEyeCalibrationConfig(ModuleConfig):
+    marker_length_m: float = 0.06  # the tag's black square edge
+    aruco_dictionary: str = "DICT_APRILTAG_36h11"
+    world_frame: str = "world"
+    hand_frame: str = "tcp"
+    #: where the tag's centre is on the bench (world frame), flat on the table, for fixed cameras
+    tag_position: tuple[float, float, float] = (0.17, -0.21, 0.001)
+
+
+class HandEyeCalibration(Module):
+    config: HandEyeCalibrationConfig
+
+    color_image: In[Image]
+    camera_info: In[CameraInfo]
+    cam1_color_image: In[Image]
+    cam1_camera_info: In[CameraInfo]
+    cam2_color_image: In[Image]
+    cam2_camera_info: In[CameraInfo]
+    cam3_color_image: In[Image]
+    cam3_camera_info: In[CameraInfo]
+    tf: In[TFMessage]
+
+    @rpc
+    def start(self) -> None:
+        super().start()
+        self._lock = threading.Lock()
+        self._images: dict[int, Image] = {}
+        self._infos: dict[int, CameraInfo] = {}
+        # per camera: (world <- hand, camera optical <- tag), 4x4 each
+        self._samples: dict[int, list[tuple[np.ndarray, np.ndarray]]] = {}
+        self.tfbuffer  # start buffering transforms now, not at the first capture
+        for index, prefix in enumerate(("", "cam1_", "cam2_", "cam3_")):
+            image_port: In[Image] = getattr(self, f"{prefix}color_image")
+            info_port: In[CameraInfo] = getattr(self, f"{prefix}camera_info")
+            self.register_disposable(Disposable(image_port.subscribe(lambda image, i=index: self._images.__setitem__(i, image))))
+            self.register_disposable(Disposable(info_port.subscribe(lambda info, i=index: self._infos.__setitem__(i, info))))
+
+    def _tag(self, camera: int) -> tuple[np.ndarray, Image, int]:
+        """camera optical <- tag (4x4) in the camera's latest picture."""
+        import cv2
+
+        image, info = self._images.get(camera), self._infos.get(camera)
+        if image is None or info is None:
+            raise RuntimeError("No camera image or camera info yet")
+        camera_matrix, dist_coeffs = camera_info_to_cv_matrices(info)
+        detector = create_aruco_detector(self.config.aruco_dictionary)
+        corners, ids, _ = detector.detectMarkers(image.to_grayscale().as_numpy())
+        if ids is None or len(ids) != 1:
+            raise RuntimeError(f"Need exactly one tag in view, saw {0 if ids is None else len(ids)}")
+        pose = estimate_marker_pose(corners[0], self.config.marker_length_m, camera_matrix, dist_coeffs, distortion_model=info.distortion_model)
+        if pose is None:
+            raise RuntimeError("Tag pose could not be solved")
+        rvec, tvec = pose
+        return _matrix(cv2.Rodrigues(rvec)[0], tvec), image, int(ids[0][0])
+
+    @rpc
+    def calibration_capture(self, camera: int = 0) -> dict[str, Any]:
+        """One sample for a camera on the gripper: the hand's pose and the tag as the camera sees it. Hold still first."""
+        try:
+            tag, image, ident = self._tag(int(camera))
+        except RuntimeError as error:
+            return {"ok": False, "message": str(error), "samples": len(self._samples.get(int(camera), []))}
+        hand = self.tfbuffer.get(self.config.world_frame, self.config.hand_frame, image.ts, 0.2, forward_tolerance=0.2)
+        if hand is None:
+            return {"ok": False, "message": f"No {self.config.world_frame} -> {self.config.hand_frame} transform at the picture's time", "samples": len(self._samples.get(int(camera), []))}
+        with self._lock:
+            samples = self._samples.setdefault(int(camera), [])
+            samples.append((hand.to_matrix(), tag))
+            count = len(samples)
+        return {"ok": True, "samples": count, "needed": max(0, MIN_SAMPLES - count), "tag": ident, "distance_m": float(np.linalg.norm(tag[:3, 3]))}
+
+    @rpc
+    def calibration_reset(self, camera: int = 0) -> dict[str, Any]:
+        with self._lock:
+            self._samples.pop(int(camera), None)
+        return {"ok": True, "samples": 0}
+
+    @rpc
+    def calibration_solve(self, camera: int = 0) -> dict[str, Any]:
+        """The gripper camera's pose on the hand from the captured samples: hand <- camera optical, and the tag's spread in mm."""
+        from scipy.spatial.transform import Rotation
+
+        with self._lock:
+            samples = list(self._samples.get(int(camera), []))
+        if len(samples) < MIN_SAMPLES:
+            return {"ok": False, "message": f"Need at least {MIN_SAMPLES} samples, have {len(samples)}"}
+        hand_T_camera, spread_mm = solve_hand_eye(samples)
+        tag_world = np.mean([(hand @ hand_T_camera @ tag)[:3, 3] for hand, tag in samples], axis=0)
+        return {
+            "ok": True,
+            "parent": self.config.hand_frame,
+            "samples": len(samples),
+            "error_mm": round(spread_mm, 2),
+            "translation_xyz": [round(float(v), 5) for v in hand_T_camera[:3, 3]],
+            "rotation_xyzw": [round(float(v), 6) for v in Rotation.from_matrix(hand_T_camera[:3, :3]).as_quat()],
+            "tag_world": [round(float(v), 4) for v in tag_world],
+        }
+
+    @rpc
+    def calibration_fixed(self, camera: int) -> dict[str, Any]:
+        """A fixed camera's pose in the world from one look at the tag, whose place on the bench is known."""
+        from scipy.spatial.transform import Rotation
+
+        views = []
+        for _ in range(5):
+            try:
+                tag, _, _ = self._tag(int(camera))
+            except RuntimeError as error:
+                return {"ok": False, "message": str(error)}
+            views.append(tag)
+        world_T_tag = _matrix(np.eye(3), np.array(self.config.tag_position))
+        poses = [world_T_tag @ np.linalg.inv(tag) for tag in views]
+        position = np.mean([p[:3, 3] for p in poses], axis=0)
+        spread = float(np.linalg.norm(np.std([p[:3, 3] for p in poses], axis=0)) * 1000.0)
+        return {
+            "ok": True,
+            "parent": self.config.world_frame,
+            "samples": len(views),
+            "error_mm": round(spread, 2),
+            "translation_xyz": [round(float(v), 5) for v in position],
+            "rotation_xyzw": [round(float(v), 6) for v in Rotation.from_matrix(poses[-1][:3, :3]).as_quat()],
+        }
