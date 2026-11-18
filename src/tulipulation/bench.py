@@ -29,7 +29,7 @@ CAMERA_NAMES = ("wrist_camera", "cam1", "cam2", "cam3")
 #: stock grasp, B601 and OpenYAM 3/3 on all three, xArm7 3/3 on the block only), and the detector word for each.
 #: Body names are bench.xml's; `label` is what the app calls them.
 CATALOG = {
-    "block35": {"label": "block", "prompt": "cube"},
+    "block35": {"label": "block", "prompt": "blue cube"},   # "cube" alone also names the red can from above (measured)
     "box_tall": {"label": "box", "prompt": "brown box"},
     "can_small": {"label": "can", "prompt": "red can"},
 }

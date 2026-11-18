@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import re
 from pathlib import Path
 import statistics
 import subprocess
@@ -29,8 +30,8 @@ from browser import Browser  # noqa: E402
 from conftest import APP, OUT, Dimos, api, ensure_calibrated, open_project, wait_until  # noqa: E402
 from test_slice4 import project_named  # noqa: E402
 
-PROMPTS = ["cube", "brown box", "red can", "black box"]
-TRUTH = {"cube": "block35", "brown box": "box_tall", "red can": "can_small"}   # prompt -> simulated body
+PROMPTS = ["blue cube", "brown box", "red can", "black box"]
+TRUTH = {"blue cube": "block35", "brown box": "box_tall", "red can": "can_small"}   # prompt -> simulated body
 BIN = (0.17, 0.0)
 BIN_WORD = "black box"
 
@@ -97,7 +98,7 @@ def pose(dimos, name: str, home: list[float]) -> None:
         time.sleep(0.5)
         turned = list(home)
         turned[0] += 0.25
-        dimos.rpc("manipulationskills", "move_to_joints", turned)
+        dimos.rpc("manipulationskills", "move_to_joints", ", ".join(f"{v:.4f}" for v in turned))   # the skill takes text
     time.sleep(2.0)
 
 
@@ -184,7 +185,7 @@ def main() -> int:
     parser.add_argument("--confidence", type=float, default=0.0)
     parser.add_argument("--prompt-mode", default="")
     parser.add_argument("--tag", default="default")
-    parser.add_argument("--prompts", default="", help="four prompts in the order block, box, can, bin; default: cube,brown box,red can,black box")
+    parser.add_argument("--prompts", default="", help="four prompts in the order block, box, can, bin; default: blue cube,brown box,red can,black box")
     args = parser.parse_args()
     if args.prompts:
         words = [w.strip() for w in args.prompts.split(",")]
@@ -219,10 +220,10 @@ def main() -> int:
                 if mode == "calibrated":
                     ensure_calibrated(page, dimos, api("GET", f"projects/{project['id']}"))
                 wait_until(lambda: any(m["id"] == "pickandplacemodule" for m in dimos.active_modules()), 120, "the pick skills")
-                home = [dimos.joints()[n] for n in sorted(n for n in dimos.joints() if "joint" in n)]
+                home = [dimos.joints()[n] for n in sorted(n for n in dimos.joints() if re.search(r"joint\d+$", n))]
                 dimos.rpc("manipulationskills", "go_home")
                 time.sleep(2.0)
-                home = [dimos.joints()[n] for n in sorted(n for n in dimos.joints() if "joint" in n)]
+                home = [dimos.joints()[n] for n in sorted(n for n in dimos.joints() if re.search(r"joint\d+$", n))]
                 entry: dict = {"calibration": (api("GET", f"projects/{project['id']}")["cameras"][0].get("calibration") or None)}
                 entry["scans"] = [scans(dimos, args.scans, where, home) for where in args.poses.split(",")]
                 entry["gpu_mb_with_project"] = gpu_mb()

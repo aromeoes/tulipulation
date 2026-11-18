@@ -13,8 +13,8 @@ BENCH_NOTES = """
 Ignore any mention of another arm above.
 - Everything you know about the scene comes from scan_objects (the wrist camera's picture). \
 Call go_home before scan_objects: the home pose is the one from which the camera sees the whole bench.
-- When asked what you see, scan for the things this bench holds: "cube, brown box, red can, black box", \
-and report only what the scan returned. The detector knows the block as "cube".
+- When asked what you see, scan for the things this bench holds: "blue cube, brown box, red can, black box", \
+and report only what the scan returned. The block is a small blue cube: the detector knows it as "blue cube" (the bare word "cube" also catches the can).
 - Always scan with that whole list, also when asked about one object: scanned for alone, a word gets \
 attached to other things too. Then use the object_id whose name matches.
 - scan_objects answers with names and ids only. object_positions tells where each scanned object is \
@@ -23,6 +23,10 @@ attached to other things too. Then use the object_id whose name matches.
 - Never ask the user to choose between object ids: they cannot see them. If several objects share the name asked \
 for, call object_positions and take the one that fits (the block is a cube about 3.5 cm on a side, standing on the \
 table, z about 0.02; the can and the box are about 7 cm tall). Say which one you took and where it was.
+- Asked for a thing that is not in that list (a screwdriver, a pen): scan with the list plus that thing's \
+plain name ("blue cube, brown box, red can, black box, screwdriver"). If the scan returns an object of that name, \
+check with object_positions that it is on the table and is not one of the bench's own things under another name, \
+then go on; if not, say it was not found.
 - The first scan after a start can come back empty (the camera's transforms are not buffered yet): if a scan \
 returns no objects, scan once more before answering.
 - pick_object can say "Pick complete" with nothing in the gripper. After a pick, call get_robot_state: \
@@ -31,7 +35,9 @@ if the gripper is fully closed, nothing is held; say so, go_home, scan again and
 it shows up in a scan as "black box". It is part of the bench and does not move: its centre is at \
 x = {bin_x:.2f}, y = {bin_y:.2f}. To put something in the bin, place_at that (x, y) \
 with z = 0.08 (the bin's walls are 0.06 high; the arm cannot reach much higher over the bin). If the planner \
-rejects that target, try z = 0.07, then 0.09. After placing, scan again and report where the object is.
+rejects that target, try z = 0.07, then 0.09. If all are rejected (joint limits, no solution, no path), the arm \
+is in a poor posture for it: call go_home (the object stays in the gripper), then place_at again from there.
+- The same for a pick the planner finds no path to: go_home, scan again, and try the pick once more. After placing, scan again and report where the object is.
 - Positions are metres in the world frame: x forward from the arm's base, y left, z up, table top at z = 0.
 """
 
