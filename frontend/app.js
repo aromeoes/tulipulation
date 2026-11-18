@@ -539,21 +539,13 @@
     }
 
     // objects: drawn where the simulator says they are (body_poses)
-    var objs = {}, OG = {}; objData.meta.objects.forEach(function (g) { OG[g.id] = g; });
-    function addMesh(id, mat) {
-      var g = OG[id], mesh = new T.Mesh(geomOf(g, objData.bin), mat || new T.MeshStandardMaterial(g.c != null ? { vertexColors: true, roughness: 0.38, metalness: 0 } : { color: srgb(g.color), roughness: 0.3, metalness: 0.05 }));
-      mesh.castShadow = true; mesh.receiveShadow = true; var node = new T.Group(); node.add(mesh); return node;
-    }
-    objs.duck = addMesh('duck');
-    (function () {   // the block: a 4.5 cm cube
-      var sz = 0.045, mesh = new T.Mesh(new T.BoxGeometry(sz, sz, sz), new T.MeshStandardMaterial({ color: srgb([0.11, 0.23, 1]), roughness: 0.45, metalness: 0 }));
-      mesh.position.z = sz / 2; mesh.castShadow = true; mesh.receiveShadow = true; var node = new T.Group(); node.add(mesh); objs.block = node;
-    })();
-    (function () {   // the small cardboard box: 5.6 x 4 x 3 cm
-      var mesh = new T.Mesh(new T.BoxGeometry(0.056, 0.040, 0.030), new T.MeshStandardMaterial({ color: srgb([0.505, 0.341, 0.153]), roughness: 0.8, metalness: 0 }));
-      mesh.position.z = 0.015; mesh.castShadow = true; mesh.receiveShadow = true; var node = new T.Group(); node.add(mesh); objs.box = node;
-    })();
-    objs.bottle = addMesh('bottle', new T.MeshPhysicalMaterial({ color: srgb([0.10, 0.45, 0.25]), roughness: 0.12, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.08, transparent: true, opacity: 0.86 }));
+    var objs = {};
+    Object.keys(SCENE.objects || {}).forEach(function (name) {   // the bench's objects, as the scene describes them
+      var o = SCENE.objects[name], geo, h;
+      if (o.cylinder) { geo = new T.CylinderGeometry(o.cylinder[0], o.cylinder[0], o.cylinder[1], 32); geo.rotateX(Math.PI / 2); h = o.cylinder[1]; } else { geo = new T.BoxGeometry(o.box[0], o.box[1], o.box[2]); h = o.box[2]; }
+      var mesh = new T.Mesh(geo, new T.MeshStandardMaterial({ color: srgb(o.color), roughness: 0.5, metalness: o.cylinder ? 0.4 : 0 }));
+      mesh.position.z = h / 2; mesh.castShadow = true; mesh.receiveShadow = true; var node = new T.Group(); node.add(mesh); objs[name] = node;
+    });
     (function () {   // the bin of scene/bench.xml: inside 15.6 x 20 cm, walls 6 cm
       var bin = new T.Group(), binM = new T.MeshStandardMaterial({ color: srgb([0.22, 0.25, 0.3]), roughness: 0.55, metalness: 0.1 });
       [[0, 0, 0.0015, 0.164, 0.208, 0.003], [-0.080, 0, 0.030, 0.004, 0.208, 0.06], [0.080, 0, 0.030, 0.004, 0.208, 0.06], [0, -0.102, 0.030, 0.156, 0.004, 0.06], [0, 0.102, 0.030, 0.156, 0.004, 0.06]].forEach(function (s) {
@@ -617,7 +609,7 @@
     stopLive(); live.joints = {}; live.jointsAt = 0; live.bodies = {}; live.images = [0, 0, 0, 0]; tulip.ready = false;
     for (var i = 0; i < 4; i++) $('camload' + i).hidden = false;
     var info = armOf(p.arm);
-    Promise.all([loadArmData(info.model), getJSON('assets/objects.json').then(unpack), busReady]).then(function (d) {
+    Promise.all([loadArmData(info.model), null, busReady]).then(function (d) {
       if (proj !== p) return;
       if (!world3 || worldArm !== p.arm) {
         if (world3) { world3.dispose(); var old = $('main'), fresh = old.cloneNode(false); old.parentNode.replaceChild(fresh, old); }

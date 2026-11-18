@@ -39,7 +39,7 @@
   function onProject(p) {
     run++; clearTimeout(timer); seen = 0; calls = []; $('chat').innerHTML = ''; setBusy(false);
     if (tulip.mods().agent) {
-      agentOn(true); suggest(['What do you see?', 'Pick up the duck', 'Put it in the bin']); poll(run);
+      agentOn(true); suggest(['What do you see?', 'Pick up the block', 'Put it in the bin']); poll(run);
     } else {
       agentOn(false, p.has_key ? 'This project has a key, but its blueprint was started without the agent. Paste the key again to restart with it.' : 'This project has no API key. Paste one to use the agent. It stays on this machine.');
     }

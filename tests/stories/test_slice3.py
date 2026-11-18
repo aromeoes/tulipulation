@@ -247,27 +247,24 @@ def test_A2_what_do_you_see_comes_from_the_camera(agent_project, dimos):
     page.shot(SCREENS / "agent-sees.png")
     assert "scan_objects" in first["calls"], f"the agent did not scan: {first['calls']}"
     answer = first["answer"].lower()
-    assert "duck" in answer, answer
+    assert "box" in answer and "can" in answer and ("cube" in answer or "block" in answer), answer
     # what it said is what the scene registration detected in the camera picture
     detected = dimos.rpc("objectsceneregistrationmodule", "get_detected_objects")
-    names = json.dumps(detected).lower()
-    assert "duck" in names
+    assert "red can" in json.dumps(detected).lower()
     # the page shows the same conversation, with the tool call
     shown = page.js("[...document.querySelectorAll('#chat .call')].map(e => e.textContent)")
     assert any(text.startswith("scan_objects(") for text in shown)
-    # move the duck out of view (pushed off the far side of the table by hand, through the simulator's state):
-    # the answer changes, because the picture changed
-    truth = dimos.bodies()["duck"]
-    dimos.rpc("mujocosimmodule", "move_body", "duck", [0.9, 0.9, 0.0])
+    # move the can out of view (off the table, through the simulator): the answer changes, because the picture changed
+    truth = dimos.bodies()["can_small"]
+    dimos.rpc("mujocosimmodule", "move_body", "can_small", [0.9, 0.9, 0.0])
     time.sleep(1.5)
-    assert math.dist(dimos.bodies()["duck"][:2], truth[:2]) > 0.5
+    assert math.dist(dimos.bodies()["can_small"][:2], truth[:2]) > 0.5
     second = chat(page, dimos, "Look again. What do you see now?")
     (OUT / "A2_second.json").write_text(json.dumps(second, indent=1))
     assert "scan_objects" in second["calls"]
-    lowered = second["answer"].lower()
-    assert "duck" not in lowered or any(p in lowered for p in ("no duck", "not see", "don't see", "do not see", "no longer", "isn't", "is not", "gone", "missing", "without")), f"the duck is gone but the agent still reports it: {second['answer']}"
-    after = json.dumps(dimos.rpc("objectsceneregistrationmodule", "get_detected_objects")).lower()
-    (OUT / "A2_detections.json").write_text(json.dumps({"before": detected, "after": json.loads(after)}, indent=1))
+    lowered = second["answer"].lower().replace("\u2019", "'")
+    assert "can" not in lowered.replace("cannot", "").replace("can't", "").replace("scan", "") or any(p in lowered for p in ("no red can", "no can", "not see", "don't see", "do not see", "no longer", "isn't", "is not", "gone", "missing")), f"the can is gone but the agent still reports it: {second['answer']}"
+    (OUT / "A2_detections.json").write_text(json.dumps({"before": detected, "after": dimos.rpc("objectsceneregistrationmodule", "get_detected_objects")}, indent=1))
 
 
 def test_A3_pick_and_place(agent_project, dimos):

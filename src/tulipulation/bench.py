@@ -25,19 +25,26 @@ ARM_XML = {
 
 #: The first camera keeps DimOS's stock stream names (color_image, ...); the others are cam1, cam2, cam3.
 CAMERA_NAMES = ("wrist_camera", "cam1", "cam2", "cam3")
-#: Every object bench.xml knows and the detector prompt that finds it (measured in the spike).
+#: The objects of the bench: the set DimOS's official pick skills take (spike/README.md: three runs each with the
+#: stock grasp, B601 and OpenYAM 3/3 on all three, xArm7 3/3 on the block only), and the detector word for each.
+#: Body names are bench.xml's; `label` is what the app calls them.
 CATALOG = {
-    "duck": {"prompt": "rubber duck"},
-    "block": {"prompt": "cube"},
-    "bottle": {"prompt": "bottle"},
-    "marker": {"prompt": "orange marker"},
-    "can": {"prompt": "red can"},
-    "box": {"prompt": "brown box"},
+    "block35": {"label": "block", "prompt": "cube"},
+    "box_tall": {"label": "box", "prompt": "brown box"},
+    "can_small": {"label": "can", "prompt": "red can"},
 }
-#: The objects on the table and where: name -> (x, y) or (x, y, yaw in degrees). Within the B601's reach.
-#: Duck and bottle stand in a back row (seen, out of the B601's top-down reach); block and box in front of the bin.
-#: With this arrangement the stock detector labels every object once and correctly (see docs/build-notes.md).
-LAYOUT: dict[str, tuple[float, ...]] = {"duck": (0.46, 0.12), "block": (0.36, 0.0), "bottle": (0.46, -0.12), "box": (0.30, 0.15, 90.0)}
+#: Where they stand: name -> (x, y) or (x, y, yaw in degrees). One scene, with a placement table per arm:
+#: no single placement worked for both the B601 and the OpenYAM (the OpenYAM needs them 3 cm nearer the centre line).
+LAYOUT: dict[str, tuple[float, ...]] = {"block35": (0.36, 0.0, 30.0), "box_tall": (0.30, 0.15), "can_small": (0.30, -0.15)}
+LAYOUT_FOR: dict[str, dict[str, tuple[float, ...]]] = {
+    "openyam": {"block35": (0.38, 0.0, 30.0), "box_tall": (0.33, 0.12), "can_small": (0.33, -0.12)},
+}
+
+
+def layout_for(arm: str) -> dict[str, tuple[float, ...]]:
+    return dict(LAYOUT_FOR.get(arm, LAYOUT))
+
+
 BIN_CENTRE = (0.17, 0.0)
 BIN_INNER = ((BIN_CENTRE[0] - 0.078, BIN_CENTRE[0] + 0.078), (BIN_CENTRE[1] - 0.100, BIN_CENTRE[1] + 0.100))
 TAG_SIZE_M = 0.06
@@ -91,12 +98,12 @@ def generated_dir() -> Path:
     return path
 
 
-def write_scene(cameras: list[dict], layout: dict[str, tuple[float, ...]] | None = None) -> Path:
+def write_scene(cameras: list[dict], layout: dict[str, tuple[float, ...]] | None = None, arm: str = "b601") -> Path:
     """The project's scene: bench.xml with the layout's objects and one camera per fixed (table) mount."""
     import math
 
     build_tag()
-    layout = dict(LAYOUT if layout is None else layout)
+    layout = dict(layout_for(arm) if layout is None else layout)
     tree = ET.parse(BENCH_XML)
     root = tree.getroot()
     compiler = root.find("compiler")

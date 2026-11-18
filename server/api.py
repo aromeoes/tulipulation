@@ -71,12 +71,17 @@ ARMS = [
 ]
 #: The bench as tulipulation/bench.py builds it (kept in step by tests/stories/test_slice4.py).
 SCENE = {
-    "objects": ["duck", "block", "bottle", "box"],
+    # body name in the simulator -> what the app calls it and its shape for the 3D view (metres)
+    "objects": {
+        "block35": {"label": "block", "box": [0.035, 0.035, 0.035], "color": [0.11, 0.23, 1.0]},
+        "box_tall": {"label": "box", "box": [0.060, 0.040, 0.045], "color": [0.505, 0.341, 0.153]},
+        "can_small": {"label": "can", "cylinder": [0.0165, 0.061], "color": [0.78, 0.10, 0.10]},
+    },
     "bin_centre": [0.17, 0.0],
     "bin_inner": [[0.092, 0.248], [-0.100, 0.100]],
     "tag": {"position": [0.17, -0.21, 0.001], "size": 0.06},
-    # what the agent stories ask for: the object DimOS's stock pick skill takes with every arm
-    "pick_target": {"body": "box", "say": "brown box"},
+    # what the agent stories ask for first: the block, which DimOS's stock pick skill takes with every arm
+    "pick_target": {"body": "block35", "say": "block"},
 }
 WRIST_MOUNT = {
     "b601": {"parent": "gripper", "fwd": -10.5, "left": -7.5, "up": 0.0, "tilt": 0.0, "pan": 20.0, "roll": 0.0},
@@ -171,7 +176,7 @@ def create_project(body: dict) -> dict:
         while _project_file(project_id).exists():
             n += 1
             project_id = f"{base}-{n}"
-        task = str(body.get("task") or "").strip() or "Put the duck in the bin"
+        task = str(body.get("task") or "").strip() or "Put the block in the bin"
         project = {
             "id": project_id,
             "name": name,

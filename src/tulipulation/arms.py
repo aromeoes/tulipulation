@@ -74,8 +74,9 @@ def _xarm7() -> ArmSpec:
         make_xarm7_sim_robot_config,
     )
 
-    # DimOS's scan pose for its xArm grasp scene: the hand above the table, camera down.
-    view = [0.0, -0.04609, 0.0, 1.83940, 0.0, 1.87106, 0.0]
+    # The hand 45 cm above the table at x 0.15, camera straight down: objects, bin and tag in one picture
+    # (DimOS's own xArm scan pose is over x 0.42 and its gripper hides what is nearer than x 0.36).
+    view = [0.0, -0.8866, 0.0, 1.162, 0.0, 2.047, 0.0]
     model = make_xarm7_sim_robot_config(base_pose=PoseStamped(frame_id="world"), tf_extra_links=[])
     model = model.model_copy(update={"home_joints": view})
     stock = make_xarm7_sim_hardware(home_joints=view)

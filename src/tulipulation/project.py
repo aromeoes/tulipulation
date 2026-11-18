@@ -25,7 +25,7 @@ DEFAULT: dict[str, Any] = {
     "name": "Project",
     "arm": "b601",
     "cameras": [{"type": "oak", "mount": None}],
-    "task": "Put the duck in the bin",
+    "task": "Put the block in the bin",
     "features": {},
 }
 

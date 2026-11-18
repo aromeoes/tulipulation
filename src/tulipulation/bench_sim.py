@@ -103,7 +103,7 @@ class BenchSim(MujocoSimModule):
 
     @rpc
     def move_body(self, name: str, position: list[float]) -> bool:
-        """Put a free object (duck, block, ...) at [x, y, z] in the world, upright and at rest."""
+        """Put a free object (block35, box_tall, ...) at [x, y, z] in the world, upright and at rest."""
         import mujoco
 
         engine = self._engine

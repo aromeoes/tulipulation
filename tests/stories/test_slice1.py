@@ -115,8 +115,10 @@ def test_S2_new_project_starts_on_the_bench(bench, dimos):
     """Arm on a table with a duck, a block, a bottle and a bin (the simulator's own state)."""
     page = bench
     bodies = dimos.bodies()
-    assert set(bodies) >= {"duck", "block", "bottle", "bin"}, bodies.keys()   # and a small box the stock pick skill can take
-    for name in ("duck", "block", "bottle"):
+    # the bench's objects: a block, a box and a can (the set DimOS's stock pick skill takes; the duck and the bottle
+    # of the first design were dropped, see docs/stories-status.md), and the bin
+    assert set(bodies) == {"block35", "box_tall", "can_small", "bin"}, bodies.keys()
+    for name in ("block35", "box_tall", "can_small"):
         x, y, z = bodies[name][:3]
         assert -0.15 < x < 0.75 and abs(y) < 0.4 and abs(z) < 0.02, f"{name} is not standing on the table: {bodies[name][:3]}"
     joints = dimos.joints()
@@ -293,24 +295,24 @@ def test_T2_gripper_keys_and_holding(bench, dimos):
     page.key_hold("[", 0.1)
     wait_until(lambda: dimos.joints()["arm/finger_left"] > 0.025, 6, "the gripper to open")
     # a closed gripper holds an object: keyboard only, to the block, close, lift
-    block = dimos.bodies()["block"]
+    block = dimos.bodies()["block35"]
     steer(page, dimos, [block[0], block[1], 0.12])
-    steer(page, dimos, [block[0], block[1], 0.025], tolerance=0.005)
+    steer(page, dimos, [block[0], block[1], 0.02], tolerance=0.005)
     page.key_hold("]", 0.1)
     page.pump(1.5)
-    assert dimos.joints()["arm/finger_left"] > 0.012, "the fingers closed on nothing"
+    assert dimos.joints()["arm/finger_left"] > 0.009, "the fingers closed on nothing"
     steer(page, dimos, [block[0], block[1], 0.13], tolerance=0.01)
-    lifted = dimos.bodies()["block"]
+    lifted = dimos.bodies()["block35"]
     page.shot(SCREENS / "holding-block.png")
     assert lifted[2] > 0.06, f"the block was not lifted: z {lifted[2]:.3f}"
     page.pump(1.5)
-    assert dimos.bodies()["block"][2] > 0.06, "the block slipped out"
+    assert dimos.bodies()["block35"][2] > 0.06, "the block slipped out"
     # put it back down and let go
     steer(page, dimos, [block[0], block[1], 0.03], tolerance=0.006)
     page.key_hold("[", 0.1)
     page.pump(1.2)
     steer(page, dimos, [block[0], block[1], 0.15], tolerance=0.015)
-    assert dimos.bodies()["block"][2] < 0.02
+    assert dimos.bodies()["block35"][2] < 0.02
 
 
 def test_S4_estop_halts_and_latches(bench, dimos):

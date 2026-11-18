@@ -65,7 +65,7 @@ def build(project: dict[str, Any]) -> Blueprint:
         # DimOS's MuJoCo module, publishing every camera of the project (see bench_sim.py).
         BenchSim.blueprint(
             instance_name="MujocoSimModule",
-            scene_xml=str(bench.write_scene(cameras)),
+            scene_xml=str(bench.write_scene(cameras, arm=arm.arm)),
             robot_mjcf=str(bench.write_arm(arm.arm, cameras)),
             robot_meshdir=str(bench.arm_meshdir(arm.arm)),
             spawn_z=bench.MOUNT_Z[arm.arm],
@@ -78,7 +78,7 @@ def build(project: dict[str, Any]) -> Blueprint:
             fps=30,  # DimOS's dataset preparation wants 30 Hz pictures
             base_frame_id="world",  # the simulator's own camera pose, in the planning frame
             reset_joint_positions=list(arm.ready_joints),
-            tracked_bodies=bench.tracked(),
+            tracked_bodies=bench.tracked(bench.layout_for(arm.arm)),
         ),
         Primer.blueprint(),
         # The stock planner, with JSON RPCs over its operator facade for the app's Planner tab.
