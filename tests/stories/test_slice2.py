@@ -132,12 +132,14 @@ def test_E2_finish_says_what_is_saved(clean, dimos):
     assert rows["color_image"][1] == "Image" and "Hz" in rows["color_image"][2]
     assert float(shown["size"].split()[0]) > 5 and shown["path"].endswith(".db")
     # the name is editable, a note is optional
+    known = {e["id"] for e in episodes(project)}
     page.type("#save-name", "Block from the left")
     page.type("#save-note", "came in low")
     assert "block-from-the-left" in page.js("document.getElementById('sv-path').textContent")
     page.click("#save-yes")
     page.wait_js("document.getElementById('save').hidden", 60)
-    saved = wait_until(lambda: [e for e in episodes(project) if e["name"] == "Block from the left"], 10, "the saved episode")[0]
+    # the one just saved: earlier runs of this check left episodes of the same name in the project
+    saved = wait_until(lambda: [e for e in episodes(project) if e["name"] == "Block from the left" and e["id"] not in known], 10, "the saved episode")[-1]
     assert saved["note"] == "came in low" and saved["exists"] and abs(saved["duration"] - duration) < 0.3
     assert monitor(dimos)["state"] == "idle" and monitor(dimos)["last_event"] == "save"
 
@@ -237,8 +239,9 @@ def test_E5_recordings_list_fields_and_sorting(clean, dimos):
         assert row["preview"] == 640, f"no preview picture for {row['name']}"
         assert row["name"] == e["name"] and row["note"] == e["note"]
         parts = [p.strip() for p in row["meta"].split("·")]
-        assert len(parts) == 5 and ":" in parts[0] and parts[1] == f"{e['duration']:.1f} s" and parts[2].endswith("MB")
-        assert parts[3] == f"{len(e['streams'])} streams" and "warning" in parts[4]
+        # where it was recorded (simulated, real or mock), then the time, duration, size, streams and warnings
+        assert len(parts) == 6 and parts[0] == "simulated" and ":" in parts[1] and parts[2] == f"{e['duration']:.1f} s" and parts[3].endswith("MB")
+        assert parts[4] == f"{len(e['streams'])} streams" and "warning" in parts[5]
     assert any(row["note"] for row in rows), "no row shows a note"
 
     def order(by):

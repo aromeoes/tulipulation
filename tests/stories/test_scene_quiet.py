@@ -146,7 +146,8 @@ def test_planner_ghost_is_quiet_and_the_handle_is_easy_to_take(page, dimos, arm)
         page.shot(PLANNER_SHOTS / f"after-open-{arm}.png")
         # the handle: wide enough to see
         # about 3 px at the default view (between the first handle's 1 px lines and the 6 px of the second)
-        assert 2.4 <= report["handle_px"]["shaft"] <= 4.0 and 2.4 <= report["handle_px"]["ring"] <= 4.0, report["handle_px"]
+        # (a smaller view, as in the recordings, draws everything a little smaller)
+        assert 2.0 <= report["handle_px"]["shaft"] <= 4.0 and 2.0 <= report["handle_px"]["ring"] <= 4.0, report["handle_px"]
         assert report["handle_px"]["grab_shaft"] >= 5 * report["handle_px"]["shaft"] and report["handle_px"]["grab_ring"] >= 5 * report["handle_px"]["ring"], report["handle_px"]
         geometry = page.js(GEOMETRY)
         taken = {}
