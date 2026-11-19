@@ -14,7 +14,7 @@ import pytest
 
 from conftest import OUT, SCREENS, api, ensure_calibrated, open_project, point, rotation_between, scene_rect, story, story_project, wait_until
 
-PROMPTS = ["cube", "brown box", "red can", "black box"]
+PROMPTS = ["blue cube", "brown box", "red can", "black box"]
 
 
 @pytest.fixture()
@@ -80,7 +80,7 @@ def test_V4_planner_obstacles_layer(scanned, dimos):
     page.shot(SCREENS / "planner-obstacles.png")
     point(page, scene_rect(page, "block35") or "#mainbox", 3.0, "an amber outline with its id on each detected object")
     # move an object without scanning again: its obstacle stays where it was
-    cube = next(o for o in objects if o["name"] == "cube")
+    cube = next(o for o in objects if o["name"] == "blue cube")
     box_before = next(o for o in planner if o["id"] == f"object_{cube['object_id']}")
     real_before = dimos.bodies()["block35"]
     assert math.dist(real_before[:2], box_before["position"][:2]) < 0.03, "the cube's obstacle is not on the cube"
@@ -111,7 +111,7 @@ def test_V5_grasp_proposals_before_the_arm_moves(scanned, dimos):
     page = scanned
     story("V5")
     objects = scan(dimos)
-    cube = next(o for o in objects if o["name"] == "cube")
+    cube = next(o for o in objects if o["name"] == "blue cube")
     assert page.js("tulip.layers.report().grasps.length") == 0
     joints = dimos.joints()
     # on demand: the Grasps menu lists what was scanned

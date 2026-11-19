@@ -162,8 +162,9 @@
           var lo = J.j.type === 'continuous' ? -3.1 : J.j.lower, hi = J.j.type === 'continuous' ? 3.1 : J.j.upper;
           var mid = (i === 1 || i === 2) && Math.abs(lo + hi) > 0.6 ? (lo + hi) * 0.3 : Math.max(lo, Math.min(hi, 0)), amp = Math.min(0.17, (hi - lo) * 0.07);
           var v = mid + amp * Math.sin(k.t * (i % 2 ? 2 : 1) + i * 0.9) * Math.min(1, k.t / 0.6) * (live ? 1 : 0);
-          k.arm.setQ(J.j.name, Math.max(lo, Math.min(hi, v)));
+          k.arm.setQ(J.j.name, Math.max(lo, Math.min(hi, v))); (k.q || (k.q = []))[i] = Math.max(lo, Math.min(hi, v));
         });
+        k.draws = (k.draws || 0) + 1;
         if (!k.arm.chain.length && k.up) k.up.rotation.z = live ? Math.sin(k.t * 1.4) * 0.6 * Math.min(1, k.t / 0.6) : 0;
         pv.r.setClearColor(0x000000, 0); pv.r.render(k.scene, k.cam);
         var ctx = k.canvas.getContext('2d'); ctx.clearRect(0, 0, k.canvas.width, k.canvas.height); ctx.drawImage(pv.c, 0, 0, k.canvas.width, k.canvas.height);
@@ -365,7 +366,7 @@
   /* ───────── dock: panels you can move, resize, maximise and close ───────── */
   for (var ci = 3; ci >= 0; ci--) {
     var sct = el('section', 'panel'); sct.dataset.id = 'cam' + ci; sct.dataset.title = MOUNTS[ci] + ' camera';
-    sct.innerHTML = '<div class="ph"><span class="t" id="camt' + ci + '">' + MOUNTS[ci] + ' camera</span><span class="s" id="camsub' + ci + '"></span><span class="sp"></span><button class="btn calb" id="calb' + ci + '" data-cam="' + ci + '" style="height:22px;font-size:12px">Calibrate</button><button class="btn quiet mnt" data-cam="' + ci + '" style="height:22px;font-size:12px">Mount</button></div><div class="viewbox" id="cambox' + ci + '"><canvas id="camcv' + ci + '"></canvas><span class="tagc" id="camtag' + ci + '" hidden>REPLAY</span><div class="loading" id="camload' + ci + '">Waiting for the camera…</div>' + (ci === 0 ? '<button class="ovl" id="det-toggle" aria-pressed="false">Detections</button>' : '') + '</div>';
+    sct.innerHTML = '<div class="ph"><span class="t" id="camt' + ci + '">' + MOUNTS[ci] + ' camera</span><span class="s" id="camsub' + ci + '"></span><span class="sp"></span><button class="btn quiet mnt" data-cam="' + ci + '" style="height:22px;font-size:12px">Mount</button></div><div class="viewbox" id="cambox' + ci + '"><canvas id="camcv' + ci + '"></canvas><span class="tagc" id="camtag' + ci + '" hidden>REPLAY</span><button class="btn calb" id="calb' + ci + '" data-cam="' + ci + '">Calibrate</button><div class="loading" id="camload' + ci + '">Waiting for the camera…</div>' + (ci === 0 ? '<button class="ovl" id="det-toggle" aria-pressed="false">Detections</button>' : '') + '</div>';
     $('stash').insertBefore(sct, $('stash').firstChild);
   }
   var P = {}; document.querySelectorAll('#stash .panel').forEach(function (p) { P[p.dataset.id] = p; });
@@ -608,6 +609,7 @@
     }
     function fit() {
       var box = frameBox(), centre = box.getCenter(new T.Vector3()), lo = orbit.minDistance, hi = orbit.maxDistance;
+      orbit.enableDamping = false; orbit.update(); orbit.enableDamping = true;   // drop what is left of a turn in progress
       orbit.target.copy(centre);
       for (var i = 0; i < 22; i++) {   // the nearest distance at which every corner of the box is inside, with a margin
         var d = (lo + hi) / 2; cam.position.copy(centre).addScaledVector(VIEW_DIR, d); cam.lookAt(centre); cam.updateMatrixWorld(true);
@@ -666,12 +668,12 @@
       if (disposed) return;
       requestAnimationFrame(frame); frames++;
       if (lastFrame) { frameGaps.push(now - lastFrame); if (frameGaps.length > 600) frameGaps.shift(); } lastFrame = now;
-      hooks.forEach(function (h) { h(); });
+      hooks.forEach(function (h) { try { h(); } catch (e) { if (!frame.said) { frame.said = true; if (window.console) console.error(e); } } });   // a hook that fails must not stop the picture
       orbit.update(); main.render(scene, cam);
     }
     resize(); paint(); requestAnimationFrame(frame);
     return { resize: resize, setCameras: setCameras, setCameraPose: setCameraPose, setJoints: setJoints, setBody: setBody3, tcpPose: tcpPose, arm: arm, objs: objs, views: views, cam: cam, orbit: orbit, scene: scene, world: world, tcp: tcp, hooks: hooks, main: main, MAINONLY: MAINONLY, layer: layer,
-      frames: function () { return frames; }, frameGaps: function () { return frameGaps.slice(); }, fit: fit, framed: framed, panBy: panBy, hasJoint: function (n) { return !!arm.joints[n]; },
+      frames: function () { return frames; }, frameGaps: function () { return frameGaps.slice(); }, fit: fit, framed: framed, panBy: panBy, hasJoint: function (n) { return !!arm.joints[n]; }, jointKind: function (n) { var J = arm.joints[n] || arm.joints[String(n).split('/').pop()]; return J && J.j ? J.j.type : (J && J.type) || ''; },
       dispose: function () { hooks.length = 0; disposed = true; } };
   }
 
@@ -793,14 +795,19 @@
     }).catch(function () {});
   }
   var poseT = 0;
+  /** The gripper's reading in its own unit: a sliding finger in millimetres, a turning one in degrees. */
+  function gripText(v) {
+    var info = armOf(proj.arm), kind = world3 && world3.jointKind ? world3.jointKind(info.gripper_asset || info.gripper_joint) : '';
+    return kind === 'prismatic' || !kind ? (v * 1000).toFixed(1) + ' mm' : T.MathUtils.radToDeg(v).toFixed(0) + '°';
+  }
   function poseTick() {
-    var now = performance.now(); if (now - poseT < 110 || !world3) return; poseT = now;
+    var now = performance.now(); if (now - poseT < 110 || !world3 || !proj) return; poseT = now;
     var S = world3.tcpPose(); live.tcp = S;
     var grip = armOf(proj.arm).gripper_joint; if (!(grip in live.joints)) grip = null;
     var stale = !live.jointsAt || now - live.jointsAt > 1500;
     $('pose').innerHTML = stale ? '<span style="grid-column:1 / -1">Waiting for the arm\'s joint states…</span>' :
       '<span>x <b>' + S.x.toFixed(3) + '</b></span><span>y <b>' + S.y.toFixed(3) + '</b></span><span>z <b>' + S.z.toFixed(3) + '</b></span><span>roll <b>' + S.roll.toFixed(0) + '°</b></span><span>pitch <b>' + S.pitch.toFixed(0) + '°</b></span><span>yaw <b>' + S.yaw.toFixed(0) + '°</b></span>' +
-      (grip ? '<span style="grid-column:1 / -1">gripper <b>' + (live.joints[grip] * 1000).toFixed(1) + ' mm</b></span>' : '');
+      (grip ? '<span style="grid-column:1 / -1">gripper <b>' + gripText(live.joints[grip]) + '</b></span>' : '');
   }
   $('view-reset').addEventListener('click', function () { if (world3) world3.fit(); });
   $('det-toggle').hidden = true;   // detections overlay: wired with the agent's perception
@@ -828,6 +835,8 @@
   var LIN = 0.06, ANG = 0.5;   // m/s and rad/s while a key is held
   function speeds() { return tulip.speed || (proj && armOf(proj.arm).jog) || { lin: LIN, ang: ANG }; }
   var twistPub = null, gripPub = null, jogTimer = 0, jogSeq = 0;
+  // one line in the Teleop panel when commands cannot reach DimOS even through a new publisher; nothing when they do
+  function linkState(error) { var e = $('jog-err'); if (!error === e.hidden) return; e.hidden = !error; e.textContent = error ? 'Commands are not reaching DimOS (' + String(error).slice(0, 120) + '). Reload the page.' : ''; tulip.jogError = error || null; }
   var ZERO = { linear: { x: 0, y: 0, z: 0 }, angular: { x: 0, y: 0, z: 0 } };
   function stamp() { var t = Date.now() / 1000; return { seq: jogSeq++, stamp: { sec: Math.floor(t), nsec: Math.floor((t % 1) * 1e9) }, frame_id: 'world' }; }
   function twistNow() {
@@ -845,13 +854,19 @@
     ready.then(function (p) {
       if (jogTimer || !anyHeld()) return;
       tulip.jogs = (tulip.jogs || 0);
-      jogTimer = setInterval(function () { if (!anyHeld() || blocked()) { jogStop(); return; } p.put(twistNow()); tulip.jogs++; }, 20);
+      jogTimer = setInterval(function () {
+        if (!anyHeld() || blocked()) { jogStop(); return; }
+        var sent = p.put(twistNow());
+        // the gateway stopped the arm because this page went quiet (its deadman): the hold is over; the next key press starts afresh
+        if (sent === 'tripped') { tulip.deadmanFired = (tulip.deadmanFired || 0) + 1; releaseAll(); return; }
+        linkState(sent === false ? p.status.error : null); tulip.jogs++;
+      }, 20);
     });
   }
   function jogStop() { if (jogTimer) { clearInterval(jogTimer); jogTimer = 0; } if (twistPub) twistPub.stop(); }
   function gripper(open) {
     if (blocked() || agentBusy) return;
-    (gripPub ? Promise.resolve(gripPub) : busReady.then(function (b) { return b.publisher('gripper_command', 'std_msgs.Float32'); }).then(function (p) { gripPub = p; return p; })).then(function (p) { p.put({ data: open ? 1.0 : 0.0 }); tulip.grips = (tulip.grips || 0) + 1; });
+    (gripPub ? Promise.resolve(gripPub) : busReady.then(function (b) { return b.publisher('gripper_command', 'std_msgs.Float32'); }).then(function (p) { gripPub = p; return p; })).then(function (p) { var sent = p.put({ data: open ? 1.0 : 0.0 }); if (sent === 'tripped') sent = p.put({ data: open ? 1.0 : 0.0 }); linkState(sent === false ? p.status.error : null); tulip.grips = (tulip.grips || 0) + 1; });
   }
   function typing(e) { var t = e.target; return t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT'); }
   function blocked() { return !launched || estop || replay || !$('save').hidden || !$('sheet').hidden || !$('setup').hidden || !$('leave').hidden || !$('lrx').hidden; }
@@ -940,6 +955,9 @@
   setInterval(followActive, 1500);
   tulip.modsAll = function () { return classes; };
   tulip.smooth = smooth;
+  /** The arm cards' models as drawn: joint values and how often each was drawn (for checks). */
+  tulip.previews = function () { var out = {}; if (pv) for (var id in pv.cards) out[id] = { q: (pv.cards[id].q || []).slice(), draws: pv.cards[id].draws || 0, hovered: pv.hover === id }; return out; };
+  tulip.pubs = function () { return { twist: twistPub, grip: gripPub }; };
   tulip.ctx.buildArm = buildArm; tulip.ctx.loadArmData = loadArmData; tulip.ctx.armOf = armOf; tulip.ctx.T = T; tulip.ctx.live = live;
   renderDock(); band();
   if (!T) { $('main-load').textContent = 'The 3D view could not load here.'; }

@@ -94,7 +94,7 @@
     rows.forEach(function (e) {
       if (by === 'date' && day(e.created) !== lastDay) { lastDay = day(e.created); list.appendChild(el('div', 'rsec', lastDay)); }
       var playing = C.replay && C.replay.id === e.id, row = el('div', 'rrow' + (playing ? ' playing' : '')); row.dataset.episode = e.id;
-      var im = document.createElement('img'); im.alt = ''; im.loading = 'lazy'; if (e.exists) im.src = 'api/projects/' + C.proj.id + '/episodes/' + e.id + '/thumb'; row.appendChild(im);
+      var im = document.createElement('img'); im.alt = ''; if (e.exists) im.src = 'api/projects/' + C.proj.id + '/episodes/' + e.id + '/thumb'; row.appendChild(im);
       var mid = el('div', ''); mid.style.minWidth = '0';
       var nm = el('div', 'nm'); nm.appendChild(el('span', 'ename', e.name)); if (all) nm.appendChild(el('span', 'tg', e.task)); if (!e.exists) nm.appendChild(el('span', 'tg', 'file missing')); mid.appendChild(nm);
       var w = (e.warnings || []).length, meta = el('div', 'meta', new Date(e.created * 1000).toTimeString().slice(0, 5) + ' · ' + e.duration.toFixed(1) + ' s · ' + C.mb(e.size) + ' · ' + e.streams.length + ' streams · ' + w + (w === 1 ? ' warning' : ' warnings'));
@@ -102,8 +102,12 @@
       if (e.note) mid.appendChild(el('div', 'note', e.note));
       row.appendChild(mid);
       var cs = tulip.cloud ? tulip.cloud.of(e.path) : { state: 'none' }, signed = !!(tulip.cloud && tulip.cloud.signedIn());
-      if (cs.state === 'queued' || cs.state === 'uploading') meta.textContent += ' · uploading ' + Math.round(cs.progress * 100) + '%';
+      if (cs.state === 'uploading') meta.textContent += ' · uploading ' + Math.round(cs.progress * 100) + '%';
+      else if (cs.state === 'queued') meta.textContent += ' · waiting to upload';
       else if (cs.state === 'done') meta.textContent += ' · in cloud'; else if (cs.state === 'failed') meta.textContent += ' · upload failed';
+      if (cs.state === 'failed' || (cs.state === 'queued' && cs.waiting)) {   // the reason, in the list itself
+        var why = el('div', 'note upwhy', cs.state === 'failed' ? 'Upload failed: ' + cs.error + '. Press the cloud button to try again.' : 'Waiting: ' + cs.waiting + '.'); why.dataset.cloud = cs.state; mid.appendChild(why);
+      }
       var acts = el('div', 'acts'), cu = el('button', 'ib' + (cs.state === 'done' ? ' ok' : '')); cu.innerHTML = cs.state === 'done' ? C.ICON.done : C.ICON.up; cu.dataset.act = 'upload'; cu.dataset.cloud = cs.state;
       cu.disabled = !signed || !e.exists || cs.state === 'queued' || cs.state === 'uploading' || cs.state === 'done';
       cu.title = cs.state === 'done' ? 'In Dimensional Cloud' : cs.state === 'failed' ? 'Upload failed: ' + cs.error + '. Press to try again' : signed ? 'Upload to Dimensional Cloud' : 'Sign in to Dimensional Cloud to upload';
@@ -207,14 +211,16 @@
   /* episodes started or ended on the headset (B, Y): DimOS's episode monitor changes state by itself; the page follows it,
      and saves an episode that was ended there under its default name (there is no keyboard in a headset). */
   function follow() {
-    if (!C.launched || !C.proj || !C.proj.headset || !tulip.mods().episodes || pending) return;
+    // also after a reload in the middle of an episode, and on a second page: the episode monitor is the truth
+    if (!C.launched || !C.proj || !tulip.ready || !tulip.mods().episodes || pending) return;
     rpc('episodes', 'get_status').then(function (st) {
       if (st.state === 'recording' && !C.recording) {
         C.recording = { start: st.ts, t0: performance.now() - Math.max(0, Date.now() / 1000 - st.ts) * 1000, name: 'Episode ' + (countFor(curTask().id) + 1), task: curTask(), external: true };
         recUI(true); recTimer = setInterval(function () { if (C.recording) $('rec-time').textContent = C.fmt((performance.now() - C.recording.t0) / 1000); }, 250);
       } else if (st.state === 'idle' && C.recording) {   // ended on the headset
         var r = C.recording; endRecording();
-        if (st.last_event === 'save') api.post('projects/' + C.proj.id + '/episodes', { task_id: r.task.id, name: r.name, note: 'recorded from the headset', start: r.start, end: st.ts }).then(load).catch(function (e) { C.notify('Recording', 'Could not save the headset episode: ' + e.message); });
+        if (st.last_event === 'save' && C.proj.headset && r.external && !r.reloaded) api.post('projects/' + C.proj.id + '/episodes', { task_id: r.task.id, name: r.name, note: 'recorded from the headset', start: r.start, end: st.ts }).then(load).catch(function (e) { C.notify('Recording', 'Could not save the headset episode: ' + e.message); });
+        else setTimeout(load, 1500);   // ended on another page, which saves it
       }
     }).catch(function () {});
   }

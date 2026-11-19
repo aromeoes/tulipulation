@@ -72,6 +72,9 @@ class Dimos:
     def active(self) -> dict:
         return call("GET", "gateways/dimos/active")
 
+    def active_modules(self) -> list[dict]:
+        return call("GET", "gateways/dimos/active/modules").get("modules", [])
+
     def rpc(self, module: str, name: str, *args, **kwargs):
         reply = call("POST", f"gateways/dimos/active/modules/{module}/rpcs/{name}", {"args": list(args), "kwargs": kwargs})
         if not reply.get("ok", True):
@@ -115,6 +118,21 @@ class Dimos:
     def clear_estop(self) -> None:
         self.rpc("controlcoordinator", "set_estop", False)
         self.rpc("controlcoordinator", "task_invoke", "operator_hold", "acknowledge")
+
+
+def rescan_skills(expect: str | None = None, seconds: float = 30) -> list[dict]:
+    """The running blueprint's skills as the gateway lists them. Its skill flags come from its last scan of the
+    blueprint, and this app's blueprint changes with the project: ask for a scan first."""
+    call("POST", "gateways/dimos/catalog/scan/blueprints/tulipulation.project", {})
+    end = time.time() + seconds
+    skills: list[dict] = []
+    while time.time() < end:
+        skills = call("GET", "gateways/dimos/active/skills").get("skills", [])
+        if expect is None or any(s["name"] == expect for s in skills):
+            if expect is not None or time.time() > end - seconds + 5:
+                break
+        time.sleep(1.0)
+    return skills
 
 
 def quat_mul(a, b):

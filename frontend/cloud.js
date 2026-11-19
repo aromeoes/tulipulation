@@ -22,12 +22,15 @@
     $('save-up').disabled = !on; $('save-up').title = on ? '' : 'Sign in to Dimensional Cloud to upload';
     if (tulip.renderRecs) tulip.renderRecs();
   }
+  /** The gateway's reason for a failed upload, as one plain sentence without a trailing full stop. */
+  function plain(text) { text = String(text || 'the upload failed').replace(/\s+/g, ' ').trim(); if (text.length > 220) text = text.slice(0, 217) + '…'; return text.replace(/[.\s]+$/, ''); }
   /** What the recordings list shows for a file: {state: none | queued | uploading | done | failed, progress, link, error}. */
   cloud.of = function (path) {
     var up = cloud.uploads.filter(function (u) { return u.path === path; }).pop(), was = cloud.byPath[path];
-    if (up && (up.state === 'queued' || up.state === 'uploading')) return { state: up.state, progress: up.bytesTotal ? up.bytesDone / up.bytesTotal : 0 };
-    if (up && up.state === 'failed') return { state: 'failed', error: up.error || 'the upload failed' };
+    if (up && (up.state === 'queued' || up.state === 'uploading')) return { state: up.state, id: up.id, progress: up.bytesTotal ? up.bytesDone / up.bytesTotal : 0, waiting: up.state === 'queued' ? plain(up.error) : '' };
+    if (up && up.state === 'failed') return { state: 'failed', id: up.id, error: plain(up.error) };
     if (was && !was.changed) return { state: 'done', link: was.link };
+    if (cloud.refused && cloud.refused.path === path && !(up && up.state === 'done')) return { state: 'failed', error: cloud.refused.error };
     if (up && up.state === 'done') return { state: 'done', link: up.link };
     return { state: 'none' };
   };
@@ -35,7 +38,10 @@
   /** Queue a recording file for upload (only ever called from an upload button). */
   cloud.upload = function (path) {
     if (!signedIn()) return Promise.reject(new Error('sign in to Dimensional Cloud first'));
-    return http('POST', GW + 'cloud/uploads', { path: path, kind: 'recording' }).then(function () { return refresh(); }).catch(function (e) { C.notify('Dimensional Cloud', 'Could not start the upload: ' + e.message); });
+    // a failed upload of this file is tried again as the same upload (the gateway's retry), anything else is new;
+    // the kind is the cloud's word for a DimOS recording (it accepts recording, video, pointcloud, log, blob)
+    var failed = cloud.uploads.filter(function (u) { return u.path === path; }).pop(), body = failed && (failed.state === 'failed' || failed.state === 'cancelled') ? { retry: failed.id } : { path: path, kind: 'recording' };
+    return http('POST', GW + 'cloud/uploads', body).then(function () { return refresh(); }).catch(function (e) { cloud.refused = { path: path, error: plain(e.message), at: Date.now() }; if (tulip.renderRecs) tulip.renderRecs(); C.notify('Dimensional Cloud', 'Could not start the upload: ' + e.message); });
   };
   cloud.view = function (path) { var s = cloud.of(path); if (s.link) window.open(s.link, '_blank', 'noopener'); };
 

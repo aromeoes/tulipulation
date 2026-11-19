@@ -33,17 +33,22 @@ def test_an_open_page_follows_the_running_project(page, browser, dimos):
         assert a.js("document.getElementById('band-hw-txt').textContent").find("xArm7") >= 0
         # the arm page A draws is the xArm7 and it moves when the arm is jogged (from page B)
         assert a.js("!!tulip.world().arm.joints['joint7'] || !!tulip.world().arm.joints['arm/joint7']"), "page A does not draw a 7 joint arm"
+        a.call("Page.bringToFront")   # a page in the background does not draw (the browser stops its frames)
+        a.pump(1.0)
         before = a.js("[tulip.world().tcpPose().x, tulip.world().tcpPose().y, tulip.world().tcpPose().z]")
+        b.call("Page.bringToFront")
         b.key_hold("d", 1.5)
+        a.call("Page.bringToFront")
         a.pump(1.0)
         after = a.js("[tulip.world().tcpPose().x, tulip.world().tcpPose().y, tulip.world().tcpPose().z]")
         assert sum((after[i] - before[i]) ** 2 for i in range(3)) ** 0.5 > 0.01, f"page A's drawn arm did not move: {before} -> {after}"
         # the same project restarted from page B: page A picks up the new run
         run = dimos.active()["runId"]
+        marked = a.js("Date.now()")
         b.js("tulip.relaunch()")
         b.wait_js("tulip.ready", 300, "page B's restart")
         assert dimos.active()["runId"] != run
-        a.wait_js(f"tulip.ready && tulip.state().project === {second['id']!r} && tulip.followed && /restart/.test(tulip.followed.why)", 120, "page A to follow the restart")
+        a.wait_js(f"tulip.ready && tulip.state().project === {second['id']!r} && tulip.followed && tulip.followed.at > {marked}", 120, "page A to follow the restart")   # as "restarting", "restarted" or, if it saw the gap, "started elsewhere"
         count = a.js("tulip.live.images[0]")
         a.wait_js(f"tulip.live.images[0] > {count} + 5 && Object.keys(tulip.live.joints).length > 0", 60, "page A's streams of the new run")
         # page B leaves the project: page A shows the project list

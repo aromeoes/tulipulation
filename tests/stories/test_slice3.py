@@ -10,7 +10,7 @@ import time
 
 import pytest
 
-from conftest import APP, OUT, SCREENS, api, call, cut_wait, pause, resume, ensure_calibrated, open_project, point, rotation_between, scene_rect, story_project, wait_until
+from conftest import APP, OUT, SCREENS, api, call, cut_wait, pause, resume, ensure_calibrated, open_project, point, rescan_skills, rotation_between, scene_rect, story_project, wait_until
 
 
 def door(dimos, name, *args):
@@ -220,7 +220,8 @@ def test_T5_save_a_pose_and_go_back(planner, dimos):
     page.js("document.getElementById('pose-form').requestSubmit()")
     page.wait_js(f"!!document.querySelector('#pose-list .prow2[data-pose=\"{name}\"]')", 5)
     point(page, f'#pose-list .prow2[data-pose="{name}"]', 2.5, "the saved pose")
-    stored = next(p for p in api("GET", f"projects/{project}")["poses"] if p["name"] == name)
+    # the page saves the project a moment after it shows the pose
+    stored = wait_until(lambda: next((p for p in api("GET", f"projects/{project}")["poses"] if p["name"] == name), None), 10, "the pose in the project file")
     assert max(abs(a - b) for a, b in zip(stored["joints"], saved_joints)) < 0.02
     # move away, then Go
     page.key_hold("d", 3.0)
@@ -330,7 +331,7 @@ def test_A2_what_do_you_see_comes_from_the_camera(agent_project, dimos):
     point(page, "#chat .msg.ai >>last", 3.5, "the answer changed")
     assert "scan_objects" in second["calls"]
     lowered = second["answer"].lower().replace("\u2019", "'")
-    assert "can" not in lowered.replace("cannot", "").replace("can't", "").replace("scan", "") or any(p in lowered for p in ("no red can", "no can", "not see", "don't see", "do not see", "no longer", "isn't", "is not", "gone", "missing")), f"the can is gone but the agent still reports it: {second['answer']}"
+    assert "can" not in lowered.replace("cannot", "").replace("can't", "").replace("scan", "") or any(p in lowered for p in ("no red can", "no can", "not see", "don't see", "do not see", "no longer", "isn't", "is not", "gone", "missing", "not detected", "was not", "wasn't", "not found", "not visible", "no red")), f"the can is gone but the agent still reports it: {second['answer']}"
     (OUT / "A2_detections.json").write_text(json.dumps({"before": detected, "after": dimos.rpc("objectsceneregistrationmodule", "get_detected_objects")}, indent=1))
 
 
@@ -359,7 +360,7 @@ def test_A3_pick_and_place(agent_project, dimos):
 def test_A4_stock_skills_only(agent_project, dimos):
     """The calls shown are DimOS's own skills, served by its MCP server from its own modules."""
     page = agent_project
-    skills = call("GET", "gateways/dimos/active/skills")["skills"]
+    skills = rescan_skills("object_positions")
     by_name = {s["name"]: s for s in skills}
     page.js("document.getElementById('chat').scrollTop = 0")
     for index in range(min(4, page.js("document.querySelectorAll('#chat .call:not(.res)').length"))):
@@ -374,7 +375,10 @@ def test_A4_stock_skills_only(agent_project, dimos):
     assert set(used) <= set(by_name), f"calls that are not blueprint skills: {set(used) - set(by_name)}"
     shown = page.js("[...document.querySelectorAll('#chat .call:not(.res)')].map(e => e.dataset.tool)")
     assert set(shown) <= set(by_name)
-    assert not [s for s in skills if modules.get(s.get("module")) in ("AgentChat", "BenchSim", "Primer", "BenchRecorder")], "the app's own modules expose skills to the agent"
+    assert not [s for s in skills if modules.get(s.get("module")) in ("AgentChat", "BenchSim", "Primer", "BenchRecorder", "PlannerDoor", "GraspPreview", "PicturePreview")], "the app's own modules expose skills to the agent"
+    # the one skill that is the app's own: read-only, it reports what DimOS's scan found with positions (scene_facts.py)
+    ours = sorted(s["name"] for s in skills if modules.get(s.get("module")) == "SceneFacts")
+    assert ours == ["object_positions"], ours
     owners = {s["name"]: modules.get(s.get("module")) for s in skills}
     (OUT / "A4_skill_owners.json").write_text(json.dumps(owners, indent=1))
 

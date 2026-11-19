@@ -50,11 +50,11 @@
     if (!C.proj) return;
     for (var i = 0; i < 4; i++) {
       var b = $('calb' + i); if (!b) continue; var c = cam(i); b.hidden = !c; if (!c) continue;
-      b.textContent = calibrated(i) ? 'Calibrated' : 'Not calibrated'; b.classList.toggle('pri', !calibrated(i));
+      var mount = !calibrated(i) && !!C.proj.trust_mount; b.textContent = calibrated(i) ? 'Calibrated' : mount ? 'Pose from mount (simulation)' : 'Not calibrated'; b.classList.toggle('pri', !calibrated(i) && !mount); if (mount) b.dataset.mount = '1'; else delete b.dataset.mount;
       b.title = calibrated(i) ? 'Calibrated ' + new Date(c.calibration.date * 1000).toLocaleString() + ', error ' + c.calibration.error_mm + ' mm. Press to calibrate again' : 'This camera is not calibrated against the arm yet. Until it is, the agent cannot see or pick. Press to calibrate';
     }
     // the agent's sight: the scan, pick and place skills are in the run only with a camera, and only once it is calibrated
-    var none = !C.proj.cameras.length, need = none || !tulip.calibrated(), first = -1;
+    var none = !C.proj.cameras.length, need = none || (!tulip.calibrated() && !C.proj.trust_mount), first = -1;
     for (var k = 0; k < C.proj.cameras.length; k++) if (!calibrated(k) && first < 0) first = k;
     $('calib-need').hidden = !need || !tulip.mods().agent;
     $('calib-need-txt').textContent = none ? 'The agent cannot see: this project has no camera. Seeing needs one.' : 'The agent cannot see yet: calibrate the ' + String($('camt' + Math.max(0, first)).textContent).toLowerCase() + ' first.';

@@ -103,8 +103,12 @@ input::placeholder,textarea::placeholder{color:var(--faint)}
 .panel.min .ph{border-bottom:0}
 .hgap{flex:0 0 1px;background:var(--line)}
 .ph{display:flex;align-items:center;gap:6px;height:30px;padding:0 4px 0 9px;border-bottom:1px solid var(--line);cursor:grab;user-select:none;touch-action:none;flex:none}
-.ph .t{font-weight:500;white-space:nowrap}
-.ph .s{color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ph .t{font-weight:500;white-space:nowrap;flex:0 0 auto}
+.ph .s{color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:0 1000 auto;min-width:0}
+.ph button{flex:none}
+/* the camera's calibration state sits on its picture (top right): the panel header is too narrow for it */
+.viewbox .calb{position:absolute;right:8px;top:8px;z-index:2;height:22px;font-size:12px;padding:0 8px;background:rgba(255,255,255,.92)}
+.viewbox .calb.pri{background:var(--accent);color:var(--on-accent)}
 .ph .sp{min-width:4px}
 .pb{flex:1 1 0;min-height:0;overflow:auto}
 .viewbox{position:relative;flex:1 1 0;min-height:0;background:var(--view)}
@@ -114,6 +118,7 @@ input::placeholder,textarea::placeholder{color:var(--faint)}
 .ovl{position:absolute;left:8px;bottom:8px;z-index:2;height:22px;padding:0 9px;border-radius:4px;background:rgba(0,0,0,.62);color:#fff;font-size:11.5px}
 .ovl:hover{background:rgba(0,0,0,.8)}
 .ovl[aria-pressed="true"]{background:var(--accent);color:var(--on-accent)}
+.rrow .upwhy{color:#B3261E;white-space:normal}
 .btn.lyr{height:22px;font-size:12px;padding:0 8px;flex:none}
 .btn.lyr[aria-pressed="true"]{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
 .loading{position:absolute;inset:0;display:grid;place-items:center;color:var(--muted);z-index:1;text-align:center;padding:12px}
@@ -158,6 +163,9 @@ input::placeholder,textarea::placeholder{color:var(--faint)}
 .call{align-self:flex-start;font-family:var(--mono);font-size:11.5px;color:var(--muted);padding-left:8px;border-left:2px solid var(--accent)}
 .keyask{flex:1 1 0;min-height:0;display:flex;flex-direction:column;gap:8px;padding:14px 12px;justify-content:center}
 .keyask input{width:100%}
+.chat .call.bad{color:#B3261E;border-color:#B3261E}
+.chat .call.check{font-family:inherit;font-weight:600}
+.chat .call.check.good{color:#1B6B3A;border-color:#1B6B3A}
 .sugg{display:flex;gap:6px;flex-wrap:wrap;padding:0 12px 8px}
 .sugg .chip:disabled{opacity:.45;cursor:not-allowed}
 .chip{height:24px;padding:0 9px;border:1px solid var(--line);border-radius:999px;font-size:12px;color:var(--muted);display:inline-flex;align-items:center;gap:6px;background:var(--panel)}
@@ -441,6 +449,7 @@ body{padding:0}
             </div>
           </div>
           <div class="owner" id="owner"><i></i><span id="owner-txt">You have the arm</span></div>
+          <div class="muted" id="jog-err" hidden style="color:#B3261E;font-size:12px;padding:2px 0"></div>
           <div class="pose" id="pose"></div>
         </div>
         <div class="tele" data-body="gz" hidden>

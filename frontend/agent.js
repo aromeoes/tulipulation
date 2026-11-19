@@ -7,7 +7,7 @@
   var seen = 0, timer = 0, run = 0, calls = [];
   function say(who, text, extra) { var m = el('div', who === 'call' || who === 'result' ? 'call' : 'msg ' + who, text); if (who === 'result') m.classList.add('res'); if (extra) for (var k in extra) m.dataset[k] = extra[k]; $('chat').appendChild(m); $('chat').scrollTop = 1e6; return m; }
   function setBusy(b) {
-    C.agentBusy = b; $('agent-state').textContent = b ? 'working' : 'idle';
+    C.agentBusy = b; $('agent-state').textContent = b ? 'working' : 'idle'; $('say-in').placeholder = b ? 'The agent is working…' : 'Ask or tell the robot';
     if (!C.replay) { $('owner').classList.toggle('busy', b); $('owner-txt').textContent = b ? 'The agent has the arm. E-STOP halts it.' : 'You have the arm'; }
   }
   // The suggestions. Those that need the agent to see are off, with the reason, while the run has no scan and pick skills.
@@ -24,7 +24,9 @@
     if (e.kind === 'human') say('me', e.text);
     else if (e.kind === 'ai') say('ai', e.text);
     else if (e.kind === 'call') { calls.push(e.tool); say('call', e.tool + '(' + fmtArgs(e.args) + ')', { tool: e.tool }); }
-    else if (e.kind === 'result') say('result', '→ ' + (e.text.length > 600 ? e.text.slice(0, 600) + '…' : e.text), { tool: e.tool || '' });
+    else if (e.kind === 'result') { var r = say('result', '→ ' + (e.text.length > 600 ? e.text.slice(0, 600) + '…' : e.text), { tool: e.tool || '' }); if (e.failed || /^Error running tool/.test(e.text)) { r.classList.add('bad'); r.dataset.failed = '1'; } }
+    // what really happened, looked up by the app after a pick or a place (not something the agent said)
+    else if (e.kind === 'check') { var c = say('result', (e.ok ? '✓ ' : '✗ ') + e.text, { tool: e.tool || '', check: e.ok ? 'ok' : 'bad' }); c.classList.add('check'); c.classList.add(e.ok ? 'good' : 'bad'); }
   }
   function poll(mine) {
     if (mine !== run || !tulip.mods().agent) return;
@@ -38,6 +40,8 @@
     text = String(text || '').trim(); if (!text) return;
     if (C.replay) { say('me', text); say('ai', 'A recording is playing. Go back to live first.'); return; }
     if (C.estop) { say('me', text); say('ai', 'E-STOP is on. Clear it and I can move again.'); return; }
+    // one request at a time: a second one would be queued behind the first by DimOS's agent and answered out of order
+    if (C.agentBusy) { var note = say('ai', 'Still working on your last request. Wait for the answer, or press E-STOP to halt the arm.'); note.dataset.local = 'busy'; return; }
     rpc('agent', 'say', [text]).then(function () { setBusy(true); }).catch(function (e) { say('ai', 'The agent did not get that: ' + e.message); });
   }
   function agentOn(on, why) {
@@ -58,9 +62,16 @@
     api.post('projects/' + p.id + '/key', { api_key: key }).then(function () {
       p.has_key = true; $('key-why').textContent = 'Restarting the project with the agent…';
       tulip.relaunch();   // the agent is a module of the blueprint: it starts with it
-    }).catch(function (x) { $('key-err').hidden = false; $('key-err').textContent = 'Could not save the key: ' + x.message; });
+    }).catch(function (x) { $('key-err').hidden = false; $('key-err').textContent = x.status === 400 ? x.message : 'Could not save the key: ' + x.message; });
   });
   $('say').addEventListener('submit', function (e) { e.preventDefault(); var v = $('say-in').value; $('say-in').value = ''; ask(v); });
   tulip.onProject = (tulip.onProject || []).concat([onProject]);
+  // E-STOP while the agent has the arm: said in the conversation, where the person is looking
+  var wasStopped = false;
+  setInterval(function () {
+    var on = !!C.estop;
+    if (on && !wasStopped && C.agentBusy && tulip.mods().agent) { var n = say('result', '■ E-STOP pressed: the arm is stopped. Nothing the agent does now can move it. Clear E-STOP, then ask again.', { check: 'bad' }); n.classList.add('check'); n.classList.add('bad'); n.dataset.local = 'estop'; }
+    wasStopped = on;
+  }, 200);
   tulip.agent = { ask: ask, calls: function () { return calls.slice(); }, seen: function () { return seen; } };
 })();

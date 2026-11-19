@@ -147,7 +147,10 @@ def build(project: dict[str, Any]) -> Blueprint:
             HandEyeCalibration.blueprint(hand_frame=arm.tip_frame, tag_position=bench.TAG_POSITION, marker_length_m=bench.TAG_SIZE_M, arm=arm.arm),
         ]
     # Skills that act on what the camera sees (scan, pick, place) exist only once every camera is calibrated.
-    sees = bool(features["perception"] and cameras and calibrated)
+    # `trust_mount` (a project setting, off unless set): in simulation the mount's numbers are where the camera is,
+    # so a project may see with them before any calibration. Real hardware always needs the calibration.
+    sees = bool(features["perception"] and cameras and (calibrated or project.get("trust_mount")))
+    seeing = project.get("perception") or {}
     if cameras:
         from tulipulation.preview import PicturePreview
 
@@ -161,21 +164,29 @@ def build(project: dict[str, Any]) -> Blueprint:
         )
 
         from tulipulation.grasp_preview import GraspPreview
+        from tulipulation.scene_facts import SceneFacts
 
         parts += [
             GraspPreview.blueprint(),
+            # where the scanned objects are, as a read-only skill for the agent (scene_facts.py)
+            SceneFacts.blueprint(),
             PickAndPlaceModule.blueprint(planning_frame="world", robot=arm.model),
             # DimOS's stock grasp provider, aimed with the arm's gripper measurements.
             HeuristicGraspModule.blueprint(**arm.grasp_aim),
             # DimOS's simulation settings (dimos/robot/manipulators/xarm/blueprints/grasp.py).
             ObjectSceneRegistrationModule.blueprint(
                 target_frame="world",
-                detector_backend="owlv2",
-                segmentation_backend="yolo",
-                detector_confidence=0.07,
-                segmentation_confidence=0.05,
+                **({"prompt_mode": seeing["prompt_mode"]} if seeing.get("prompt_mode") else {}),
+                detector_backend=seeing.get("detector") or "owlv2",
+                segmentation_backend=seeing.get("segmenter") or "yolo",
+                detector_confidence=float(seeing.get("detector_confidence") or 0.07),
+                segmentation_confidence=float(seeing.get("segmentation_confidence") or 0.05),
                 distance_threshold=0.05,
                 detect_on_request=True,
+                # DimOS's own filter: nothing whose centre is further than this from the arm's base is an object.
+                # At confidence 0.07 the detector sometimes boxes the whole picture as "cube" (a "cube" 2.7 m wide,
+                # centred 0.9 m away under the table), and the agent then sees two cubes and asks which one.
+                max_distance=float(seeing.get("max_distance") or 0.8),
                 min_detections_for_permanent=1,
             ),
         ]
@@ -189,8 +200,8 @@ def build(project: dict[str, Any]) -> Blueprint:
 
         parts += [
             McpServer.blueprint(port=MCP_PORT),
-            Agent.blueprint(system_prompt=system_prompt(arm, sees=sees, cameras=len(cameras))),
-            AgentChat.blueprint(),
+            Agent.blueprint(system_prompt=system_prompt(arm, sees=sees, cameras=len(cameras), watch=bool(features.get("watch")))),
+            AgentChat.blueprint(objects={name: entry["label"] for name, entry in bench.CATALOG.items()}, bin_inner=[list(bench.BIN_INNER[0]), list(bench.BIN_INNER[1])]),
         ]
         if features.get("watch") and cameras:
             # DimOS's skills that watch the camera: look_out_for / stop_looking_out (a local moondream model,

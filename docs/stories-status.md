@@ -1,12 +1,15 @@
 # Stories status
 
-Checked on the Legion on 2026-11-18, simulation only (DimOS `desktop-gateway-v8.5.1`, Desktop 0.2.279 in its own
-home on port 5575), in one full run of `tests/stories` recorded on video (`tests/record/run.py`, log
-`tests/out/all.log`): 43 checks, 43 passed, in 47 minutes. "pass" means the story's checks passed in that run and its
-video shows it. Videos (with callouts, new 3D look): `../stories/videos/<ID>.mp4`, summary `../stories/results.json`.
+Checked on the Legion on 2026-11-18 (night), simulation only (DimOS `desktop-gateway-v8.5.1`, Desktop 0.2.279 in its
+own home on port 5575), in one full run of `tests/stories` recorded on video (`tests/record/run.py`, log
+`tests/out/all.log`): 53 checks, 51 passed, 2 failed, in 62 minutes. The 2: E5 looked at preview pictures that loaded
+only when scrolled to (they all load now), and A2 did not recognise "was not detected" as the agent saying the can is gone; both were
+checks at fault, were corrected and passed when run again (their videos are from that second run). The full run before
+it had 49 of 53; its four causes were fixed first (see `build-notes.md`). "pass" means the story's checks passed and its
+video shows it. Videos (callouts, the 3D view's new look): `../stories/videos/<ID>.mp4`, summary `../stories/results.json`.
 
-Counts (48 stories in results.json; A6 is on the page but deliberately not built or listed): pass 37, built and
-waiting for the owner's hands-on test 4 (T4, C1, C2, C3), not built 7 (S3, K1 to K6).
+Counts (50 stories in results.json): pass 41, partly 1 (C1), built and waiting for the owner's hands-on test 1 (T4),
+not built 7 (S3, K1 to K6).
 
 | Story | Status | Check and evidence | Notes |
 |---|---|---|---|
@@ -49,14 +52,21 @@ waiting for the owner's hands-on test 4 (T4, C1, C2, C3), not built 7 (S3, K1 to
 | A3 | pass (block) | `test_slice3.py::test_A3_pick_and_place`, `tests/out/A3_*.json`, `screens/agent-placed.png` | "Pick up the block", "Put it in the bin": the block ends inside the bin (simulator truth). Passed 2 runs of 2 after the prompt got the bin's position; before that it failed 4 runs (false "Pick complete", unknown bin position). B601 only |
 | A4 | pass | `test_slice3.py::test_A4_stock_skills_only`, `tests/out/A4_skill_owners.json` | Every call is a skill of ManipulationSkills, PickAndPlaceModule or ObjectSceneRegistrationModule |
 | A5 | pass | `test_slice3.py::test_A5_every_skill_once`, `tests/out/A5_skills_run.json` | All 17 skills run by the agent with a visible answer. query, look_out_for and stop_looking_out come with the project's `watch` setting (no switch in the page yet) and are run in a second run without the pick skills, because the lookout model does not fit beside the pick detector on this 8 GB GPU |
+| A6 | pass | `test_agent_more.py::test_A6_pasting_a_key_starts_the_agent`, `tests/out/A6_key.json` | A key OpenAI does not accept is refused at once (the server asks OpenAI's model list, no tokens); the real key restarts the project by itself, the chat is there after about 30 s without a reload, "What do you see?" is answered from a scan |
+| A7 | pass | `test_blind.py::test_A7_uncalibrated_project_says_the_agent_cannot_see`, `screens/agent-cannot-see.png` | Notice with Calibrate, the three seeing chips off with the reason, a one-sentence answer without tools, back to normal after calibrating without a reload |
 | K1 to K6 | not built | | Real hardware: not to be done |
-| C1 | built, ready for owner QA | `test_cloud.py::test_C1_sign_in_state_and_code_flow`, `docs/qa-cloud.md` | DimOS's device login (the app shows a code and an address). No code was requested. This machine is already signed in |
-| C2 | built, ready for owner QA | `test_cloud.py::test_C2_upload_only_when_signed_in` | Nothing was uploaded |
-| C3 | built, ready for owner QA | `test_cloud.py::test_C3_view_in_cloud` | Opens the link the cloud returns for an upload |
+| C1 | partly | `test_cloud.py::test_C1_sign_in_state_and_code_flow`, `docs/qa-cloud.md` | Who is signed in is real; the signed-out state and the one-time code are shown with the account answer replaced in the page. No real sign-in: it would drop the owner's login |
+| C2 | pass | `test_cloud.py::test_C2_upload_only_when_signed_in`, `tests/manual/cloud_real_upload.py`, `tests/out/cloud_real_upload.json` | One real upload on 2026-11-18 (86.7 MB, uploading 0, 79, 100 percent, in cloud, same after a reload; the cloud lists it complete). The check covers signed-out, progress, a failed upload's reason in the row, the retry and the request's shape without sending |
+| C3 | pass | `test_cloud.py::test_C3_view_in_cloud` | Opens the link DimOS gives: the account's data page in the console, not the single recording (DimOS has no such link) |
 
 ## Checks beside the stories
 
 | Check | Result |
 |---|---|
-| `test_slice5_other_arms.py` (xArm7 and OpenYAM: calibration, agent pick and place in the bin, replay, export, mount change) | passed for both arms in the same run |
-| `test_follow.py` (two pages: an open page follows the project another page opens, restarts or leaves) | passed |
+| `test_slice5_other_arms.py` (xArm7 and OpenYAM: calibration, agent pick and place in the bin, replay, export, mount change) | see the run above |
+| `test_follow.py` (two pages: an open page follows the project another page opens, restarts or leaves) | see the run above |
+| `test_link.py` (the jog works again after the gateway's deadman fired; a held jog ends) | see the run above |
+| `test_view.py` (motion drawn without steps; the whole arm framed for the three arms; turn, move, zoom and reset the view; JPEG pictures with 1 and 3 cameras) | see the run above |
+| `test_agent_more.py::test_agent_one_request_at_a_time_and_estop` (second request refused, E-STOP during a pick, works again after clearing and after a restart) | see the run above |
+
+Not in the suite, run by hand on 2026-11-18: `tests/manual/cloud_real_upload.py` (one real upload), `tests/manual/agent_walk.py` (the agent as a new user on each arm), `tests/manual/perception_bench.py` (`docs/perception-report-2026-11-18.md`), `tests/manual/first_time.py` (`docs/qa-pass-2026-11-18.md`).

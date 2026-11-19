@@ -197,11 +197,27 @@ def create_project(body: dict) -> dict:
 def update_project(project_id: str, body: dict) -> dict:
     with _lock:
         project = load_project(project_id)
-        for key in ("name", "cameras", "tasks", "task", "poses", "layout", "calibration", "headset", "watch"):
+        for key in ("name", "cameras", "tasks", "task", "poses", "layout", "calibration", "headset", "watch", "trust_mount", "perception"):
             if key in body:
                 project[key] = body[key]
         save_project(project)
     return public(project)
+
+
+def check_key(key: str) -> bool | None:
+    """Ask OpenAI whether it accepts the key (its model list: no tokens are spent). True: yes. False: it said
+    no (401 or 403). None: it could not be asked (no network), so the key is kept unchecked."""
+    import urllib.error
+    import urllib.request
+
+    request = urllib.request.Request("https://api.openai.com/v1/models", headers={"Authorization": f"Bearer {key}"})
+    try:
+        with urllib.request.urlopen(request, timeout=10) as answer:
+            return answer.status == 200
+    except urllib.error.HTTPError as error:
+        return False if error.code in (401, 403) else None
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError):
+        return None
 
 
 # The agent's API key: one file per project, mode 0600, never sent back to the page.
@@ -249,6 +265,10 @@ def activate(project_id: str, body: dict) -> dict:
         "cameras": [{**c, "mount": c.get("mount") or default_mount(project["arm"], i)} for i, c in enumerate(project["cameras"])],
         "task": task["name"],
         "features": {"headset": bool(project.get("headset")), "watch": bool(project.get("watch")), **(body.get("features") or {})},
+        # settings a project may carry (both off / default unless set): see with the mount's numbers before any
+        # calibration (simulation), and which detector and segmenter DimOS's scene registration uses
+        "trust_mount": bool(project.get("trust_mount")),
+        "perception": project.get("perception") or {},
     }
     directory = state_dir()
     directory.mkdir(parents=True, exist_ok=True)
@@ -616,6 +636,9 @@ def route(method: str, path: str, query: dict, body: dict):
             key = str(body.get("api_key") or "").strip()
             if not key:
                 raise ApiError(400, "paste a key first")
+            checked = check_key(key)
+            if checked is False:
+                raise ApiError(400, "OpenAI did not accept this key. Check that it was copied whole and is still valid.")
             _write_key(parts[1], key)
-            return {"has_key": True}
+            return {"has_key": True, "checked": bool(checked)}
     raise ApiError(404, f"no route {method} api/{path}")
