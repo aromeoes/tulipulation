@@ -65,7 +65,19 @@ read_secret TULIP_PASSWORD
 PASSWORD="${TULIP_PASSWORD:-}"
 unset TULIP_PASSWORD TULIP_PASSWORD_FILE   # Desktop keeps a salted hash; no child needs the password
 [ -n "$PASSWORD" ] && export TULIP_LOGIN=1 || export TULIP_LOGIN=0
-if [ -n "${OPENAI_API_KEY:-}" ]; then log "agent: a key is set in the environment"; else unset OPENAI_API_KEY; log "agent: no key in the environment (a project can carry its own)"; fi
+if [ -n "${OPENAI_API_KEY:-}" ]; then
+    # Desktop does not hand OPENAI_API_KEY down to the dimos gateway and the blueprints it launches
+    # (seen: the variable is in Desktop's and the app server's environment, not in theirs); a file
+    # name it does, and the blueprint reads the key from the file OPENAI_API_KEY_FILE names. A key
+    # given as a plain variable therefore goes into a file in memory (/dev/shm, mode 600).
+    if [ -z "${OPENAI_API_KEY_FILE:-}" ]; then
+        ( umask 077; printf '%s' "$OPENAI_API_KEY" > /dev/shm/tulip-openai-key )
+        export OPENAI_API_KEY_FILE=/dev/shm/tulip-openai-key
+    fi
+    log "agent: a key is set in the environment"
+else
+    unset OPENAI_API_KEY; log "agent: no key in the environment (a project can carry its own)"
+fi
 if [ -n "$PASSWORD" ] && [ "${#PASSWORD}" -lt 12 ]; then die "TULIP_PASSWORD needs at least 12 characters"; fi
 
 # ── how MuJoCo renders the cameras ───────────────────────────────────────────────────────────

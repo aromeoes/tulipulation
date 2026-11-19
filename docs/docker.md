@@ -65,9 +65,11 @@ would save about 3 GB. Not tried.
 | `TULIP_DATA_DIR` | `/data` | Projects, episodes, recordings, datasets, Desktop's config and state, logs |
 | `TULIP_CACHE_DIR` | `/cache` | Model and asset caches (also the processes' `HOME`) |
 | `TULIP_PASSWORD` or `TULIP_PASSWORD_FILE` | empty | Desktop's own login, 12 characters or more. See "Who may open it" |
-| `OPENAI_API_KEY` or `OPENAI_API_KEY_FILE` | empty | The agent's key for every project. Empty: a project can carry its own (pasted in the page, kept in the data volume, mode 0600) |
+| `OPENAI_API_KEY` or `OPENAI_API_KEY_FILE` | empty | The agent's key for every project. Empty: a project can carry its own (pasted in the page, kept in the data volume, mode 0600). The blueprint reads the key from the file: Desktop does not pass `OPENAI_API_KEY` itself to what it launches, so a plain variable is put into a file in `/dev/shm` by the entrypoint (the `_FILE` form was checked on AWS, the plain form was not) |
 | `TULIP_MUJOCO_GL` | `auto` | `egl`, `osmesa`, or `auto`: EGL if a context can be made, else OSMesa |
-| `TULIP_RENDER_THREADS` | `4` | Threads of the software renderer when no GPU is visible |
+| `TULIP_RENDER_THREADS` | half the cores, 2 to 4 | Threads of the software renderer when no GPU is visible |
+| `TULIP_SIM_CAMERA_HZ` | with a GPU: unset (the blueprint's 30). Without: `2` | Camera pictures a second, shared between a project's cameras (whole numbers, at least 1 per camera) |
+| `TULIP_SIM_SHADOWS` | with a GPU: unset (shadows). Without: `0` | `0`: the bench's lights cast no shadows in the camera pictures. See "Without a GPU" |
 | `TULIP_ICE_SERVERS` | empty | JSON list of STUN / TURN servers in the browser's `RTCIceServer` shape, for example `[{"urls":["stun:stun.cloudflare.com:3478"]}]` |
 | `TULIP_ICE_RELAY_ONLY` | `0` | `1`: every connection goes through TURN |
 | `TULIP_CF_TURN_KEY_ID`, `TULIP_CF_TURN_TOKEN_FILE` | empty | Cloudflare TURN: Desktop mints credentials per connection (the token is read from the file) |
@@ -231,19 +233,73 @@ The "watch" project setting loads a 3.9 GB moondream model on top. It was left o
 
 ### Without a GPU
 
-The container starts and the bench runs, slowly. MuJoCo draws the cameras with llvmpipe (EGL worked in software; OSMesa
-is the second choice), and DimOS's simulation loop waits for every picture.
+The entrypoint finds no GPU (`nvidia-smi` missing or failing), says so in its "GPU:" line, and sets the simulator
+up so that it keeps up: `TULIP_SIM_MODE=software`, `TULIP_SIM_SHADOWS=0`, `TULIP_SIM_CAMERA_HZ=2`, and half the cores
+for Mesa's software renderer. With a GPU none of this is set and the bench runs as the blueprint has it. The choice is
+made at every container start, so a machine that gets a GPU later needs only a restart. The app's `api/state` answers
+`"sim": {"gpu": false, "camera_hz": 2.0}`, and `BenchSim.sim_clock` (an RPC) returns simulated and wall seconds.
 
-| Measured without a GPU (8 CPUs allowed) | |
+Why these two settings. DimOS's MuJoCo engine draws every camera picture inside its physics loop and does not make up
+the time. Measured on an AWS t3.xlarge (4 vCPUs, llvmpipe), B601, one wrist camera:
+
+| One 640x480 picture | Colour | Depth |
+|---|---|---|
+| As the scene is (two lights casting shadows, 4096 shadow maps, 508,000 mesh faces) | 436 ms | 27 ms |
+| The lights cast no shadows | 65 ms | 27 ms |
+| No shadows and no multisampling | 55 ms | 22 ms |
+| No shadows, no multisampling, 320x240 | 51 ms | 17 ms |
+| As the scene is, 320x240 | 434 ms | 19 ms |
+| Shadow map 512 instead of 4096 | 267 ms | 27 ms |
+| No shadows, by render threads 1 / 2 / 3 / 4 | 96 / 73 / 65 / 64 ms | 43 / 29 / 27 / 27 ms |
+
+The shadow maps are the cost. Size and depth are not: the picture is bound by the meshes, not by its pixels. With
+shadows on, no rate, size or depth setting helped. The engine alone, real-time factor (simulated seconds per second),
+shadows on:
+
+| Pictures a second asked | 640x480 | 424x240 | 320x240 | 640x480 without depth |
+|---|---|---|---|---|
+| 30 | 0.003 | 0.003 | 0.004 | 0.004 |
+| 10 | 0.003 | 0.004 | 0.004 | 0.004 |
+| 5 | 0.003 | 0.004 | 0.004 | 0.004 |
+| 2 | 0.003 | 0.004 | 0.022 | 0.004 |
+
+(1.7 to 2.0 pictures a second came out at every point, whatever was asked.)
+
+The whole app on that machine, browser on another computer, 2.5 s key holds:
+
+| Setting | Real-time factor | Pictures a second in the page | B601 jog per 2.5 s hold |
+|---|---|---|---|
+| Before: 30 a second, shadows | 0.003 | 0.7 | joints moved under 0.001 rad: nothing to see |
+| 2 a second, shadows on | 0.003 | | joints 0.005 rad |
+| Shadows off, 30 a second | 0.015 | 6.3 | 0.2 to 0.3 cm |
+| Shadows off, 5 a second | 0.29 | 5.0 | 1.8 to 3.1 cm |
+| **Shadows off, 2 a second (the automatic choice)** | **0.65 to 0.70** | **2.0** | **1.9 to 3.5 cm** (GPU: 1.8 to 3.4) |
+| Shadows off, 1 a second | 0.80 | 1.0 | not measured |
+
+At 2 a second the xArm7 ran at 0.76 (13 cm per hold) and the OpenYAM at 0.80 (6 to 12 cm). The jog covers the same
+distance as on a GPU because the coordinator moves the target in wall time and the simulated arm follows a little
+late. For 0.8 on the B601 set `TULIP_SIM_CAMERA_HZ=1`.
+
+What is different without a GPU:
+
+| | |
 |---|---|
-| One 640x480 colour + depth picture | 85 ms with 4 threads, 58 ms with 8, 264 ms with 1 (a GPU: a few ms) |
-| Pictures in the page | 2.5 to 2.8 a second |
-| Keyboard jog | the arm moves in the right direction, 10 mm in 12 s: some 20 to 30 times slower than real time |
-| A planned move (`go_home`, 7 s long) | still settling after 60 s |
-| CPU and memory | about 3 cores busy and 2.6 GB while a project runs (idle: under 1 % and 240 MB). Without `TULIP_RENDER_THREADS` llvmpipe starts a thread per core and the host's load went to 16 |
+| Camera pictures | 2 a second instead of 30 (the page drew about 10), and without shadows. 640x480 and depth are kept |
+| Several cameras | They share the 2 pictures a second, but each gets at least 1: two cameras cost the same as one, three or four mean 3 or 4 pictures a second and a simulation at about 0.55 or 0.4 (estimated from the cost per picture, not measured) |
+| Speed | About 0.7 of real time. Planned moves and the jog arrive late by that much |
+| Recording | Episodes hold 2 pictures a second. DimOS's dataset preparation wants 30: such episodes are for looking at, not for training (export not tried) |
+| Scan (OWLv2 and the segmenter on the CPU) | 23 to 26 s a scan; the four things of the bench were found within 1 cm of the simulator's truth. Container memory 5.5 GB with perception loaded (3.0 GB without) |
+| Pick | **Did not work in the test**: six `pick_object` calls, none lifted the block (gripper closed short, "IK failed", "Pick complete" with the block on the table). The same with the simulation at real time (the catch-up option below), so speed is not the cause. The test project trusted the camera's mount instead of a calibration. Not resolved |
+| Calibration (H5) | Not tried without a GPU |
+| Story checks T1 and V2 | They read the simulator's camera frame from tf, which now comes 2 times a second: "no tf for wrist_camera_truth_optical_frame". T2 (gripper keys, steering to the block) passed |
+| CPU | 1.4 to 1.6 cores with a project and the agent running; 3.4 while a scan runs |
 
-Good enough to see that a deployment is alive. Not usable for teleoperation or recording. Perception on the CPU was
-not tried.
+Not done, measured as an option: let the simulation make up the physics steps that came due while a picture was drawn
+(a subclass of the engine in `bench_sim.py`, about 20 lines). With it the same machine ran at real-time factor 1.0
+with 5 pictures a second (6 when 10 were asked), same jog distances. It is new behaviour beside the stock engine, not a setting.
+
+On a host with more cores the cost per picture is lower (omarchy, 20 cores: 85 ms for colour and depth even with the
+shadows), but the rule is the same.
 
 ## Checks
 
@@ -345,10 +401,10 @@ firewall rule from the owner.
 |---|---|
 | Jog publisher | A page that misses heartbeats loses its keyboard jog until reload (see "Checks"). Fix belongs in `frontend/app.js`: make a new publisher when the old one is tripped |
 | T5 in the full run | Fails after T3, passes alone. Not diagnosed |
-| Agent | Not run in the container (no key used). The blueprint process inherits the container's environment, so `OPENAI_API_KEY` should arrive (inferred) |
+| Agent | Works on the AWS machine with the key given as a file: a launched project has the agent modules and one question was answered in 5 s. Desktop does not pass `OPENAI_API_KEY` to the blueprint; the blueprint reads the file `OPENAI_API_KEY_FILE` names |
 | TURN | Configuration is written into Desktop's config (`api/zenoh-gateway` reports the server count); no connection through a relay was made |
 | Coolify | Not deployed. Open: whether it keeps `devices:`, and how it treats the fixed volume and network names |
-| Software rendering | 20 to 30 times slower than real time. A lower camera rate or size for GPU-less runs would need a change in the app's blueprint |
+| Software rendering | About 0.7 of real time with the automatic settings (see "Without a GPU"). Picking did not work there and was not resolved |
 | Desktop updates | The image pins 0.2.279 and DimOS `desktop-gateway-v8.5.1`. Desktop logs that this pair is "not a matching set" for two catalog routes the app does not use (the same on the Legion) |
 | First launch needs the internet | Arm models, run-time Python environments and perception models are fetched into the cache volume (20 GB in the end). The page also loads three.js, dim-app and fonts from CDNs in the browser |
 | Image size | 8.9 GB compressed. The `base` CUDA image and leaving out unused extras would shrink it |
