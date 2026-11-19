@@ -1,0 +1,12 @@
+"""The coordinator for headset teleop: DimOS's TeleopControlCoordinator (the pose, gripper and button ports the
+teleop_ik task reads) with the `tf` output the twist-jog coordinator has, so the keyboard jog keeps working."""
+
+from __future__ import annotations
+
+from dimos.control.teleop_coordinator import TeleopControlCoordinator
+from dimos.core.stream import Out
+from dimos.msgs.tf2_msgs.TFMessage import TFMessage
+
+
+class BenchTeleopCoordinator(TeleopControlCoordinator):
+    tf: Out[TFMessage]

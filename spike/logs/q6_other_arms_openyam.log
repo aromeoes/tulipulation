@@ -1,0 +1,161 @@
+19:39:19.701 [inf][dination/module_coordinator.py] Building the blueprint
+19:39:19.701 [war][ce/system_configurator/base.py] System configuration changes are recommended/required:
+
+19:39:19.702 [war][ce/system_configurator/base.py] Zenoh shared memory: locked-memory limit is 8MB, below the 64MB its SHM pool needs. Without it zenoh logs 'Unable to create POSIX shm segment: OS error 12' and falls back to a slower same-host transport.
+- This run: sudo prlimit --pid=4079205 --memlock=67108864:67108864
+- Future logins: write /etc/security/limits.d/99-dimos-memlock.conf for user tule (needs a re-login to take effect)
+19:39:19.702 [inf][dination/module_coordinator.py] Starting the modules
+19:39:19.726 [inf][ation/worker_manager_python.py] Worker pool started. n_workers=6
+19:39:19.975 [inf][/coordination/python_worker.py] Deployed module. module=HeuristicGraspModule module_id=5 worker_id=5
+19:39:19.984 [inf][/coordination/python_worker.py] Deployed module. module=ManipulationSkills module_id=3 worker_id=4
+19:39:20.130 [inf][dimos/control/coordinator.py  ] ControlCoordinator initialized at 100.0Hz
+19:39:20.639 [inf][/coordination/python_worker.py] Deployed module. module=PickAndPlaceModule module_id=4 worker_id=0
+19:39:20.676 [inf][ulation/manipulation_module.py] ManipulationModule initialized
+19:39:20.677 [inf][/coordination/python_worker.py] Deployed module. module=ManipulationModule module_id=2 worker_id=3
+19:39:20.683 [inf][/coordination/python_worker.py] Deployed module. module=MujocoSimModule module_id=1 worker_id=2
+19:39:20.683 [inf][/coordination/python_worker.py] Deployed module. module=BenchProbe module_id=7 worker_id=2
+19:39:21.388 [inf][/coordination/python_worker.py] Deployed module. module=ArmTwistCoordinator module_id=0 worker_id=1
+19:39:21.389 [inf][/coordination/python_worker.py] Deployed module. module=ObjectSceneRegistrationModule module_id=6 worker_id=1
+19:39:21.653 [inf][n/engines/mujoco_sim_module.py] MujocoSimModule: gripper detected ctrl_range=(0.01081, 0.0594641) idx=6 joint_range=(0.01081, 0.0594641)
+19:39:21.653 [inf][ation/engines/mujoco_engine.py] connect() cls=MujocoEngine
+19:39:21.653 [inf][ation/engines/mujoco_engine.py] sim loop started cls=MujocoEngine
+19:39:21.663 [inf][n/engines/mujoco_sim_module.py] MujocoSimModule started address= camera=wrist_camera dof=6 robot_mjcf=/home/tule/dimos/dim-playground/tulipulation/spike/scene/arms/openyam.xml scene_xml=/home/tule/dimos/dim-playground/tulipulation/spike/scene/bench.xml shm_key=2595ab679f2b
+19:39:21.911 [inf][n/engines/mujoco_sim_module.py] MujocoSimModule first frame published depth_shape=(480, 640) rgb_shape=(480, 640, 3)
+19:39:21.917 [inf][re/manipulators/sim/adapter.py] ShmMujocoAdapter connected dof=7 gripper_dof=1 gripper_range=(0.01081, 0.0594641)
+19:39:21.917 [inf][dimos/control/coordinator.py  ] Added hardware arm with joints: ['arm/yam_joint1', 'arm/yam_joint2', 'arm/yam_joint3', 'arm/yam_joint4', 'arm/yam_joint5', 'arm/yam_joint6', 'arm/joint7']
+19:39:23.253 [inf][nning/monitor/world_monitor.py] World finalized
+19:39:23.253 [inf][itor/world_obstacle_monitor.py] World obstacle monitor started
+19:39:23.253 [inf][nning/monitor/world_monitor.py] Obstacle monitor started
+19:39:23.254 [inf][ulation/manipulation_module.py] TF publishing thread started
+19:39:23.254 [inf][ulation/manipulation_module.py] Subscribed to coordinator_joint_state port
+19:39:23.254 [inf][ulation/manipulation_module.py] ManipulationModule started
+19:39:24.201 [inf][n/detection/detectors/yoloe.py] YOLO-E detector loaded model=yoloe-11s-seg.pt prompt_mode=prompt device=cuda conf=0.05
+19:39:24.640 [inf][dimos/control/coordinator.py  ] Added task eef_twist_arm
+19:39:24.640 [inf][ectory_task/trajectory_task.py] JointTrajectoryTask joint_trajectory initialized for joints: ('arm/yam_joint1', 'arm/yam_joint2', 'arm/yam_joint3', 'arm/yam_joint4', 'arm/yam_joint5', 'arm/yam_joint6')
+19:39:24.640 [inf][dimos/control/coordinator.py  ] Added task joint_trajectory
+19:39:24.642 [inf][dimos/control/coordinator.py  ] Added task arm_gripper
+19:39:24.643 [inf][dimos/control/coordinator.py  ] Added task operator_hold
+19:39:24.644 [inf][dimos/control/tick_loop.py    ] TickLoop started at 100.0Hz
+19:39:24.644 [inf][dimos/control/coordinator.py  ] Subscribed to stream for card-bound tasks stream=joint_command
+19:39:24.645 [inf][dimos/control/coordinator.py  ] Subscribed to stream for card-bound tasks stream=gripper_command
+19:39:24.645 [inf][dimos/control/coordinator.py  ] Subscribed to stream for card-bound tasks stream=ee_twist_command
+19:39:24.645 [inf][dimos/control/coordinator.py  ] ControlCoordinator started at 100.0Hz
+19:39:24.657 [inf][dination/module_coordinator.py] Blueprint started build_s=0.005 deploy_s=1.665 slowest_starts={'ControlCoordinator': 3.065, 'objectsceneregistrationmodule': 2.62, 'manipulationmodule': 1.674, 'mujocosimmodule': 0.082, 'benchprobe': 0.002} start_s=3.068 wire_s=0.186
+[session] blueprint up in 5.0 s, pid 4079205
+joints: {'arm/yam_joint1': -0.0, 'arm/yam_joint2': 0.3, 'arm/yam_joint3': 1.35, 'arm/yam_joint4': -1.6, 'arm/yam_joint5': -0.0, 'arm/yam_joint6': 0.0, 'arm/joint7': 0.0594}
+truth: {'duck': [0.44, 0.17, -0.0], 'mug': [0.48, 0.0, -0.0], 'bottle': [0.44, -0.17, -0.0], 'bin': [0.27, 0.0, 0.0]}
+frame: {'saved': True, 'ts': 1794944366.6199915, 'shape': [480, 640, 3], 'depth_range_m': [0.07122302800416946, 1.8854517936706543]}
+tcp [0.042, 0.0, 0.313] rpy [-180.0, 58.5, -180.0]
+19:39:26.698 [err][ulation/manipulation_module.py] Planning request failed
+19:39:26.699 [inf][dimos/agents/annotation.py    ] SKILL move_to_joints duration_ms=4.6 message=No plan; planner returned FAILED: Planning failed: Invalid start configuration requested, cannot plan!
+move_to_joints(joint1 +0.4): No plan; planner returned FAILED: Planning failed: Invalid start configuration requested, cannot plan!; joint1 now -0.0000
+19:39:26.704 [err][ulation/manipulation_module.py] Planning request failed
+19:39:26.705 [inf][dimos/agents/annotation.py    ] SKILL move_to_joints duration_ms=3.6 message=No plan; planner returned FAILED: Planning failed: Invalid start configuration requested, cannot plan!
+move_to_joints(back): No plan; planner returned FAILED: Planning failed: Invalid start configuration requested, cannot plan!; joint1 now -0.0000
+jog linear +z 3 cm/s for 2 s: moved [0.59, 0.0, 5.22] cm, rpy [-180.0, 58.5, -180.0] -> [-180.0, 58.6, -180.0]
+jog linear +y 3 cm/s for 2 s: moved [1.54, 3.37, -1.14] cm, rpy [-180.0, 58.6, -180.0] -> [179.9, 58.9, 179.9]
+jog angular +z 0.3 rad/s for 2 s: moved [-0.03, 0.04, -0.0] cm, rpy [179.9, 58.9, 179.9] -> [179.9, 58.9, -148.4]
+gripper_command 0.0: arm/joint7 = 0.0594
+gripper_command 1.0: arm/joint7 = 0.0110
+19:39:39.160 [err][ulation/manipulation_module.py] Planning request failed
+19:39:39.161 [inf][dimos/agents/annotation.py    ] SKILL move_to_joints duration_ms=4.7 message=No plan; planner returned FAILED: Planning failed: Invalid start configuration requested, cannot plan!
+move_to_joints(back to the scan pose): No plan; planner returned FAILED: Planning failed: Invalid start configuration requested, cannot plan!
+Ultralytics 8.4.14 🚀 Python-3.12.15 torch-2.7.1+cu128 CUDA:0 (NVIDIA GeForce RTX 5070 Laptop GPU, 7747MiB)
+YOLOe-11s-seg summary (fused): 137 layers, 13,693,398 parameters, 1,857,958 gradients, 33.9 GFLOPs
+19:39:42.780 [inf][ption/experimental/objectDB.py] Created new pending object c7847e5e4ff54c25971ae918860db404 (rubber duck)
+19:39:42.780 [inf][ption/experimental/objectDB.py] Promoted object c7847e5e4ff54c25971ae918860db404 (rubber duck) to permanent with 1 detections
+19:39:42.780 [inf][ption/experimental/objectDB.py] Created new pending object 201d5c42f63e450d88d6fe10435961a2 (mug)
+19:39:42.780 [inf][ption/experimental/objectDB.py] Promoted object 201d5c42f63e450d88d6fe10435961a2 (mug) to permanent with 1 detections
+19:39:42.780 [inf][ption/experimental/objectDB.py] Created new pending object bfae4df6947049e68d26dae7a737bb1f (mug)
+19:39:42.781 [inf][ption/experimental/objectDB.py] Promoted object bfae4df6947049e68d26dae7a737bb1f (mug) to permanent with 1 detections
+19:39:42.781 [inf][ption/experimental/objectDB.py] Created new pending object 31cc5992c408440fa018ea91782d2d46 (black box)
+19:39:42.781 [inf][ption/experimental/objectDB.py] Promoted object 31cc5992c408440fa018ea91782d2d46 (black box) to permanent with 1 detections
+19:39:42.781 [inf][ption/experimental/objectDB.py] ObjectDB: {'input': 4, 'created': 4, 'updated': 0, 'promoted': 4, 'matched_track': 0, 'matched_distance': 0, 'pending': 0, 'permanent': 4}
+19:39:42.790 [inf][dimos/agents/annotation.py    ] SKILL scan_objects duration_ms=2626.7 message=Detected 4 object(s)
+scan: Detected 4 object(s)
+  rubber duck  score 0.87 centre [0.432, 0.175, 0.043]  error xy 0.8 cm, 3D 0.8 cm
+  mug          score 0.60 centre [0.471, -0.02, 0.049]  error xy 0.9 cm, 3D 0.9 cm
+  mug          score 0.19 centre [0.432, -0.145, 0.031]  error xy 13.2 cm, 3D 13.3 cm
+  black box    score 0.18 centre [0.283, 0.006, 0.032]  error xy 1.4 cm, 3D 1.4 cm
+[session] stopping
+19:39:43.293 [inf][ation/worker_manager_python.py] Shutting down all workers...
+19:39:43.294 [inf][/coordination/python_worker.py] Worker stopping module... module=HeuristicGraspModule module_id=5 worker_id=5
+19:39:43.294 [inf][/coordination/python_worker.py] Worker stopping module... module=ManipulationSkills module_id=3 worker_id=4
+19:39:43.295 [inf][/coordination/python_worker.py] Worker stopping module... module=ManipulationModule module_id=2 worker_id=3
+19:39:43.295 [inf][ulation/manipulation_module.py] Stopping ManipulationModule
+19:39:43.295 [inf][/coordination/python_worker.py] Worker stopping module... module=BenchProbe module_id=7 worker_id=2
+19:39:43.295 [inf][/coordination/python_worker.py] Worker stopping module... module=ObjectSceneRegistrationModule module_id=6 worker_id=1
+19:39:43.295 [inf][/coordination/python_worker.py] Worker stopping module... module=PickAndPlaceModule module_id=4 worker_id=0
+19:39:43.296 [inf][/coordination/python_worker.py] Worker module stopped. module=HeuristicGraspModule module_id=5 worker_id=5
+19:39:43.296 [inf][/coordination/python_worker.py] Worker module stopped. module=BenchProbe module_id=7 worker_id=2
+19:39:43.297 [inf][/coordination/python_worker.py] Worker stopping module... module=MujocoSimModule module_id=1 worker_id=2
+19:39:43.297 [inf][/coordination/python_worker.py] Worker module stopped. module=PickAndPlaceModule module_id=4 worker_id=0
+19:39:43.299 [inf][/coordination/python_worker.py] Worker module stopped. module=ManipulationSkills module_id=3 worker_id=4
+19:39:43.312 [inf][ation/engines/mujoco_engine.py] disconnect() cls=MujocoEngine
+19:39:43.334 [inf][ation/engines/mujoco_engine.py] sim loop stopped cls=MujocoEngine
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_2595ab679f2b_pos'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_2595ab679f2b_vel'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_2595ab679f2b_eff'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_2595ab679f2b_pos_t'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_2595ab679f2b_vel_t'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_2595ab679f2b_grp'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_2595ab679f2b_imu'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_2595ab679f2b_kp_t'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_2595ab679f2b_kd_t'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_2595ab679f2b_tau_t'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_2595ab679f2b_seq'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_2595ab679f2b_ctl'
+19:39:43.343 [inf][/coordination/python_worker.py] Worker module stopped. module=MujocoSimModule module_id=1 worker_id=2
+19:39:43.467 [err][re/manipulators/sim/adapter.py] MuJoCo joint state stopped updating shm_key=2595ab679f2b
+19:39:43.468 [inf][itor/world_obstacle_monitor.py] World obstacle monitor stopped
+19:39:43.468 [inf][nning/monitor/world_monitor.py] All monitors stopped
+19:39:43.468 [war][ulation/manipulation_module.py] Skipping incomplete model state missing_joints=['arm/yam_joint1', 'arm/yam_joint2', 'arm/yam_joint3', 'arm/yam_joint4', 'arm/yam_joint5', 'arm/yam_joint6']
+19:39:43.469 [war][ulation/manipulation_module.py] Skipping incomplete model state missing_joints=['arm/yam_joint1', 'arm/yam_joint2', 'arm/yam_joint3', 'arm/yam_joint4', 'arm/yam_joint5', 'arm/yam_joint6']
+19:39:43.474 [inf][/coordination/python_worker.py] Worker module stopped. module=ManipulationModule module_id=2 worker_id=3
+19:39:43.476 [inf][ption/experimental/objectDB.py] ObjectDB cleared
+19:39:43.477 [inf][l/object_scene_registration.py] ObjectSceneRegistrationModule stopped
+19:39:43.478 [inf][/coordination/python_worker.py] Worker module stopped. module=ObjectSceneRegistrationModule module_id=6 worker_id=1
+19:39:43.478 [inf][/coordination/python_worker.py] Worker stopping module... module=ArmTwistCoordinator module_id=0 worker_id=1
+19:39:43.478 [inf][dimos/control/coordinator.py  ] Stopping ControlCoordinator...
+19:39:43.488 [inf][dimos/control/tick_loop.py    ] TickLoop stopped
+19:39:43.488 [inf][dimos/control/coordinator.py  ] Disconnected hardware arm
+19:39:43.489 [inf][dimos/control/coordinator.py  ] ControlCoordinator stopped
+19:39:43.489 [inf][/coordination/python_worker.py] Worker module stopped. module=ArmTwistCoordinator module_id=0 worker_id=1
+19:39:43.679 [inf][ation/worker_manager_python.py] All workers shut down
+[session] stopped

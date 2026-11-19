@@ -1,0 +1,8 @@
+# ~/tulipulation-cloudflared/config.yml on omarchy (mounted at /etc/cloudflared in the container).
+# TUNNEL_ID is the name of the credentials file beside it, without ".json".
+tunnel: TUNNEL_ID
+credentials-file: /etc/cloudflared/TUNNEL_ID.json
+ingress:
+  - hostname: tulipulation.dimensional.garden
+    service: http://tulipulation:5575
+  - service: http_status:404

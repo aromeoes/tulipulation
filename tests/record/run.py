@@ -1,0 +1,153 @@
+#!/usr/bin/env python3
+"""Run the story checks while recording the app, then write one video per story and results.json.
+
+  <dimos venv>/bin/python tests/record/run.py [pytest -k expression]
+
+Needs the app's Desktop running (desktop/run.sh start). Outputs go to the stories page's folder:
+  ../stories/videos/<ID>.mp4 and ../stories/results.json (merged when only some checks are run).
+The frames are kept in tests/out/record/ until the next run.
+"""
+
+from __future__ import annotations
+
+import datetime
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+
+REPO = Path(__file__).resolve().parents[2]
+STORIES = REPO.parent / "stories"
+FRAMES = REPO / "tests" / "out" / "record"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import screencast  # noqa: E402
+
+#: story id -> (checks that must pass, arm, what the video shows when it passes, kind)
+#: kind: "auto" (pass / fail by its checks), "qa" (built, the owner tests it by hand), "partly", "not built"
+PLAN: dict[str, tuple[list[str], str, str, str]] = {
+    "P1": (["test_P1_P3_P2_P5"], "B601", "A project is created from the form (name, task, arm, two cameras) and opens under its name.", "auto"),
+    "P2": (["test_P1_P3_P2_P5"], "B601", "Open project lists the project with its arm, cameras, tasks and episodes; opening it brings back its tasks and poses.", "auto"),
+    "P3": (["test_P1_P3_P2_P5"], "B601", "Clicking the project name asks first; Stay keeps the project running, Leave stops it.", "auto"),
+    "P4": (["test_P4_starting", "test_P4_a_failure"], "B601", "The launch shows a moving bar, the current step and the log until ready; a project that cannot start says why.", "auto"),
+    "P5": (["test_P1_P3_P2_P5"], "B601", "The key field is skipped at creation; the Agent panel then says a key is missing and offers the field (adding a key there is not clicked by the check).", "auto"),
+    "H1": (["test_H1_H3_H4"], "none", "The Seeed B601-DM and the OAK-D S2, both plugged in, carry the REAL tag; the other arms only SIM.", "auto"),
+    "H2": (["test_H2_every_arm"], "B601, xArm7, OpenYAM", "Each of the three arms, in its own project with a RealSense D435i that is not plugged in, is teleoperated in simulation: left, right, up, down, then pitch, yaw and roll with Shift, measured from DimOS, while both cameras keep delivering pictures.", "auto"),
+    "H3": (["test_H3_arm_cards"], "none", "Each arm card draws the arm's own model with joints and reach; the hovered card's model sways gently, the others stay still, and it returns to rest when the pointer leaves.", "auto"),
+    "H4": (["test_H1_H3_H4"], "none", "Cameras are added one by one; one with a model draws it, one without shows as text only.", "auto"),
+    "H5": (["test_H5_camera"], "B601", "A simulated camera that was never calibrated shows Pose from mount (simulation); the guided step moves the arm through views of the bench's tag, shows the camera pose and its error, and after Use this calibration the badge says Calibrated and the calibrated pose replaces the mount pose (wrist camera on the B601; within 1 mm of the simulator's truth).", "auto"),
+    "H6": (["test_V1_H6_H7"], "B601", "The wrist camera's mount is changed (3 cm higher, 15 degrees more tilt); after the restart the camera, its frustum and its picture have moved.", "auto"),
+    "H7": (["test_V1_H6_H7"], "B601", "A fixed camera is given six new mount values; after the restart it sits there and its picture changes.", "auto"),
+    "S1": (["test_S1_band"], "B601", "The band says SIMULATION, and still names the mode beside E-STOP.", "auto"),
+    "S2": (["test_S2_new_project"], "B601", "The project starts on the bench: arm on the table with a block, a box, a can and the bin (the duck and bottle were replaced by objects the official pick skill takes).", "auto"),
+    "S3": ([], "none", "Switching to real hardware is not built (simulation only).", "not built"),
+    "S4": (["test_S4_estop"], "B601", "E-STOP during a jog: the arm holds, keys and the planner do nothing, and it stays on until Clear E-STOP.", "auto"),
+    "S5": (["test_S5_same_bench_other_arm[b601]", "test_S5_same_bench_other_arm[xarm7]", "test_S5_same_bench_other_arm[openyam]"], "B601, xArm7, OpenYAM", "The three arms one after the other on the same bench: jog, gripper, E-STOP, Home through the planner, an episode (the OpenYAM has the objects 3 cm nearer the centre line).", "auto"),
+    "V1": (["test_V1_camera_panel", "test_V1_H6_H7"], "B601", "One camera panel with a live picture, then a project with three cameras and three live panels.", "auto"),
+    "V2": (["test_V2_3d_view"], "B601", "The 3D view orbits and zooms, and the drawn arm follows the joint state while it is jogged.", "auto"),
+    "V3": (["test_V3_panels"], "B601", "Panels are minimised, maximised, closed and brought back, resized by a splitter and dragged onto another panel.", "auto"),
+    "V4": (["test_V4_planner"], "B601", "The Planner obstacles switch draws the planning world's obstacles as amber outlines with ids, exactly where DimOS's planner has them; after a scan they appear once DimOS's refresh_obstacles is asked (the Add scanned button), and a block moved without a new scan leaves its obstacle behind.", "auto"),
+    "V5": (["test_V5_grasp"], "B601", "The grasp provider's ranked proposals are drawn on the block before the arm moves, on demand from the Grasps menu and when a pick starts, the best one marked; count and poses match what the provider returned and they clear afterwards.", "auto"),
+    "T1": (["test_T1_keyboard"], "B601", "W A S D Q E move the hand along the three axes; with Shift the same keys turn it.", "auto"),
+    "T2": (["test_T2_gripper"], "B601", "[ and ] open and close the gripper; closed on the block, it lifts the block.", "auto"),
+    "T3": (["test_T3_plan"], "B601", "The target is dragged with the arrows and turned with a ring of the handle; the ghost arm shows feasible and infeasible; Plan, Preview, Execute, Cancel and Clear plan run on DimOS's planner, and the hand ends turned as the target was.", "auto"),
+    "T4": (["test_T4_headset_page", "test_T4_controller"], "B601", "Built; with controller data sent the way the headset page sends it, the arm follows with the grip held, the trigger works the gripper and B / Y start, stop and discard an episode. Not yet tried with a real headset.", "qa"),
+    "T5": (["test_T5_save_a_pose"], "B601", "A pose is saved, the arm is moved away, Go brings it back; Home is in the list.", "auto"),
+    "E1": (["test_E1_record"], "B601", "Record episode turns the whole app to RECORDING with Finish and Discard in reach; Discard drops it.", "auto"),
+    "E2": (["test_E2_finish"], "B601", "Finish opens the dialog with the name, a note, duration, size and the streams recorded.", "auto"),
+    "E3": (["test_E3_episodes"], "B601", "A second task gets its own episodes; This task and All tasks list them separately and together.", "auto"),
+    "E4": (["test_E4_saved"], "B601", "An episode is saved as a DimOS recording file that Desktop's recordings API, DimOS's store and its imitation tools open (the checks run outside the page).", "auto"),
+    "E5": (["test_E5_recordings_list"], "B601", "Rows show preview, name, time, duration, size, streams, warnings and note, and sort by date, size, duration and name.", "auto"),
+    "E6": (["test_E6_replay"], "B601", "Playing an episode shows the REPLAY band and a timeline; keys do nothing until Back to live.", "auto"),
+    "E7": (["test_E7_recording_saves_all"], "B601", "An episode recorded without choosing anything holds the camera streams, joint states, commands and transforms.", "auto"),
+    "E8": (["test_E8_export"], "B601", "Export to LeRobot shows episodes, duration and size, takes a name and writes a dataset that LeRobot loads.", "auto"),
+    "A2": (["test_A2_what_do_you_see"], "B601", "The agent scans with the camera and lists what it sees; with the can taken off the table the answer no longer has it.", "auto"),
+    "A3": (["test_A3_pick_and_place"], "B601", "\"Pick up the block\", then \"Put it in the bin\": the block ends in the bin.", "auto"),
+    "A4": (["test_A4_stock_skills"], "B601", "The calls shown in the chat are DimOS's own skills (scan_objects, pick_object, place_at and the others).", "auto"),
+    "A5": (["test_A5_every_skill"], "B601", "The agent runs all 17 skills once with a visible answer; query, look_out_for and stop_looking_out come with the project's watch setting and, because the lookout model does not fit beside the pick detector on this 8 GB GPU, are run in a second run of the project without the pick skills.", "auto"),
+    "A6": (["test_A6_pasting"], "B601", "In a project made without a key, a key OpenAI does not accept is refused at once; the real key (from the keyring, typed into the form) restarts the project by itself, the chat appears without a reload and What do you see gets an answer from a scan.", "auto"),
+    "A7": (["test_A7_uncalibrated"], "B601", "In a project that may not use the mount pose (the setting switched off, as on real hardware) and was never calibrated, the Agent panel says the agent cannot see yet and offers Calibrate, the suggestions that need sight are off, the agent answers in one sentence without calling tools, and after calibrating the panel is back to normal without a reload.", "auto"),
+    "A8": (["test_A8_a_new"], "B601, xArm7, OpenYAM", "A brand-new simulated project on each of the three arms, never calibrated: the badge says Pose from mount (simulation), nothing is switched off, What do you see is answered from a scan, and calibration is still offered.", "auto"),
+    "C1": (["test_C1_sign_in"], "none", "The panel shows who is signed in (real, on this machine) and, with the account answer replaced in the page, the signed-out state and the one-time code to enter; a real sign-in with a code was not done because it would drop the owner's login.", "partly"),
+    "C2": (["test_C2_upload"], "none", "One real upload was made on 2026-11-18 through Save and upload (a 2 second, 86.7 MB episode of the project Cloud check: uploading 0, 79, 100 percent, then in cloud, still so after a reload; the cloud lists it as a complete recording); the video shows the states with the account and the uploads replaced in the page: off with the reason when signed out, progress, a failed upload with its reason in the list and the retry, and the request checked without sending.", "auto"),
+    "C3": (["test_C3_view"], "none", "View in Dimensional Cloud is off until a recording is in the cloud and then opens the link DimOS gives, which is the account's data page in the Dimensional console and not the single recording (DimOS has no link to one recording yet).", "auto"),
+}
+for _k in range(1, 7):
+    PLAN[f"K{_k}"] = ([], "none", "Calibration on real hardware is not built (simulation only).", "not built")
+
+
+def outcomes(log: str) -> dict[str, str]:
+    """pytest -rA lines: node name -> PASSED / FAILED / ERROR / SKIPPED."""
+    out = {}
+    for verdict, node in re.findall(r"^(PASSED|FAILED|ERROR|SKIPPED) \S+::(\S+)", log, re.M):
+        out[node] = verdict
+    return out
+
+
+def main() -> int:
+    expression = sys.argv[1] if len(sys.argv) > 1 else ""
+    if expression == "--encode":   # encode again from the frames and the log of the last full run
+        log = (REPO / "tests" / "out" / "all.log").read_text()
+        return report(log)
+    if FRAMES.exists():
+        shutil.rmtree(FRAMES)
+    FRAMES.mkdir(parents=True)
+    command = [sys.executable, "-m", "pytest", str(REPO / "tests" / "stories"), "-q", "-p", "no:cacheprovider", "-rA"]
+    if expression:
+        command += ["-k", expression]
+    log_file = REPO / "tests" / "out" / ("record.log" if expression else "all.log")
+    with log_file.open("w") as handle:
+        subprocess.run(command, cwd=REPO, env={**os.environ, "TULIP_RECORD": str(FRAMES)}, stdout=handle, stderr=subprocess.STDOUT)
+    return report(log_file.read_text())
+
+
+def reason(log: str, check: str) -> str:
+    """The whole error of a failed check, as a sentence (pytest's summary line cuts it short)."""
+    section = re.search(rf"^_+ {re.escape(check)} _+$(.*?)(?=^_+ \S+ _+$|^=+ )", log, re.M | re.S)
+    errors = re.findall(r"^E\s+(.+)$", section.group(1), re.M) if section else []
+    text = next((e for e in errors if re.match(r"\w*(Error|Exception)\b", e)), errors[0] if errors else "the check stopped without a message")
+    text = re.sub(r"^AssertionError: ", "", text).strip()
+    text = re.sub(r"^TimeoutError: ", "it waited too long: ", text)
+    return text[:1].lower() + text[1:].rstrip(".") + "."
+
+
+def report(log: str) -> int:
+    ran = outcomes(log)
+    print(log.strip().splitlines()[-1])
+    videos = screencast.encode(FRAMES, STORIES / "videos")
+    results_file = STORIES / "results.json"
+    results = json.loads(results_file.read_text()) if results_file.exists() else {}
+    today = datetime.date.today().isoformat()
+    for ident, (checks, arm, shows, kind) in PLAN.items():
+        mine = {name: verdict for name, verdict in ran.items() if any(name.startswith(check) for check in checks)}
+        if checks and not mine:
+            if ident not in results:
+                results[ident] = {"status": "fail", "note": "Its check has not been run.", "video": None, "seconds": None, "arm": arm, "date": today}
+            continue   # not part of this run: keep what is there
+        video = videos.get(ident)
+        entry = {"status": kind, "note": shows, "video": f"videos/{ident}.mp4" if video else None, "seconds": video["seconds"] if video else None, "arm": arm, "date": today}
+        if kind == "not built":
+            entry["video"] = entry["seconds"] = None
+        else:
+            failed = sorted(name for name, verdict in mine.items() if verdict != "PASSED")
+            complete = all(any(name.startswith(check) for name in mine) for check in checks)
+            if failed or not complete:
+                entry["status"] = "fail" if kind == "auto" else kind
+                entry["note"] = "Its check failed: " + (reason(log, failed[0]) if failed else "not every check of this story ran.") + " The video shows what happened."
+            elif kind == "auto":
+                entry["status"] = "pass" if video else "fail"
+                if not video:
+                    entry["note"] = "Its check passed but no video was recorded."
+        results[ident] = entry
+    results_file.write_text(json.dumps(results, indent=1) + "\n")
+    total = sum(v["bytes"] for v in videos.values())
+    for ident, video in sorted(videos.items()):
+        print(f"{ident}: {video['seconds']} s, {video['bytes'] / 1e6:.2f} MB (crf {video['crf']})")
+    print(f"{len(videos)} videos, {total / 1e6:.1f} MB")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

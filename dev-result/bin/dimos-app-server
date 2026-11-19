@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Development stand-in for the nix-built server: runs the working tree (Desktop starts it with the repo as cwd).
+exec python3 -I "$PWD/server/main.py"

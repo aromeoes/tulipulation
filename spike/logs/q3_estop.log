@@ -1,0 +1,209 @@
+19:27:00.839 [inf][dination/module_coordinator.py] Building the blueprint
+19:27:00.839 [war][ce/system_configurator/base.py] System configuration changes are recommended/required:
+
+19:27:00.840 [war][ce/system_configurator/base.py] Zenoh shared memory: locked-memory limit is 8MB, below the 64MB its SHM pool needs. Without it zenoh logs 'Unable to create POSIX shm segment: OS error 12' and falls back to a slower same-host transport.
+- This run: sudo prlimit --pid=4063359 --memlock=67108864:67108864
+- Future logins: write /etc/security/limits.d/99-dimos-memlock.conf for user tule (needs a re-login to take effect)
+19:27:00.840 [inf][dination/module_coordinator.py] Starting the modules
+19:27:00.864 [inf][ation/worker_manager_python.py] Worker pool started. n_workers=6
+19:27:01.116 [inf][/coordination/python_worker.py] Deployed module. module=CenteredGraspModule module_id=5 worker_id=5
+19:27:01.276 [inf][/coordination/python_worker.py] Deployed module. module=PickAndPlaceModule module_id=4 worker_id=0
+19:27:01.634 [inf][/coordination/python_worker.py] Deployed module. module=ManipulationSkills module_id=3 worker_id=4
+19:27:01.768 [inf][dimos/control/coordinator.py  ] ControlCoordinator initialized at 100.0Hz
+19:27:01.770 [inf][/coordination/python_worker.py] Deployed module. module=ArmTwistCoordinator module_id=0 worker_id=1
+19:27:01.789 [inf][ulation/manipulation_module.py] ManipulationModule initialized
+19:27:01.789 [inf][/coordination/python_worker.py] Deployed module. module=ManipulationModule module_id=2 worker_id=3
+19:27:01.809 [inf][/coordination/python_worker.py] Deployed module. module=MujocoSimModule module_id=1 worker_id=2
+19:27:01.816 [inf][/coordination/python_worker.py] Deployed module. module=BenchProbe module_id=7 worker_id=2
+19:27:02.998 [inf][/coordination/python_worker.py] Deployed module. module=ObjectSceneRegistrationModule module_id=6 worker_id=1
+19:27:03.238 [inf][n/engines/mujoco_sim_module.py] MujocoSimModule: gripper detected ctrl_range=(0.0, 0.0285) idx=6 joint_range=(0.0, 0.0285)
+19:27:03.238 [inf][ation/engines/mujoco_engine.py] connect() cls=MujocoEngine
+19:27:03.238 [inf][ation/engines/mujoco_engine.py] sim loop started cls=MujocoEngine
+19:27:03.248 [inf][n/engines/mujoco_sim_module.py] MujocoSimModule started address= camera=wrist_camera dof=6 robot_mjcf=/home/tule/dimos/dim-playground/tulipulation/spike/scene/arms/b601.xml scene_xml=/home/tule/dimos/dim-playground/tulipulation/spike/scene/bench.xml shm_key=904b26ac2d14
+19:27:03.625 [inf][re/manipulators/sim/adapter.py] ShmMujocoAdapter connected dof=7 gripper_dof=1 gripper_range=(0.0, 0.0285)
+19:27:03.625 [inf][dimos/control/coordinator.py  ] Added hardware arm with joints: ['arm/joint1', 'arm/joint2', 'arm/joint3', 'arm/joint4', 'arm/joint5', 'arm/joint6', 'arm/finger_left']
+19:27:03.640 [inf][n/engines/mujoco_sim_module.py] MujocoSimModule first frame published depth_shape=(480, 640) rgb_shape=(480, 640, 3)
+19:27:04.996 [inf][dimos/control/coordinator.py  ] Added task eef_twist_arm
+19:27:04.996 [inf][ectory_task/trajectory_task.py] JointTrajectoryTask joint_trajectory initialized for joints: ('arm/joint1', 'arm/joint2', 'arm/joint3', 'arm/joint4', 'arm/joint5', 'arm/joint6')
+19:27:04.996 [inf][dimos/control/coordinator.py  ] Added task joint_trajectory
+19:27:04.997 [inf][dimos/control/coordinator.py  ] Added task b601_dm_gripper
+19:27:04.998 [inf][dimos/control/coordinator.py  ] Added task operator_hold
+19:27:05.000 [inf][dimos/control/tick_loop.py    ] TickLoop started at 100.0Hz
+19:27:05.000 [inf][dimos/control/coordinator.py  ] Subscribed to stream for card-bound tasks stream=joint_command
+19:27:05.001 [inf][dimos/control/coordinator.py  ] Subscribed to stream for card-bound tasks stream=ee_twist_command
+19:27:05.002 [inf][dimos/control/coordinator.py  ] Subscribed to stream for card-bound tasks stream=gripper_command
+19:27:05.002 [inf][dimos/control/coordinator.py  ] ControlCoordinator started at 100.0Hz
+19:27:05.299 [inf][nning/monitor/world_monitor.py] World finalized
+19:27:05.299 [inf][itor/world_obstacle_monitor.py] World obstacle monitor started
+19:27:05.299 [inf][nning/monitor/world_monitor.py] Obstacle monitor started
+19:27:05.300 [inf][ulation/manipulation_module.py] TF publishing thread started
+19:27:05.300 [inf][ulation/manipulation_module.py] Subscribed to coordinator_joint_state port
+19:27:05.300 [inf][ulation/manipulation_module.py] ManipulationModule started
+19:27:05.831 [inf][n/detection/detectors/yoloe.py] YOLO-E detector loaded model=yoloe-11s-seg.pt prompt_mode=prompt device=cuda conf=0.05
+19:27:05.843 [inf][dination/module_coordinator.py] Blueprint started build_s=0.003 deploy_s=2.135 slowest_starts={'objectsceneregistrationmodule': 2.779, 'manipulationmodule': 2.246, 'ControlCoordinator': 1.949, 'mujocosimmodule': 0.194, 'benchprobe': 0.001} start_s=2.782 wire_s=0.051
+[session] blueprint up in 5.0 s, pid 4063359
+tasks: ['eef_twist_arm', 'joint_trajectory', 'b601_dm_gripper', 'operator_hold']
+operator_hold card: {'task': 'operator_hold', 'commands': {'acknowledge': {'signature': "() -> 'OperatorHoldStatus'", 'params': []}, 'get_status': {'signature': "() -> 'OperatorHoldStatus'", 'params': []}, 'request': {'signature': "(route: 'str', reason: 'str' = '') -> 'OperatorHoldStatus'", 'params': ['route', 'reason']}}, 'streams': []}
+start: tcp (0.1128, -0.0542, 0.2970)  joint1 -0.0000 | hold on=False route='' reason='' estopped=False unheld=()
+
+== A: e-stop during a twist jog (+y at 3 cm/s for 6 s, e-stop after 2 s)
+  t=  0.01s [jogging] tcp (0.1128, -0.0542, 0.2970)  joint1 -0.0000
+  t=  0.52s [jogging] tcp (0.1133, -0.0539, 0.2943)  joint1 -0.0133
+  t=  1.02s [jogging] tcp (0.1138, -0.0532, 0.2903)  joint1 -0.0300
+  t=  1.53s [jogging] tcp (0.1139, -0.0522, 0.2892)  joint1 -0.0368
+19:27:09.883 [war][dimos/control/coordinator.py  ] E-STOP latched at coordinator
+19:27:09.883 [war][old_task/operator_hold_task.py] Operator hold requested reason=e-stop route=failsafe
+  t=  2.04s set_estop(True) -> True
+19:27:09.887 [war][s/gripper_task/gripper_task.py] Measured joint is outside declared limits joint_name=arm/finger_left normalized=1.0000186604576642 task=b601_dm_gripper value=0.02850053182304343
+  t=  2.04s [e-stopped, twists still arriving] tcp (0.1120, -0.0520, 0.2938)  joint1 -0.0360
+  t=  2.54s [e-stopped, twists still arriving] tcp (0.1115, -0.0520, 0.2947)  joint1 -0.0358
+  t=  3.05s [e-stopped, twists still arriving] tcp (0.1115, -0.0520, 0.2947)  joint1 -0.0358
+  t=  3.56s [e-stopped, twists still arriving] tcp (0.1115, -0.0520, 0.2947)  joint1 -0.0358
+  t=  4.06s [e-stopped, twists still arriving] tcp (0.1115, -0.0520, 0.2947)  joint1 -0.0358
+  t=  4.57s [e-stopped, twists still arriving] tcp (0.1115, -0.0520, 0.2947)  joint1 -0.0358
+   hold on=True route='failsafe' reason='e-stop' estopped=True unheld=()
+19:27:12.926 [war][old_task/operator_hold_task.py] Operator hold cannot be acknowledged while the e-stop is latched
+  acknowledge while latched -> on=True estopped=True (refused if still on)
+  t=  6.02s jog thread finished; active tasks ['b601_dm_gripper', 'operator_hold']
+19:27:13.869 [war][dimos/control/coordinator.py  ] E-STOP cleared at coordinator
+  t=  6.02s set_estop(False) -> True
+   hold on=True route='failsafe' reason='e-stop' estopped=False unheld=()
+  jog 2 s with the e-stop cleared but the hold not acknowledged: moved +0.00 cm
+19:27:16.991 [war][old_task/operator_hold_task.py] Operator hold acknowledged
+  acknowledge -> on=False
+  jog 2 s after acknowledge: moved +0.35 cm
+
+== B: e-stop during a planned trajectory (joint1 to +0.6 rad)
+19:27:19.617 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+19:27:19.622 [inf][ectory_task/trajectory_task.py] Executing trajectory on joint_trajectory: 51 points, duration=3.755s
+  t= 12.77s [trajectory] tcp (0.1144, -0.0350, 0.2877)  joint1 +0.0636
+  t= 13.27s [trajectory] tcp (0.1179, -0.0253, 0.2894)  joint1 +0.1659
+  t= 13.78s [trajectory] tcp (0.1209, -0.0163, 0.2918)  joint1 +0.2643
+19:27:22.135 [war][dimos/control/coordinator.py  ] E-STOP latched at coordinator
+19:27:22.135 [inf][ectory_task/trajectory_task.py] Trajectory joint_trajectory cancelled
+19:27:22.135 [war][old_task/operator_hold_task.py] Operator hold requested reason=e-stop route=failsafe
+  t= 14.29s set_estop(True) -> True
+  t= 14.29s [e-stopped] tcp (0.1233, -0.0067, 0.2942)  joint1 +0.3664
+19:27:22.168 [inf][dimos/agents/annotation.py    ] SKILL move_to_joints duration_ms=2556.6 message=Execution ended with ABORTED
+  t= 14.80s [e-stopped] tcp (0.1237, -0.0044, 0.2947)  joint1 +0.3905
+  t= 15.30s [e-stopped] tcp (0.1237, -0.0043, 0.2947)  joint1 +0.3908
+  t= 15.81s [e-stopped] tcp (0.1237, -0.0043, 0.2947)  joint1 +0.3909
+  t= 16.32s [e-stopped] tcp (0.1237, -0.0043, 0.2947)  joint1 +0.3909
+  move_to_joints returned: Execution ended with ABORTED
+19:27:24.670 [war][dimos/control/coordinator.py  ] E-STOP cleared at coordinator
+  t= 16.82s set_estop(False) -> True
+  t= 16.83s [cleared, hold on] tcp (0.1237, -0.0043, 0.2947)  joint1 +0.3909
+  t= 17.33s [cleared, hold on] tcp (0.1237, -0.0043, 0.2947)  joint1 +0.3909
+  t= 17.84s [cleared, hold on] tcp (0.1237, -0.0043, 0.2947)  joint1 +0.3909
+  t= 18.34s [cleared, hold on] tcp (0.1237, -0.0043, 0.2947)  joint1 +0.3909
+   hold on=True route='failsafe' reason='e-stop' estopped=False unheld=()
+19:27:26.699 [war][old_task/operator_hold_task.py] Operator hold acknowledged
+  acknowledge -> on=False
+  t= 18.85s [acknowledged (does the old trajectory resume?)] tcp (0.1237, -0.0043, 0.2947)  joint1 +0.3909
+  t= 19.36s [acknowledged (does the old trajectory resume?)] tcp (0.1237, -0.0043, 0.2947)  joint1 +0.3909
+  t= 19.86s [acknowledged (does the old trajectory resume?)] tcp (0.1237, -0.0043, 0.2947)  joint1 +0.3909
+  t= 20.37s [acknowledged (does the old trajectory resume?)] tcp (0.1237, -0.0043, 0.2947)  joint1 +0.3909
+19:27:28.730 [inf][ulation/manipulation_module.py] Path generated group_ids=('manipulator',) waypoint_count=2
+19:27:28.735 [inf][ectory_task/trajectory_task.py] Executing trajectory on joint_trajectory: 51 points, duration=2.354s
+19:27:31.104 [inf][ectory_task/trajectory_task.py] Trajectory completed task_name=joint_trajectory
+19:27:31.186 [inf][dimos/agents/annotation.py    ] SKILL move_to_joints duration_ms=2462.9 message=ExecutionResult(COMPLETED, message='', coordinator_result=None, trajectory_status=TrajectoryStatus(state=COMPLETED, progress=1.0, time_elapsed=2.354275753883849, time_remaining=0.0, error=''))
+  new move_to_joints back to the scan pose: ExecutionResult(COMPLETED, message='', coordinator_result=None, trajectory_status=TrajectoryStatus(state=COMPLETED, progress=1.0, time_elapsed=2.354275753883849, time_remaining=0.0, error=''))
+   tcp (0.1131, -0.0537, 0.2970)  joint1 +0.0038
+
+== C: operator hold (manual) during a jog, no e-stop
+  t= 23.35s [jogging] tcp (0.1131, -0.0537, 0.2970)  joint1 +0.0035
+  t= 23.85s [jogging] tcp (0.1135, -0.0534, 0.2945)  joint1 -0.0092
+  t= 24.36s [jogging] tcp (0.1141, -0.0528, 0.2905)  joint1 -0.0264
+19:27:32.713 [war][old_task/operator_hold_task.py] Operator hold requested reason=spike test route=manual
+  t= 24.87s request(manual) -> on=True route='manual' reason='spike test'
+  t= 24.87s [held, twists still arriving] tcp (0.1143, -0.0518, 0.2893)  joint1 -0.0328
+  t= 25.37s [held, twists still arriving] tcp (0.1142, -0.0518, 0.2894)  joint1 -0.0328
+  t= 25.88s [held, twists still arriving] tcp (0.1142, -0.0518, 0.2894)  joint1 -0.0328
+  t= 26.39s [held, twists still arriving] tcp (0.1142, -0.0518, 0.2894)  joint1 -0.0328
+  t= 26.89s [held, twists still arriving] tcp (0.1142, -0.0518, 0.2894)  joint1 -0.0328
+  t= 27.40s [held, twists still arriving] tcp (0.1142, -0.0518, 0.2894)  joint1 -0.0328
+   hold on=True route='manual' reason='spike test' estopped=False unheld=() | active tasks ['eef_twist_arm', 'b601_dm_gripper', 'operator_hold']
+19:27:36.209 [war][old_task/operator_hold_task.py] Operator hold acknowledged
+  acknowledge -> on=False
+19:27:38.824 [war][s/gripper_task/gripper_task.py] Measured joint is outside declared limits joint_name=arm/finger_left normalized=1.000014988918137 task=b601_dm_gripper value=0.028500427184166902
+  jog 2 s after acknowledge: moved +0.37 cm
+[session] stopping
+19:27:38.826 [inf][ation/worker_manager_python.py] Shutting down all workers...
+19:27:38.827 [inf][/coordination/python_worker.py] Worker stopping module... module=CenteredGraspModule module_id=5 worker_id=5
+19:27:38.827 [inf][/coordination/python_worker.py] Worker stopping module... module=ManipulationSkills module_id=3 worker_id=4
+19:27:38.827 [inf][/coordination/python_worker.py] Worker stopping module... module=ManipulationModule module_id=2 worker_id=3
+19:27:38.827 [inf][ulation/manipulation_module.py] Stopping ManipulationModule
+19:27:38.828 [inf][/coordination/python_worker.py] Worker stopping module... module=BenchProbe module_id=7 worker_id=2
+19:27:38.829 [inf][/coordination/python_worker.py] Worker stopping module... module=ObjectSceneRegistrationModule module_id=6 worker_id=1
+19:27:38.829 [inf][/coordination/python_worker.py] Worker module stopped. module=CenteredGraspModule module_id=5 worker_id=5
+19:27:38.829 [inf][/coordination/python_worker.py] Worker stopping module... module=PickAndPlaceModule module_id=4 worker_id=0
+19:27:38.829 [inf][/coordination/python_worker.py] Worker module stopped. module=ManipulationSkills module_id=3 worker_id=4
+19:27:38.829 [inf][itor/world_obstacle_monitor.py] World obstacle monitor stopped
+19:27:38.829 [inf][nning/monitor/world_monitor.py] All monitors stopped
+19:27:38.830 [inf][/coordination/python_worker.py] Worker module stopped. module=PickAndPlaceModule module_id=4 worker_id=0
+19:27:38.830 [inf][/coordination/python_worker.py] Worker module stopped. module=BenchProbe module_id=7 worker_id=2
+19:27:38.830 [inf][/coordination/python_worker.py] Worker stopping module... module=MujocoSimModule module_id=1 worker_id=2
+19:27:38.831 [inf][/coordination/python_worker.py] Worker module stopped. module=ManipulationModule module_id=2 worker_id=3
+19:27:38.841 [inf][ation/engines/mujoco_engine.py] disconnect() cls=MujocoEngine
+19:27:38.930 [inf][ation/engines/mujoco_engine.py] sim loop stopped cls=MujocoEngine
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_904b26ac2d14_pos'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_904b26ac2d14_vel'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_904b26ac2d14_eff'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_904b26ac2d14_pos_t'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_904b26ac2d14_vel_t'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_904b26ac2d14_grp'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_904b26ac2d14_imu'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_904b26ac2d14_kp_t'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_904b26ac2d14_kd_t'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_904b26ac2d14_tau_t'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_904b26ac2d14_seq'
+Traceback (most recent call last):
+  File "/home/tule/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py", line 264, in main
+    cache[rtype].remove(name)
+KeyError: '/dmjm_904b26ac2d14_ctl'
+19:27:38.943 [inf][/coordination/python_worker.py] Worker module stopped. module=MujocoSimModule module_id=1 worker_id=2
+19:27:38.997 [err][re/manipulators/sim/adapter.py] MuJoCo joint state stopped updating shm_key=904b26ac2d14
+19:27:39.326 [inf][ption/experimental/objectDB.py] ObjectDB cleared
+19:27:39.326 [inf][l/object_scene_registration.py] ObjectSceneRegistrationModule stopped
+19:27:39.331 [inf][/coordination/python_worker.py] Worker module stopped. module=ObjectSceneRegistrationModule module_id=6 worker_id=1
+19:27:39.331 [inf][/coordination/python_worker.py] Worker stopping module... module=ArmTwistCoordinator module_id=0 worker_id=1
+19:27:39.331 [inf][dimos/control/coordinator.py  ] Stopping ControlCoordinator...
+19:27:39.338 [inf][dimos/control/tick_loop.py    ] TickLoop stopped
+19:27:39.338 [inf][dimos/control/coordinator.py  ] Disconnected hardware arm
+19:27:39.342 [inf][dimos/control/coordinator.py  ] ControlCoordinator stopped
+19:27:39.342 [inf][/coordination/python_worker.py] Worker module stopped. module=ArmTwistCoordinator module_id=0 worker_id=1
+19:27:39.705 [inf][ation/worker_manager_python.py] All workers shut down
+[session] stopped

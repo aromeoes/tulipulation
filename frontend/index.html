@@ -1,0 +1,664 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tulipulation</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Inter:wght@400;500;600;700&display=swap">
+<style>
+/* Layout: one app window. A top bar (setup, task, the simulation / real switch, record, stop), a slim state band,
+   then a dock of movable, resizable panels around the 3D view. Setup is a single modal read top to bottom.
+   Dark first; one accent that follows the state: teal in simulation, red-orange on real hardware, yellow in replay. */
+:root{
+  /* Paper: the Dimensional brand. Bone ground, Paper surfaces, Ink text, Cobalt leads; Ember, Verdant and Amber only report a state.
+     Brand faces first, their approved fallbacks (Archivo Black, Inter) from Google Fonts. One look, light. */
+  color-scheme:light;
+  --bg:#F2F1EE; --app:#F2F1EE; --panel:#FFFFFF; --raise:#F8F7F3; --line:#D6D6D6; --ink:#1A1A1A; --muted:#5E5E5E; --faint:#8A8A8A;
+  --sim:#1B3AFF; --real:#A26C21; --replay:#5E5E5E; --rec:#1B3AFF; --stop:#F52C54; --ok:#22903A; --view:#070707; --frustum:#7E9AFF; --on-accent:#FFFFFF;
+  --display:"Integral CF","Archivo Black","Arial Black",system-ui,sans-serif;
+  --sans:"Switzer","Inter",-apple-system,"Segoe UI",Roboto,sans-serif; --mono:"Switzer","Inter",-apple-system,"Segoe UI",Roboto,sans-serif;
+  --r:0px; --h:28px; --h-sm:24px;   /* --h-sm: the small control (selectors, quiet status buttons) */
+}
+
+*{box-sizing:border-box}
+[hidden]{display:none !important}
+body{background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:13px;line-height:1.4;
+  padding-block:14px 40px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;background:none;border:0;padding:0}
+:focus-visible{outline:2px solid var(--accent,var(--sim));outline-offset:1px}
+.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.muted{color:var(--muted)}
+.wrap{max-width:1560px;margin:0 auto;display:flex;flex-direction:column;gap:10px}
+
+.app{--accent:var(--sim);position:relative;background:var(--app);border:1px solid var(--line);border-radius:8px;overflow:hidden;min-width:0;display:flex;flex-direction:column;height:clamp(640px,calc(100vh - 70px),940px)}
+.app[data-mode="real"]{--accent:var(--real)}
+.app[data-replay="1"]{--accent:var(--replay)}
+.app[data-rec="1"]{--accent:var(--rec);--on-accent:#fff}
+.app[data-estop="1"]{--accent:var(--stop);--on-accent:#fff}
+.app[data-estop="1"] .band{color:#fff;background:repeating-linear-gradient(-45deg,var(--stop) 0 14px,color-mix(in srgb,var(--stop) 78%,#000) 14px 28px)}
+.app[data-estop="1"] .band b{color:inherit;font-weight:600}
+.app[data-estop="1"] .band{animation:none}
+.app[data-estop="1"] .stop{background:var(--panel);color:var(--stop);box-shadow:inset 0 0 0 2px var(--stop)}
+.prow2{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px;align-items:center;padding:6px 10px;border-bottom:1px solid var(--line)}
+.prow2 .meta{font-family:var(--mono);font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.menu.pop{min-width:248px;padding:10px;gap:6px}
+.menu.pop .mrow{display:grid;grid-template-columns:minmax(0,1fr) 92px;gap:8px;align-items:center}
+.menu.pop input,.menu.pop select{height:26px;width:100%;font-size:12px}
+.menu.pop .hd{font-weight:500}
+
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:var(--h);padding:0 10px;border:1px solid var(--line);border-radius:var(--r);background:var(--panel);font-weight:500;white-space:nowrap}
+.btn:hover{border-color:var(--faint)}
+.btn.pri{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.btn.quiet{border-color:transparent;background:transparent;color:var(--muted)}
+.btn.quiet:hover{color:var(--ink);background:var(--raise)}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+.ib{width:24px;height:24px;display:grid;place-items:center;border-radius:4px;color:var(--muted)}
+.ib:hover{background:var(--raise);color:var(--ink)}
+.ib svg,.btn svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+input[type=text],input[type=password],textarea,select{height:var(--h);padding:0 9px;border:1px solid var(--line);border-radius:var(--r);background:var(--app);min-width:0}
+textarea{height:auto;padding:7px 9px;resize:vertical}
+input::placeholder,textarea::placeholder{color:var(--faint)}
+
+/* top bar */
+.top{display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.brand{font-weight:600;letter-spacing:-.01em;margin-right:4px}
+.pill{display:inline-flex;align-items:center;gap:7px;height:var(--h);padding:0 9px;border:1px solid var(--line);border-radius:var(--r);background:var(--panel);max-width:240px}
+.pill span:last-of-type{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pill small{color:var(--muted);font-size:12px}
+.sp{flex:1 1 0}
+.modesw{display:inline-flex;padding:2px;border:1px solid var(--line);border-radius:7px;background:var(--panel)}
+.modesw button{height:26px;padding:0 14px;border-radius:5px;font-weight:600;font-size:12px;letter-spacing:.04em;color:var(--muted)}
+.modesw button[aria-pressed="true"]{background:var(--accent);color:var(--on-accent)}
+.recbtn{display:inline-flex;align-items:center;gap:8px;height:var(--h);padding:0 11px;border:1px solid color-mix(in srgb,var(--rec) 55%,var(--line));border-radius:var(--r);color:var(--rec);font-weight:600;background:var(--panel)}
+.recbtn i{width:9px;height:9px;border-radius:50%;background:var(--rec)}
+.recbtn.on{background:var(--rec);color:#fff;border-color:var(--rec)}
+.recbtn.on i{background:#fff;border-radius:2px;animation:pulse 1s steps(2) infinite}
+@keyframes pulse{50%{opacity:.35}}
+.stop{height:var(--h);padding:0 16px;border-radius:var(--r);background:var(--stop);color:#fff;font-weight:700;letter-spacing:.08em}
+.app[data-mode="real"] .stop{height:34px;padding:0 24px;font-size:14px;box-shadow:0 0 0 3px color-mix(in srgb,var(--stop) 28%,transparent)}
+
+/* state band */
+.band{display:flex;align-items:center;gap:12px;min-height:26px;padding:3px 12px;font-size:12px;border-bottom:1px solid var(--line);background:color-mix(in srgb,var(--accent) 12%,var(--app));color:var(--ink)}
+.band b{font-family:var(--mono);font-weight:500;letter-spacing:.12em;color:var(--accent)}
+.app[data-mode="real"] .band,.app[data-replay="1"] .band,.app[data-rec="1"] .band{color:var(--on-accent);background:repeating-linear-gradient(-45deg,var(--accent) 0 14px,color-mix(in srgb,var(--accent) 80%,#000) 14px 28px)}
+.app[data-mode="real"] .band b,.app[data-replay="1"] .band b,.app[data-rec="1"] .band b{color:inherit;font-weight:600}
+.app[data-mode="real"] .band,.app[data-replay="1"] .band,.app[data-rec="1"] .band{background-size:39.6px 100%;animation:slide 3.6s linear infinite}
+@keyframes slide{to{background-position:39.6px 0}}
+.band .rp{display:flex;align-items:center;gap:8px;flex:1 1 0;min-width:0}
+.band input[type=range]{flex:1 1 80px;min-width:60px;accent-color:#111}
+.band .btn{height:22px;background:rgba(0,0,0,.82);color:#fff;border-color:transparent;font-size:12px}
+
+/* dock */
+.dock{flex:1 1 0;min-height:0;display:flex;background:var(--line);gap:0}
+.dcol{display:flex;flex-direction:column;min-width:0;min-height:0}
+.vs{flex:0 0 5px;cursor:col-resize;background:var(--line)}
+.hs{flex:0 0 5px;cursor:row-resize;background:var(--line)}
+.vs:hover,.hs:hover,.vs.on,.hs.on{background:var(--accent)}
+.panel{display:flex;flex-direction:column;min-height:0;min-width:0;background:var(--panel);position:relative}
+.panel.drop-top::after,.panel.drop-bottom::after,.panel.drop-left::after,.panel.drop-right::after{content:"";position:absolute;inset:0;background:color-mix(in srgb,var(--accent) 22%,transparent);pointer-events:none;z-index:5}
+.panel.drop-top::after{bottom:50%}.panel.drop-bottom::after{top:50%}.panel.drop-left::after{right:70%}.panel.drop-right::after{left:70%}
+.panel.dragging{opacity:.45}
+.panel.min > :not(.ph){display:none}
+.panel.min .ph{border-bottom:0}
+.hgap{flex:0 0 1px;background:var(--line)}
+.ph{display:flex;align-items:center;gap:6px;height:30px;padding:0 4px 0 9px;border-bottom:1px solid var(--line);cursor:grab;user-select:none;touch-action:none;flex:none}
+.ph .t{font-weight:500;white-space:nowrap;flex:0 0 auto}
+.ph .s{color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:0 1000 auto;min-width:0}
+.ph button{flex:none}
+/* the camera's calibration state sits on its picture (top right): the panel header is too narrow for it */
+.viewbox .calb{position:absolute;right:8px;top:8px;z-index:2;height:22px;font-size:12px;padding:0 8px;background:rgba(255,255,255,.92)}
+.viewbox .calb.pri{background:var(--accent);color:var(--on-accent)}
+.ph .sp{min-width:4px}
+.pb{flex:1 1 0;min-height:0;overflow:auto}
+.viewbox{position:relative;flex:1 1 0;min-height:0;background:var(--view)}
+.viewbox canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.tagc{position:absolute;left:8px;top:8px;font-family:var(--mono);font-size:10.5px;letter-spacing:.1em;padding:2px 6px;border-radius:3px;background:var(--accent);color:var(--on-accent);z-index:2}
+.det{position:absolute;transform:translate(-50%,-100%);font-size:11px;padding:1px 6px;border-radius:3px;background:rgba(0,0,0,.78);color:#fff;white-space:nowrap;pointer-events:none;z-index:2}
+.ovl{position:absolute;left:8px;bottom:8px;z-index:2;height:22px;padding:0 9px;border-radius:4px;background:rgba(0,0,0,.62);color:#fff;font-size:11.5px}
+.ovl:hover{background:rgba(0,0,0,.8)}
+.ovl[aria-pressed="true"]{background:var(--accent);color:var(--on-accent)}
+.rrow .upwhy{color:#B3261E;white-space:normal}
+.btn.lyr{height:22px;font-size:12px;padding:0 8px;flex:none}
+.btn.lyr[aria-pressed="true"]{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
+.loading{position:absolute;inset:0;display:grid;place-items:center;color:var(--muted);z-index:1;text-align:center;padding:12px}
+/* the 3D panel's own state line covers the view until the bench can be drawn where it is, then fades */
+#main-load{background:#262628;color:#C9C9C9;transition:opacity .25s ease;opacity:1}
+#main-load.gone{opacity:0;pointer-events:none}
+
+/* teleop */
+.tabs{display:flex;gap:2px;padding:6px 8px 0}
+.tabs button{height:26px;padding:0 10px;border-radius:5px;color:var(--muted);font-weight:500}
+.tabs button[aria-selected="true"]{background:var(--raise);color:var(--ink)}
+.tele{padding:8px 10px;display:flex;flex-direction:column;gap:8px}
+.kwrap{display:flex;gap:6px;flex-wrap:wrap}
+.kpad{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;flex:3 1 168px;min-width:0}
+.k{height:32px;min-width:32px;border:1px solid var(--line);border-radius:5px;background:var(--raise);font-family:var(--mono);font-size:12px;display:grid;place-items:center;padding:0 8px;touch-action:none;user-select:none;white-space:nowrap}
+.k.on{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.kc{display:flex;align-items:center;justify-content:flex-start;gap:6px;padding:0 6px;min-width:0;overflow:hidden}
+.kc b{font-weight:500;font-size:13px}
+.kc span{display:flex;flex-direction:column;font-family:var(--sans);font-size:9.5px;line-height:1.12;text-align:left;min-width:0}
+.kc em{font-style:normal}
+.kc em:last-child,.kpad.rot .kc em:first-child{opacity:.42}
+.kpad.rot .kc em:last-child{opacity:1}
+.kside{display:grid;grid-template-columns:1fr 1fr;gap:4px;flex:2 1 120px;min-width:0}
+.kside .k,.kside .btn{height:32px;padding:0 6px;font-size:11.5px;min-width:0}
+.vrow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:8px;align-items:center;min-height:24px}
+.vrow select{height:24px;font-size:12px;padding:0 6px;width:100%}
+.vrow code{font-family:var(--mono);font-size:12px}
+.pbtns{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.jc summary{cursor:pointer;color:var(--muted)}
+.jc .vrow{margin-top:4px}
+.pose{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px 8px;font-family:var(--mono);font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+.pose b{color:var(--ink);font-weight:400}
+.owner{display:flex;gap:7px;align-items:center;color:var(--muted)}
+.owner i{width:7px;height:7px;border-radius:50%;background:var(--ok);flex:none}
+.owner.busy i{background:var(--accent)}
+/* the Dimensional Cloud popup: Ink text, hairlines, square corners, Cobalt only for the one action and the link */
+.cloudp{min-width:330px;max-width:380px;padding:14px;gap:10px;border-radius:0}
+.cloudp p{margin:0;line-height:1.4}
+.cloudp a,.cloudp a:visited{color:var(--accent);text-decoration:underline;text-underline-offset:2px}
+.cloudp .code{display:flex;align-items:center;gap:10px;border:1px solid var(--line);padding:10px 10px 10px 14px;background:var(--app)}
+.cloudp .code .digits{font-family:var(--mono);font-size:24px;letter-spacing:.14em;color:var(--ink);user-select:all;flex:1 1 auto}
+.cloudp .acts{display:flex;justify-content:flex-end;gap:8px}
+.cloudp .acts .btn,.cloudp .code .btn{height:28px;justify-content:center;border-radius:0}
+.cloudp .wait{display:flex;align-items:center;gap:8px}
+.cloudp .btn.pri,.cloudp .btn.pri:hover{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.cloudp .btn.pri:disabled{opacity:.6}
+.cloudp .btn:not(.pri):hover{background:var(--raise)}
+.cloudp .why{color:var(--ink);border-left:2px solid var(--stop);padding-left:8px}
+.cloudp ::selection{background:var(--accent);color:#fff}
+.cloudp :focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.url{font-family:var(--mono);font-size:12px;padding:7px 9px;border:1px dashed var(--line);border-radius:var(--r);overflow-wrap:anywhere}
+.map{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px}
+.map span:nth-child(odd){font-family:var(--mono);font-size:12px;color:var(--muted)}
+
+/* agent */
+.chat{flex:1 1 0;min-height:0;overflow:auto;padding:10px 12px;display:flex;flex-direction:column;gap:8px}
+.msg{max-width:90%;padding:7px 10px;border-radius:9px}
+.msg.me{align-self:flex-end;background:color-mix(in srgb,var(--ink) 11%,var(--panel));color:var(--ink);border-bottom-right-radius:3px}
+.msg.ai{align-self:flex-start;background:transparent;box-shadow:inset 0 0 0 1px var(--line);border-bottom-left-radius:3px}
+.call{align-self:flex-start;font-family:var(--mono);font-size:11.5px;color:var(--muted);padding-left:8px;border-left:2px solid var(--accent)}
+.keyask{flex:1 1 0;min-height:0;display:flex;flex-direction:column;gap:8px;padding:14px 12px;justify-content:center}
+.keyask input{width:100%}
+.chat .call.bad{color:#B3261E;border-color:#B3261E}
+.chat .call.check{font-family:inherit;font-weight:600}
+.chat .call.check.good{color:#1B6B3A;border-color:#1B6B3A}
+.sugg{display:flex;gap:6px;flex-wrap:wrap;padding:0 12px 8px}
+.sugg .chip:disabled{opacity:.45;cursor:not-allowed}
+.chip{height:24px;padding:0 9px;border:1px solid var(--line);border-radius:999px;font-size:12px;color:var(--muted);display:inline-flex;align-items:center;gap:6px;background:var(--panel)}
+button.chip:hover{color:var(--ink);border-color:var(--faint)}
+.sayf{display:flex;gap:6px;padding:8px 10px;border-top:1px solid var(--line)}
+.sayf input{flex:1 1 0}
+
+/* recordings */
+.rtools{display:flex;gap:8px;align-items:center;padding:8px 10px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.rtools select{height:var(--h-sm);font-size:12px;padding:0 6px}
+/* Recordings header: the two actions are one size, the two selectors and the cloud status the small size; one centre line */
+.panel[data-id="recs"] .rtools{row-gap:6px;min-height:45px;align-items:center}
+.panel[data-id="recs"] .rtools .recb,.panel[data-id="recs"] .rtools #lr-btn{height:var(--h);padding:0 12px;font-size:13px;font-weight:600;line-height:1;gap:8px;box-shadow:none;flex:none}
+.panel[data-id="recs"] .rtools .recb:hover,.panel[data-id="recs"] .rtools .recb:active{transform:none}
+.panel[data-id="recs"] .rtools .recb i{width:10px;height:10px;box-shadow:0 0 0 2px rgba(255,255,255,.28)}
+.panel[data-id="recs"] .rtools select,.panel[data-id="recs"] .rtools #cloud-btn{height:var(--h-sm);font-size:12px;line-height:1;color:var(--muted);flex:none}
+.panel[data-id="recs"] .rtools #cloud-btn{padding:0 8px;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:inline-block}
+.panel[data-id="recs"] .rtools #r-path{flex:1 1 100%;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:16px}   /* always its own line: nothing in the row moves when a text changes */
+.panel[data-id="recs"] .rtools .sp{display:none}
+.rsec{padding:6px 10px 2px;font-size:11.5px;color:var(--faint)}
+.rrow{display:grid;grid-template-columns:72px minmax(0,1fr) auto;gap:10px;align-items:center;padding:6px 10px;border-bottom:1px solid var(--line)}
+.rrow:hover{background:var(--raise)}
+.rrow.playing{box-shadow:inset 3px 0 0 var(--replay);background:color-mix(in srgb,var(--replay) 9%,var(--panel))}
+.rrow img{width:72px;height:46px;object-fit:cover;border-radius:4px;background:var(--view);display:block}
+.rrow .nm{font-weight:500;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.rrow .meta{font-family:var(--mono);font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rrow .note{color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rrow .acts{display:flex;gap:2px}
+.tg{font-size:10.5px;padding:0 5px;border:1px solid var(--line);border-radius:3px;color:var(--muted);font-weight:400}
+.empty{padding:18px 12px;color:var(--muted)}
+.menu{position:absolute;z-index:60;min-width:170px;background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:4px;box-shadow:0 10px 30px rgba(0,0,0,.35);display:flex;flex-direction:column}
+.menu button{height:28px;padding:0 9px;border-radius:4px;text-align:left;display:flex;align-items:center;gap:8px;justify-content:space-between}
+.menu button:hover{background:var(--raise)}
+.menu .sep{height:1px;background:var(--line);margin:4px 0}
+.menu .danger{color:var(--stop)}
+.menu button:disabled{opacity:.4;cursor:not-allowed}
+.ib:disabled{opacity:.35;cursor:not-allowed}
+.ib.ok{color:var(--ok)}
+.menu form{display:flex;gap:4px;padding:4px}
+.menu form input{flex:1 1 0;min-width:0}
+
+/* modals */
+.scrim{position:absolute;inset:0;z-index:30;background:rgba(4,6,9,.62);backdrop-filter:blur(3px);display:grid;place-items:center;padding:14px;overflow:auto}
+.modal{width:min(100%,720px);max-height:100%;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 24px 70px rgba(0,0,0,.5);display:flex;flex-direction:column}
+.modal.sm{width:min(100%,520px)}
+.modal header{display:flex;align-items:center;justify-content:space-between;padding:12px 16px 0}
+.modal h2{margin:0;font-size:15px;font-weight:600}
+.modal .body{padding:12px 16px;display:flex;flex-direction:column;gap:14px}
+.modal footer{display:flex;gap:10px;align-items:center;padding:12px 16px;border-top:1px solid var(--line);flex-wrap:wrap}
+.fl{display:flex;flex-direction:column;gap:6px;min-width:0}
+.fl > label,.fl > .lab{font-size:12px;color:var(--muted);display:flex;justify-content:space-between;gap:8px}
+.arms{display:grid;grid-template-columns:repeat(5,minmax(124px,1fr));gap:8px;overflow-x:auto;padding-bottom:2px}
+.arm{border:1px solid var(--line);border-radius:7px;background:var(--app);text-align:left;display:flex;flex-direction:column;overflow:hidden;min-width:0}
+.arm canvas{width:100%;aspect-ratio:5/4;display:block;background:var(--view)}
+.pvw{position:relative}
+.seg2{display:inline-flex;padding:2px;border:1px solid var(--line);border-radius:7px;background:var(--app)}
+.seg2 button{height:26px;padding:0 12px;border-radius:5px;font-weight:500;color:var(--muted)}
+.seg2 button[aria-selected="true"]{background:var(--raise);color:var(--ink)}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr);gap:12px}
+/* skeletons: the form is laid out in full from the first frame; each model slot is a flat block with a slow shimmer
+   until that model is drawn, text not known yet is a block of its own line's height */
+.skbox,.pvw .sk{background:#E4E2DC}
+.skbox{width:100%;aspect-ratio:5/4;display:block}
+.pvw .sk{position:absolute;inset:0;opacity:1;transition:opacity .25s ease;pointer-events:none}
+.pvw.ready .sk{opacity:0}
+.pvw canvas{opacity:0;transition:opacity .25s ease}
+.pvw.ready canvas{opacity:1}
+.skline{display:block;color:transparent !important;background:#E4E2DC;width:62%;user-select:none}
+.skline.short{width:38%}
+.prow.skel{pointer-events:none}
+.prow.skel .skline{width:34%;margin-bottom:5px}
+.prow.skel .skline.short{width:68%;margin-bottom:0}
+.skbox,.pvw .sk,.skline{background-image:linear-gradient(100deg,rgba(255,255,255,0) 30%,rgba(255,255,255,.55) 50%,rgba(255,255,255,0) 70%);background-size:220% 100%;background-repeat:no-repeat;animation:skel 1.8s ease-in-out infinite}
+@keyframes skel{0%{background-position:120% 0}100%{background-position:-120% 0}}
+@media (prefers-reduced-motion: reduce){.skbox,.pvw .sk,.skline{animation:none;background-image:none}.pvw .sk,.pvw canvas{transition:none}}
+.arm.camc{position:relative}
+.arm .rm{position:absolute;right:3px;bottom:5px;color:var(--muted)}
+.arm.add{align-items:center;justify-content:center;color:var(--muted);border-style:dashed;min-height:120px;text-align:center}
+.arm.add:hover{color:var(--ink);border-color:var(--faint)}
+.prow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;width:100%;text-align:left;padding:10px 12px;border:1px solid var(--line);border-radius:7px;background:var(--app);margin-bottom:6px}
+.prow:hover{border-color:var(--faint)}
+.prow b{font-weight:500}
+.prow .meta{color:var(--muted);font-size:12px}
+.prow .cur{color:var(--accent);font-size:12px}
+@media (max-width:640px){.two{grid-template-columns:minmax(0,1fr)}}
+.pvw .tags{position:absolute;left:5px;top:5px;display:flex;gap:4px}
+.tagm{font-family:var(--mono);font-size:9.5px;letter-spacing:.07em;padding:1px 5px;border-radius:3px;background:rgba(0,0,0,.6);color:#fff}
+.tagm.real{background:var(--ok);color:#04130c;font-weight:500}
+#setup{background:var(--app);backdrop-filter:none}
+.bhw{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.bhw i{width:7px;height:7px;border-radius:50%;background:var(--ok)}
+.bhw.none i{background:var(--faint)}
+.recb{display:inline-flex;align-items:center;gap:9px;height:34px;padding:0 16px 0 13px;border-radius:var(--r);font-weight:600;font-size:13.5px;color:#fff;background:var(--rec);border:1px solid var(--rec);box-shadow:0 1px 0 rgba(255,255,255,.18) inset,0 4px 14px color-mix(in srgb,var(--rec) 35%,transparent);transition:transform .12s,filter .12s}
+.recb:hover{transform:translateY(-1px);filter:brightness(1.08)}
+.recb:active{transform:translateY(0) scale(.98)}
+.recb i{width:12px;height:12px;border-radius:50%;background:#fff;box-shadow:0 0 0 3px rgba(255,255,255,.28)}
+.recb.on{color:var(--rec);background:transparent;box-shadow:none}
+.recb.on i{border-radius:2px;background:var(--rec);box-shadow:none}
+.recb:disabled{opacity:.4;cursor:not-allowed}
+.recframe{position:absolute;inset:0;z-index:25;pointer-events:none;border:2px solid var(--rec);border-radius:8px;box-shadow:inset 0 0 44px color-mix(in srgb,var(--rec) 26%,transparent);animation:breathe 2.2s ease-in-out infinite}
+.recframe i{position:absolute;width:26px;height:26px;border:3px solid var(--rec)}
+.recframe i:nth-child(1){left:9px;top:9px;border-right:0;border-bottom:0}
+.recframe i:nth-child(2){right:9px;top:9px;border-left:0;border-bottom:0}
+.recframe i:nth-child(3){left:9px;bottom:9px;border-right:0;border-top:0}
+.recframe i:nth-child(4){right:9px;bottom:9px;border-left:0;border-top:0}
+@keyframes breathe{50%{box-shadow:inset 0 0 18px color-mix(in srgb,var(--rec) 12%,transparent)}}
+.reccap{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);z-index:26;display:flex;align-items:center;gap:10px;padding:6px 6px 6px 14px;border-radius:999px;background:var(--panel);border:1px solid var(--rec);box-shadow:0 12px 34px rgba(0,0,0,.45);max-width:calc(100% - 28px)}
+.reccap > i{width:10px;height:10px;border-radius:50%;background:var(--rec);animation:pulse 1s steps(2) infinite;flex:none}
+.reccap b{color:var(--rec);letter-spacing:.1em;font-size:12px}
+.reccap .rt{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.reccap .btn{border-radius:999px}
+@media (prefers-reduced-motion: reduce){.recframe,.reccap > i{animation:none}}
+.arm .i{padding:6px 8px 7px;display:flex;flex-direction:column;gap:2px}
+.arm .n{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.arm .d{font-family:var(--mono);font-size:11px;color:var(--muted)}
+.arm .a{font-size:11px;color:var(--faint);display:flex;gap:5px;align-items:center}
+.arm .a.found{color:var(--ok)}
+.arm .a i{width:6px;height:6px;border-radius:50%;background:currentColor}
+.arm[aria-checked="true"]{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.cams{display:flex;gap:6px;flex-wrap:wrap}
+.cam{height:var(--h);padding:0 10px;border:1px solid var(--line);border-radius:var(--r);background:var(--app);display:inline-flex;gap:7px;align-items:center}
+.cam small{color:var(--faint);font-size:11px}
+.cam small.found{color:var(--ok)}
+.cam[aria-pressed="true"]{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.bpn{font-family:var(--mono);font-size:12px;color:var(--muted);overflow-wrap:anywhere;flex:1 1 160px;min-width:0}
+.prog{flex:1 1 220px;min-width:0;display:flex;flex-direction:column;gap:5px}
+.prog .bar{height:4px;border-radius:2px;background:var(--raise);overflow:hidden}
+.prog .bar i{display:block;height:100%;width:0;background:var(--accent);transition:width .3s}
+.prog .st{display:flex;justify-content:space-between;gap:8px;font-size:12px}
+.spin{width:12px;height:12px;border-radius:50%;border:2px solid var(--line);border-top-color:var(--accent);animation:sp .7s linear infinite;display:inline-block;vertical-align:-2px;margin-right:6px}
+@keyframes sp{to{transform:rotate(360deg)}}
+.logt{font-family:var(--mono);font-size:11px;color:var(--muted);background:var(--app);border-top:1px solid var(--line);padding:8px 16px;max-height:92px;overflow:auto}
+.facts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.fact{background:var(--app);border:1px solid var(--line);border-radius:6px;padding:7px 9px;min-width:0}
+.fact small{display:block;color:var(--muted);font-size:11px}
+.fact b{font-family:var(--mono);font-weight:500;font-size:13px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.streams{width:100%;border-collapse:collapse;font-size:12px}
+.streams th{text-align:left;font-weight:400;color:var(--muted);padding:3px 8px 3px 0}
+.streams td{padding:3px 8px 3px 0;border-top:1px solid var(--line);font-family:var(--mono);font-variant-numeric:tabular-nums}
+.streams td:first-child{font-family:var(--sans)}
+.scrollx{overflow-x:auto}
+.hold{position:relative;overflow:hidden;height:36px;border:1px solid var(--real);border-radius:var(--r);color:var(--real);font-weight:600;touch-action:none;user-select:none;width:100%}
+.hold i{position:absolute;inset:0;width:0;background:var(--real);opacity:.25}
+.hold span{position:relative}
+.flash{position:absolute;inset:0;z-index:40;display:grid;place-items:center;background:var(--accent);color:var(--on-accent);pointer-events:none;animation:fl 1s ease forwards}
+.flash div{font-size:clamp(28px,7vw,80px);font-weight:600;letter-spacing:.02em;text-align:center}
+@keyframes fl{0%{clip-path:inset(0 100% 0 0)}22%{clip-path:inset(0)}70%{clip-path:inset(0);opacity:1}100%{clip-path:inset(0);opacity:0}}
+@media (prefers-reduced-motion: reduce){.flash{animation-duration:.01s}.app[data-mode="real"] .band,.app[data-replay="1"] .band,.app[data-rec="1"] .band{animation:none}.recbtn.on i,.spin{animation:none}}
+
+details.notes{color:var(--muted);font-size:13px}
+details.notes summary{cursor:pointer;color:var(--ink);font-weight:500}
+details.notes .cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:8px 28px;padding-top:8px}
+details.notes ul{margin:4px 0 0;padding-left:18px}
+details.notes h3{margin:0;font-size:13px;color:var(--ink)}
+
+@media (max-width:900px){
+  .app{height:auto}
+  .dock{flex-direction:column}
+  .dcol{flex:none !important;width:auto}
+  .vs,.hs{display:none}
+  .panel{flex:none !important;height:340px;border-bottom:1px solid var(--line)}
+  .panel[data-id="view"]{height:400px}
+  .panel.min{height:30px}
+  .arms{grid-template-columns:repeat(5,128px)}
+  .facts{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+
+/* ───────── Paper skin ───────── */
+body{font-size:14px}
+.app *{border-radius:0 !important}
+.spin,.recb i,.owner i,.bhw i,.recbtn i{border-radius:50% !important}
+.recb.on i{border-radius:0 !important}
+.app{border-color:var(--line)}
+.app[data-estop="1"]{--on-accent:#1A1A1A}
+.top{background:var(--panel)}
+.brand{display:inline-flex;align-items:center;gap:9px}
+.brand svg{height:13px;display:block}
+.btn.pri{background:#1B3AFF;border-color:#1B3AFF;color:#FFFFFF}
+.stop{background:#F52C54;color:#1A1A1A}
+.app[data-estop="1"] .stop{background:#FFFFFF;color:#A2213C;box-shadow:inset 0 0 0 2px #F52C54}
+.modal,.menu{box-shadow:none}
+.menu{border-color:var(--ink)}
+.modal h2{font-family:var(--display);text-transform:uppercase;font-size:24px;line-height:1.2;letter-spacing:-.01em;font-weight:400}
+.scrim{background:rgba(26,26,26,.42);backdrop-filter:none}
+#setup{background:var(--bg)}
+input[type=text],input[type=password],input[type=number],textarea,select{background:var(--panel)}
+.viewbox{background:#1a1a1a}
+.loading{color:#ADADAD}
+.tabs button[aria-selected="true"]{background:none;box-shadow:inset 0 -2px 0 #1B3AFF}
+.vs:hover,.hs:hover,.vs.on,.hs.on{background:#1B3AFF}
+.call{font-family:ui-monospace,Menlo,Consolas,monospace}
+.msg.me{background:#EBEAE6;color:var(--ink)}
+.msg.ai{background:transparent;box-shadow:inset 0 0 0 1px var(--line)}
+.recb{color:#FFFFFF;background:#1B3AFF;border-color:#1B3AFF;box-shadow:none}
+.recb:hover{background:#1424B1}
+.recb.on{background:transparent;color:#1B3AFF}
+.rrow.playing{box-shadow:inset 3px 0 0 var(--ink);background:var(--raise)}
+.hold{border-color:#A26C21;color:#4E3415}
+.hold i{background:#F5A42C;opacity:.45}
+.flash div{font-family:var(--display);text-transform:uppercase;font-weight:400}
+/* state band: pale stripes that drift slowly to the right; the label is coloured text with a small square */
+@keyframes slide{to{background-position:44px 0}}
+.band{background:#F7FAFF;color:var(--ink);background-size:44px 100%}
+.band b{font-family:var(--sans);font-weight:600;letter-spacing:.12em;color:#1B3AFF;display:inline-flex;align-items:center;gap:8px}
+.band b::before{content:"";width:8px;height:8px;background:currentColor}
+.band .btn{background:#FFFFFF;color:#1A1A1A;border-color:#1A1A1A}
+.app[data-mode="real"] .band{color:#4E3415;background:repeating-linear-gradient(-45deg,#F5E3BC 0 15.56px,#F9EDD4 15.56px 31.11px);background-size:44px 100%;animation:slide 7s linear infinite}
+.app[data-mode="real"] .band b{color:#A26C21;font-weight:600}
+.app[data-rec="1"] .band{color:#0C0E63;background:repeating-linear-gradient(-45deg,#CADBFF 0 15.56px,#E4EDFF 15.56px 31.11px);background-size:44px 100%;animation:slide 7s linear infinite}
+.app[data-rec="1"] .band b{color:#1B3AFF;font-weight:600}
+.app[data-replay="1"] .band{color:#1A1A1A;background:repeating-linear-gradient(-45deg,#EBEAE6 0 15.56px,#F8F7F3 15.56px 31.11px);background-size:44px 100%;animation:slide 7s linear infinite}
+.app[data-replay="1"] .band b{color:#1A1A1A;font-weight:600}
+.app[data-estop="1"] .band{color:#4E1524;background:repeating-linear-gradient(-45deg,#FAB8B9 0 15.56px,#FCD9D9 15.56px 31.11px);animation:none}
+.app[data-estop="1"] .band b{color:#A2213C;font-weight:600}
+@media (prefers-reduced-motion: reduce){.app .band{animation:none !important}}
+/* project form: the other tab is a link, the open one is the title */
+.modal header .seg2{border:0;background:none;padding:0;display:flex;align-items:baseline;gap:18px;width:100%}
+.seg2 button{background:none !important;height:auto;padding:0}
+.seg2 button[aria-selected="true"]{font-family:var(--display);text-transform:uppercase;font-size:24px;line-height:1.2;letter-spacing:-.01em;font-weight:400;color:var(--ink);order:0}
+.seg2 button[aria-selected="false"]{order:1;margin-left:auto;color:var(--muted);text-decoration:underline;text-underline-offset:3px}
+/* cards: no frame; what is chosen or added carries a Cobalt name bar */
+.arm{border-color:var(--line);background:var(--panel)}
+.arm canvas{background:#ADADAD}
+.arm[aria-checked="true"],.arm.camc{border-color:#1B3AFF;box-shadow:none}
+.arm[aria-checked="true"] .i,.arm.camc .i{background:#1B3AFF;color:#FFFFFF}
+.arm[aria-checked="true"] .d,.arm.camc .d{color:#CADBFF}
+.arm.camc .rm{color:#FFFFFF}
+.arm.add{border:1px dashed var(--line)}
+.tagm,.tagm.real{background:#FFFFFF;color:#1A1A1A;font-weight:500}
+.tagc{background:#FFFFFF;color:#1A1A1A}
+.prow{background:var(--panel)}
+/* inside Desktop: the app fills its frame */
+html,body{height:100%;margin:0}
+body{padding:0}
+.wrap{max-width:none;height:100%;gap:0}
+.app{height:100%;border:0}
+.bmode{font-weight:600;letter-spacing:.12em;font-size:11px;padding:1px 7px;border:1px solid currentColor;white-space:nowrap}
+.prog[data-failed] .bar{display:none}
+.rrow .meta{cursor:default}
+#calib-log .bad{color:#A2213C}
+.call.res{border-left-color:var(--line);white-space:pre-wrap;overflow-wrap:anywhere;max-height:7.5em;overflow:auto}
+.call{overflow-wrap:anywhere}
+.prog[data-failed] .st{color:#A2213C}
+.viewbox canvas{object-fit:contain}
+</style>
+</head>
+<body>
+<div class="wrap">
+<div class="app" id="app" data-mode="sim">
+  <div class="top">
+    <span class="brand"><svg viewBox="0 0 154.909 64.8349" fill="currentColor" role="img" aria-label="Dimensional"><path d="M0 0H32.4174C50.3211 0 64.8349 14.5138 64.8349 32.4174C64.8349 50.3211 50.3211 64.8349 32.4174 64.8349H0V0Z"/><rect x="68.6562" width="37.0485" height="64.8349"/><rect x="109.176" width="20.8398" height="64.8349"/><rect x="133.488" width="9.26212" height="64.8349"/><rect x="146.227" width="4.63106" height="64.8349"/><rect x="154.33" width="0.578883" height="64.8349"/></svg>Tulipulation</span>
+    <button class="pill" id="setup-btn" title="Project settings"><small>Project</small><span id="setup-name">Project</span></button>
+    <button class="pill" id="task-btn" aria-haspopup="true"><small>Task</small><span id="task-name">Put the block in the bin</span></button>
+    <span class="sp"></span>
+    <button class="btn" id="panels-btn" aria-haspopup="true">Panels</button>
+    <button class="stop" id="stop">E-STOP</button>
+  </div>
+  <div class="band" id="band">
+    <b id="band-what">SIMULATION</b><span id="band-say">MuJoCo</span>
+    <div class="rp" id="rp" hidden>
+      <button class="btn" id="rp-play">Pause</button>
+      <input type="range" id="rp-seek" min="0" max="1000" value="0" aria-label="Position in the recording">
+      <span class="mono" id="rp-time">0:00 / 0:00</span>
+      <button class="btn" id="rp-exit">Back to live</button>
+    </div>
+    <div class="rp" id="rcb" hidden>
+      <span class="mono" id="rec-time">0:00</span><span class="sp"></span>
+      <button class="btn" id="rec-discard">Discard</button><button class="btn" id="rec-finish">Finish episode</button>
+    </div>
+    <span class="sp" id="band-sp"></span>
+    <span class="bmode" id="band-mode" title="Where this project runs">SIMULATION</span>
+    <span class="bhw" id="band-hw"><i></i><span id="band-hw-txt">Seeed B601-DM connected</span></span>
+    <button class="btn" id="to-real">Run on real hardware…</button>
+    <button class="btn" id="to-sim" hidden>Back to simulation</button>
+  </div>
+  <div class="dock" id="dock"></div>
+
+  <!-- panels (moved into the dock by the layout) -->
+  <div hidden id="stash">
+    <section class="panel" data-id="poses" data-title="Poses">
+      <div class="ph"><span class="t">Poses</span><span class="s" id="poses-sub"></span><span class="sp"></span></div>
+      <form class="rtools" id="pose-form"><input type="text" id="pose-name" placeholder="Name this pose" aria-label="Pose name" style="flex:1 1 90px;height:26px"><button class="btn" type="submit" style="height:26px">Save pose</button></form>
+      <div class="pb" id="pose-list"></div>
+    </section>
+    <section class="panel" data-id="view" data-title="3D view">
+      <div class="ph"><span class="t">3D view</span><span class="s" id="view-sub">MuJoCo state</span><span class="sp"></span><button class="btn lyr" id="obs-clear" hidden title="Take the scanned objects out of the planner's world again">Clear</button><button class="btn lyr" id="obs-sync" hidden title="DimOS's refresh_obstacles: put the scanned objects into the planner's world">Add scanned</button><button class="btn lyr" id="obs-toggle" aria-pressed="false" title="Draw what the planner believes is in the way">Planner obstacles</button><button class="btn lyr" id="grasp-btn" title="Show how the arm would grasp a scanned object">Grasps</button><button class="btn lyr" id="view-reset" title="Back to the whole arm and table (or double-click empty space). Drag: turn the view. Scroll or pinch: zoom. Right-drag, Shift+drag or two fingers on a trackpad: move the view.">Reset view</button></div>
+      <div class="viewbox" id="mainbox"><canvas id="main"></canvas><div class="loading" id="main-load">Loading the scene…</div></div>
+    </section>
+    <section class="panel" data-id="teleop" data-title="Teleop">
+      <div class="ph"><span class="t">Teleop</span><span class="sp"></span></div>
+      <div class="pb">
+        <div class="tabs" role="tablist"><button role="tab" aria-selected="true" data-tab="kb">Keyboard</button><button role="tab" aria-selected="false" data-tab="gz">Planner</button><button role="tab" aria-selected="false" data-tab="vr">Headset</button></div>
+        <div class="tele" data-body="kb">
+          <div class="kwrap">
+            <div class="kpad" id="kpad">
+              <button class="k kc" data-k="q"><b>Q</b><span><em>up</em><em>roll +</em></span></button>
+              <button class="k kc" data-k="w"><b>W</b><span><em>forward</em><em>pitch +</em></span></button>
+              <button class="k kc" data-k="e"><b>E</b><span><em>down</em><em>roll −</em></span></button>
+              <button class="k kc" data-k="a"><b>A</b><span><em>left</em><em>yaw +</em></span></button>
+              <button class="k kc" data-k="s"><b>S</b><span><em>back</em><em>pitch −</em></span></button>
+              <button class="k kc" data-k="d"><b>D</b><span><em>right</em><em>yaw −</em></span></button>
+            </div>
+            <div class="kside">
+              <button class="k" data-k="shift" title="Hold Shift: the keys rotate">Shift: rotate</button><button class="btn" id="home">Home</button>
+              <button class="k" data-k="[">[ open</button><button class="k" data-k="]">] close</button>
+            </div>
+          </div>
+          <div class="owner" id="owner"><i></i><span id="owner-txt">You have the arm</span></div>
+          <div class="muted" id="jog-err" hidden style="color:#B3261E;font-size:12px;padding:2px 0"></div>
+          <div class="pose" id="pose"></div>
+        </div>
+        <div class="tele" data-body="gz" hidden>
+          <div class="vrow"><span class="muted">State</span><b id="pl-state">Ready</b></div>
+          <div class="vrow"><span class="muted">Planning Groups</span><button class="k on" style="height:24px" aria-pressed="true">arm</button></div>
+          <div class="vrow"><label class="muted" for="pl-preset">Target preset</label><select id="pl-preset"><option>Select preset...</option><option>Current</option></select></div>
+          <div class="vrow"><span class="muted">Feasibility</span><code id="pl-feas">unknown</code></div>
+          <div class="vrow"><label class="muted" for="pl-speed">Next plan speed</label><span style="display:flex;gap:6px;align-items:center;min-width:0"><input type="range" id="pl-speed" min="0.05" max="1" step="0.05" value="1" style="min-width:0;flex:1 1 60px"><span class="mono" id="pl-speed-v">1.00</span></span></div>
+          <div class="vrow"><label class="muted" for="pl-mode">Planning mode</label><select id="pl-mode"><option value="joint">Joint space</option><option value="cart">Cartesian space</option></select></div>
+          <button class="btn pri" id="pl-plan" disabled>Plan</button>
+          <div class="pbtns"><button class="btn" id="pl-preview" disabled>Preview</button><button class="btn" id="pl-exec" disabled>Execute</button><button class="btn" id="pl-cancel">Cancel</button><button class="btn" id="pl-clear">Clear plan</button></div>
+          <details class="jc"><summary>Joint Control</summary><div id="pl-joints"></div></details>
+        </div>
+        <div class="tele" data-body="vr" hidden>
+          <div id="vr-off" style="display:flex;flex-direction:column;gap:8px">
+            <span class="muted">Headset teleop is off for this project. Turning it on restarts the project with DimOS's WebXR teleop.</span>
+            <button class="btn pri" id="vr-start" style="align-self:flex-start">Turn on headset teleop</button>
+          </div>
+          <div id="vr-wait" hidden style="display:flex;flex-direction:column;gap:8px">
+            <span class="muted">Open this in the headset's browser</span>
+            <div class="url" id="vr-url"></div>
+            <span class="muted" id="vr-alt"></span>
+            <div class="owner" id="vr-state"><i></i><span id="vr-state-txt">Waiting for a headset</span></div>
+            <div class="map"><span>Grip</span><span>hold to move and rotate</span><span>Trigger</span><span>gripper</span><span>B</span><span>start or stop an episode</span><span>Y</span><span>discard it</span></div>
+            <button class="btn quiet" id="vr-stop" style="align-self:flex-start">Turn off</button>
+          </div>
+        </div>
+      </div>
+    </section>
+    <section class="panel" data-id="agent" data-title="Agent">
+      <div class="ph"><span class="t">Agent</span><span class="s" id="agent-state">idle</span><span class="sp"></span></div>
+      <form class="keyask" id="keyask">
+        <b>The agent is off</b>
+        <span class="muted" id="key-why">This project has no API key. Paste one to use the agent. It stays on this machine.</span>
+        <input type="password" id="key-in" placeholder="sk-…" aria-label="API key" autocomplete="off">
+        <button class="btn pri" type="submit">Start the agent</button>
+        <span class="muted" id="key-err" hidden>Paste a key first.</span>
+      </form>
+      <div class="rtools" id="calib-need" hidden style="background:#F9EDD4;color:#4E3415"><span style="flex:1 1 160px" id="calib-need-txt">The agent cannot see yet: calibrate the camera first.</span><button class="btn pri" id="calib-need-go" style="height:26px">Calibrate</button></div>
+      <div class="chat" id="chat" aria-live="polite" hidden></div>
+      <div class="sugg" id="sugg" hidden></div>
+      <form class="sayf" id="say" hidden><input id="say-in" type="text" placeholder="Ask or tell the robot" aria-label="Message to the agent" autocomplete="off"><button class="btn pri" type="submit">Send</button></form>
+    </section>
+    <section class="panel" data-id="recs" data-title="Recordings">
+      <div class="ph"><span class="t">Recordings</span><span class="s" id="recs-sub"></span><span class="sp"></span></div>
+      <div class="rtools">
+        <button class="recb" id="rec"><i></i><span id="rec-txt">Record episode</span></button>
+        <button class="btn" id="lr-btn">Export to LeRobot</button>
+        <select id="r-task" aria-label="Show recordings of"><option value="cur">This task</option><option value="all">All tasks</option></select>
+        <select id="r-sort" aria-label="Sort by"><option value="date">Date</option><option value="size">Size</option><option value="duration">Duration</option><option value="name">Name</option></select>
+        <button class="btn quiet" id="cloud-btn"></button>
+        <span class="sp"></span><span class="mono muted" id="r-path" style="font-size:11px"></span>
+      </div>
+      <div class="pb" id="rlist"></div>
+    </section>
+  </div>
+
+  <!-- project -->
+  <div class="scrim" id="setup">
+    <div class="modal" role="dialog" aria-label="Project">
+      <header>
+        <div class="seg2" role="tablist"><button role="tab" id="tab-new" aria-selected="true">New project</button><button role="tab" id="tab-open" aria-selected="false">Open project</button></div>
+        <button class="ib" id="setup-x" aria-label="Close" hidden><svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+      </header>
+      <div class="body" id="pane-new">
+        <div class="two">
+          <div class="fl"><label for="pname">Project name</label><input type="text" id="pname" placeholder="My first project" autocomplete="off"></div>
+          <div class="fl"><label for="goal">What task are you trying to accomplish?</label><input type="text" id="goal" placeholder="Put the block in the bin" autocomplete="off"></div>
+        </div>
+        <div class="fl"><label for="pkey">Agent API key <span>optional</span></label><input type="password" id="pkey" placeholder="Paste a key to use the agent, or add it later" autocomplete="off"></div>
+        <div class="fl"><span class="lab"><span>Arm</span></span><div class="arms" id="arms" role="radiogroup" aria-label="Arm"><div class="arm skel" aria-hidden="true"><div class="pvw"><div class="skbox"></div></div><div class="i"><span class="n skline">&nbsp;</span><span class="d skline short">&nbsp;</span></div></div><div class="arm skel" aria-hidden="true"><div class="pvw"><div class="skbox"></div></div><div class="i"><span class="n skline">&nbsp;</span><span class="d skline short">&nbsp;</span></div></div><div class="arm skel" aria-hidden="true"><div class="pvw"><div class="skbox"></div></div><div class="i"><span class="n skline">&nbsp;</span><span class="d skline short">&nbsp;</span></div></div></div></div>
+        <div class="fl"><span class="lab"><span>Cameras</span><span id="cam-hint"></span></span><div class="arms" id="cams"><div class="arm skel" aria-hidden="true"><div class="pvw"><div class="skbox"></div></div><div class="i"><span class="n skline">&nbsp;</span><span class="d skline short">&nbsp;</span></div></div><div class="arm add skel" aria-hidden="true"></div></div></div>
+      </div>
+      <div class="body" id="pane-open" hidden><div id="plist"><div class="prow skel" aria-hidden="true"><div><b class="skline">&nbsp;</b><div class="meta skline short">&nbsp;</div></div><span></span></div><div class="prow skel" aria-hidden="true"><div><b class="skline">&nbsp;</b><div class="meta skline short">&nbsp;</div></div><span></span></div><div class="prow skel" aria-hidden="true"><div><b class="skline">&nbsp;</b><div class="meta skline short">&nbsp;</div></div><span></span></div></div></div>
+      <footer>
+        <span class="bpn" id="bpn"></span>
+        <div class="prog" id="prog" hidden><div class="st"><span id="prog-st"></span><span class="mono muted" id="prog-t"></span></div><div class="bar"><i id="prog-bar"></i></div></div>
+        <button class="btn" id="launch-again" hidden>Back</button>
+        <button class="btn pri" id="launch">Create project</button>
+      </footer>
+      <div class="logt" id="logt" hidden></div>
+    </div>
+  </div>
+
+  <!-- save episode -->
+  <div class="scrim" id="save" hidden>
+    <div class="modal sm" role="dialog" aria-labelledby="save-h">
+      <header><h2 id="save-h">Save episode</h2></header>
+      <div class="body">
+        <div style="display:grid;grid-template-columns:120px minmax(0,1fr);gap:12px;align-items:start">
+          <img id="save-thumb" alt="Wrist camera at the end of the episode" style="width:120px;aspect-ratio:4/3;object-fit:cover;border-radius:6px;background:var(--view)">
+          <div style="display:flex;flex-direction:column;gap:8px;min-width:0">
+            <div class="fl"><label for="save-name">Name</label><input type="text" id="save-name"></div>
+            <div class="fl"><label for="save-note">Note <span>optional</span></label><input type="text" id="save-note" placeholder="Anything worth remembering about this one"></div>
+          </div>
+        </div>
+        <div class="facts"><div class="fact"><small>Task</small><b id="sv-task" style="font-family:var(--sans)"></b></div><div class="fact"><small>Duration</small><b id="sv-dur"></b></div><div class="fact"><small>Size</small><b id="sv-size"></b></div><div class="fact"><small>Format</small><b>.db</b></div></div>
+        <div class="scrollx"><table class="streams"><thead><tr><th>Sensor or stream</th><th>Type</th><th>Rate</th><th>Messages</th></tr></thead><tbody id="sv-streams"></tbody></table></div>
+        <span class="muted" id="sv-warn" hidden style="color:#A26C21"></span>
+        <span class="mono muted" id="sv-path" style="font-size:11.5px;overflow-wrap:anywhere"></span>
+      </div>
+      <footer><button class="btn quiet" id="save-no">Discard</button><span class="sp"></span><button class="btn" id="save-up" disabled title="Sign in to Dimensional Cloud to upload">Save and upload</button><button class="btn pri" id="save-yes">Save episode</button></footer>
+    </div>
+  </div>
+
+  <!-- export to LeRobot -->
+  <div class="scrim" id="lrx" hidden>
+    <div class="modal sm" role="dialog" aria-labelledby="lrx-h">
+      <header><h2 id="lrx-h">Export to LeRobot</h2></header>
+      <div class="body">
+        <div class="facts"><div class="fact"><small>Task</small><b id="lr-task" style="font-family:var(--sans)"></b></div><div class="fact"><small>Episodes</small><b id="lr-n"></b></div><div class="fact"><small>Duration</small><b id="lr-dur"></b></div><div class="fact"><small>Size</small><b id="lr-size"></b></div></div>
+        <div class="fl"><label for="lr-name">Dataset name</label><input type="text" id="lr-name"></div>
+        <span class="mono muted" id="lr-path" style="font-size:11.5px;overflow-wrap:anywhere"></span>
+        <div class="prog" id="lr-prog" hidden><div class="st"><span id="lr-st"></span></div><div class="bar"><i id="lr-bar"></i></div></div>
+      </div>
+      <footer><button class="btn quiet" id="lr-no">Close</button><span class="sp"></span><button class="btn pri" id="lr-yes">Export dataset</button></footer>
+    </div>
+  </div>
+
+  <!-- calibrate a camera against the arm -->
+  <div class="scrim" id="calib" hidden>
+    <div class="modal sm" role="dialog" aria-labelledby="calib-h">
+      <header><h2 id="calib-h">Calibrate the camera</h2></header>
+      <div class="body">
+        <span id="calib-say"></span>
+        <div class="logt" id="calib-log" style="max-height:150px;border:1px solid var(--line);padding:8px 10px"></div>
+        <div id="calib-result" hidden class="facts" style="grid-template-columns:minmax(0,2fr) minmax(0,1fr)"><div class="fact"><small>Camera pose</small><b id="calib-pose" style="font-family:var(--sans);font-size:12.5px"></b></div><div class="fact"><small>Error</small><b id="calib-err"></b></div></div>
+      </div>
+      <footer><button class="btn quiet" id="calib-no">Close</button><span class="sp"></span><button class="btn" id="calib-go">Start</button><button class="btn pri" id="calib-use" hidden>Use this calibration</button></footer>
+    </div>
+  </div>
+
+  <!-- leave the project -->
+  <div class="scrim" id="leave" hidden>
+    <div class="modal sm" role="dialog" aria-labelledby="leave-h">
+      <header><h2 id="leave-h">Leave this project?</h2></header>
+      <div class="body"><span id="leave-say"></span></div>
+      <footer><span class="sp"></span><button class="btn" id="leave-no">Stay in project</button><button class="btn pri" id="leave-yes">Leave project</button></footer>
+    </div>
+  </div>
+
+  <!-- real hardware -->
+  <div class="scrim" id="sheet" hidden>
+    <div class="modal sm" role="dialog" aria-labelledby="sheet-h" style="border-color:var(--real)">
+      <header><h2 id="sheet-h">Switch to real hardware</h2></header>
+      <div class="body"><span>The Seeed B601-DM on your desk will move. Clear its workspace and keep a hand near E-STOP.</span>
+        <button class="hold" id="hold"><i id="hold-fill"></i><span>Press and hold to switch</span></button></div>
+      <footer><span class="sp"></span><button class="btn" id="stay">Stay in simulation</button></footer>
+    </div>
+  </div>
+</div>
+
+
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/TransformControls.js"></script>
+<script src="app.js"></script>
+<script src="recs.js"></script>
+<script src="agent.js"></script>
+<script src="planner.js"></script>
+<script src="cloud.js"></script>
+<script src="headset.js"></script>
+<script src="calibrate.js"></script>
+<script src="layers.js"></script>
+<script type="module" src="bus.js"></script>
+</body>
+</html>

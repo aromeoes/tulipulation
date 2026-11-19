@@ -1,0 +1,243 @@
+"""The blueprint generator: a project (arm, cameras, mounts, task) becomes a DimOS blueprint.
+
+Everything here is stock DimOS, composed per project: the control coordinator with the
+twist jog, trajectory, gripper and operator-hold tasks; MujocoSimModule with the bench and
+the arm; the stock planner (ManipulationModule) and its skills; and, by feature flag, the
+perception and pick stack, the episode recorder and the agent.
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+from typing import Any
+
+from dimos.control.components import HardwareComponent, HardwareType
+from dimos.control.coordinator import TaskConfig
+from dimos.control.tasks.operator_hold_task.operator_hold_task import operator_hold_task
+from dimos.control.tasks.trajectory_task.trajectory_task import joint_trajectory_task
+from dimos.core.coordination.blueprints import Blueprint, autoconnect
+from dimos.manipulation.manipulation_skills import ManipulationSkills
+from dimos.robot.manipulators.common.coordinators import ArmTwistCoordinator
+from dimos.robot.manipulators.common.topics import EEF_TWIST_TASK_NAME
+from tulipulation import arms, bench, mounts
+from tulipulation.bench_sim import BenchSim
+from tulipulation.primer import Primer
+from tulipulation.planner import PlannerDoor
+
+#: What a project turns on unless it says otherwise.
+DEFAULT_FEATURES = {"perception": True, "recorder": True, "agent": True}
+#: DimOS's default MCP port (9990) may belong to another DimOS on this machine.
+MCP_PORT = 9995
+#: The WebXR teleop page (DimOS's default 8443 is taken on this machine).
+HEADSET_PORT = 8453
+
+
+def build(project: dict[str, Any]) -> Blueprint:
+    """The simulated bench for `project` (see tulipulation.project for its fields)."""
+    os.environ.setdefault("MUJOCO_GL", "egl")
+    bench.build_tag()
+    features = {**DEFAULT_FEATURES, **(project.get("features") or {})}
+    arm = arms.spec(project.get("arm") or "b601")
+    cameras = mounts.resolve(arm.arm, list(project.get("cameras") or []))
+    tasks = [
+        # Twist jog preempts a planned trajectory and lets go 0.3 s after the last twist.
+        TaskConfig(
+            name=EEF_TWIST_TASK_NAME,
+            type="eef_twist",
+            joint_names=arm.arm_joints,
+            priority=20,
+            params={"robot_model": arm.model, "target_frame": arm.tip_frame},
+        ),
+        joint_trajectory_task(arm.arm_joints, priority=10),
+        arm.gripper_task,
+        # The e-stop latch the DimOS demos use: set_estop + this task's acknowledge.
+        operator_hold_task(),
+    ]
+    hardware = HardwareComponent(
+        hardware_id="arm",
+        hardware_type=HardwareType.MANIPULATOR,
+        joints=[*arm.arm_joints, arm.gripper_joint],
+        adapter_type="sim_mujoco",  # attaches to the MujocoSimModule below: no real device
+    )
+    remappings: list[tuple[Any, str, str]] = []
+    coordinator = ArmTwistCoordinator
+    headset: list[Blueprint] = []
+    if features.get("headset"):
+        # Headset teleop as DimOS's teleop-webxr-* blueprints do it: ArmTeleopModule serves the WebXR page
+        # (https, HEADSET_PORT, /teleop) and publishes the right controller's pose; the coordinator's teleop_ik
+        # task follows it while the grip is held (it preempts the keyboard jog and planned moves). The trigger
+        # drives the same gripper stream the keyboard uses; the buttons go to the episode monitor (B, Y).
+        from dimos.robot.manipulators.common.blueprints import teleop_ik_task
+        from dimos.teleop.webxr.extensions import ArmTeleopModule
+        from tulipulation.headset import BenchTeleopCoordinator
+
+        coordinator = BenchTeleopCoordinator
+        tasks.insert(
+            0,
+            teleop_ik_task(
+                hardware,
+                robot_model=arm.model,
+                bindings=[{"hand": "right", "target_frame": arm.tip_frame}],
+                name="teleop_arm",
+                joint_names=arm.arm_joints,
+                priority=30,
+            ),
+        )
+        headset = [ArmTeleopModule.blueprint(server_port=HEADSET_PORT)]
+        remappings = [
+            (ArmTeleopModule, "right_controller_output", "right_cartesian_command"),
+            (ArmTeleopModule, "right_gripper_command", "gripper_command"),
+        ]
+    parts: list[Blueprint] = [
+        coordinator.blueprint(
+            instance_name="ControlCoordinator", hardware=[hardware], tasks=tasks
+        ),
+        *headset,
+        # DimOS's MuJoCo module, publishing every camera of the project (see bench_sim.py).
+        BenchSim.blueprint(
+            instance_name="MujocoSimModule",
+            scene_xml=str(bench.write_scene(cameras, arm=arm.arm)),
+            robot_mjcf=str(bench.write_arm(arm.arm, cameras)),
+            robot_meshdir=str(bench.arm_meshdir(arm.arm)),
+            spawn_z=bench.MOUNT_Z[arm.arm],
+            headless=True,
+            dof=len(arm.arm_joints),
+            camera_name=bench.CAMERA_NAMES[0],
+            extra_cameras=[bench.CAMERA_NAMES[i] for i in range(1, len(cameras))],
+            enable_color=bool(cameras),
+            enable_depth=bool(cameras),
+            fps=30,  # DimOS's dataset preparation wants 30 Hz pictures
+            base_frame_id="world",  # the simulator's own camera pose, in the planning frame
+            reset_joint_positions=list(arm.ready_joints),
+            tracked_bodies=bench.tracked(bench.layout_for(arm.arm)),
+        ),
+        Primer.blueprint(),
+        # The stock planner, with JSON RPCs over its operator facade for the app's Planner tab.
+        PlannerDoor.blueprint(
+            instance_name="ManipulationModule",
+            gripper_tasks={"manipulator": arm.gripper_task.name},
+            model=arm.model,
+            planning_timeout=10.0,
+            visualization={"backend": "none"},
+            world_frame="world",
+            trajectory_parametrization={"backend": "simple_trapezoid"},
+        ),
+        ManipulationSkills.blueprint(),
+    ]
+    # Where each camera is, for perception: its calibration once it has one, its mount's numbers until then.
+    from tulipulation.camera_pose import CameraPoses
+    from tulipulation.hand_eye import HandEyeCalibration
+
+    poses, calibrated = [], bool(cameras)
+    for index, camera in enumerate(cameras):
+        name = bench.CAMERA_NAMES[index]
+        gripper = camera["mount"].get("parent") == "gripper"
+        known = camera.get("calibration") or {}
+        if known.get("ok") and known.get("parent") == (arm.tip_frame if gripper else "world"):
+            translation, rotation = known["translation_xyz"], known["rotation_xyzw"]
+        else:
+            calibrated = False
+            translation, rotation = mounts.optical_in_hand(arm.arm, camera["mount"]) if gripper else mounts.optical_in_world(camera["mount"])
+        for frame in (f"{name}_color_optical_frame", f"{name}_depth_optical_frame"):
+            poses.append({"frame": frame, "parent": arm.tip_frame if gripper else "world", "translation_xyz": list(translation), "rotation_xyzw": list(rotation)})
+    if cameras:
+        parts += [
+            CameraPoses.blueprint(cameras=poses),
+            HandEyeCalibration.blueprint(hand_frame=arm.tip_frame, tag_position=bench.TAG_POSITION, marker_length_m=bench.TAG_SIZE_M, arm=arm.arm),
+        ]
+    # Skills that act on what the camera sees (scan, pick, place) exist only once every camera is calibrated.
+    # `trust_mount` (set by the app's server: yes for a simulated project unless it switched it off): in simulation
+    # the mount's numbers are where the camera is, so the project sees with them until a calibration replaces them.
+    # Real hardware always needs the calibration.
+    sees = bool(features["perception"] and cameras and (calibrated or project.get("trust_mount")))
+    seeing = project.get("perception") or {}
+    if cameras:
+        from tulipulation.preview import PicturePreview
+
+        # JPEG copies of the camera pictures for the page (preview.py)
+        parts.append(PicturePreview.blueprint())
+    if sees:
+        from dimos.manipulation.grasping.heuristic_grasp import HeuristicGraspModule
+        from dimos.manipulation.pick_and_place_module import PickAndPlaceModule
+        from dimos.perception.experimental.object_scene_registration import (
+            ObjectSceneRegistrationModule,
+        )
+
+        from tulipulation.grasp_preview import GraspPreview
+        from tulipulation.scene_facts import SceneFacts
+
+        parts += [
+            GraspPreview.blueprint(),
+            # where the scanned objects are, as a read-only skill for the agent (scene_facts.py)
+            SceneFacts.blueprint(),
+            PickAndPlaceModule.blueprint(planning_frame="world", robot=arm.model),
+            # DimOS's stock grasp provider, aimed with the arm's gripper measurements.
+            HeuristicGraspModule.blueprint(**arm.grasp_aim),
+            # DimOS's simulation settings (dimos/robot/manipulators/xarm/blueprints/grasp.py).
+            ObjectSceneRegistrationModule.blueprint(
+                target_frame="world",
+                **({"prompt_mode": seeing["prompt_mode"]} if seeing.get("prompt_mode") else {}),
+                detector_backend=seeing.get("detector") or "owlv2",
+                segmentation_backend=seeing.get("segmenter") or "yolo",
+                detector_confidence=float(seeing.get("detector_confidence") or 0.07),
+                segmentation_confidence=float(seeing.get("segmentation_confidence") or 0.05),
+                distance_threshold=0.05,
+                detect_on_request=True,
+                # DimOS's own filter: nothing whose centre is further than this from the arm's base is an object.
+                # At confidence 0.07 the detector sometimes boxes the whole picture as "cube" (a "cube" 2.7 m wide,
+                # centred 0.9 m away under the table), and the agent then sees two cubes and asks which one.
+                max_distance=float(seeing.get("max_distance") or 0.8),
+                min_detections_for_permanent=1,
+            ),
+        ]
+    if features["agent"] and os.environ.get("OPENAI_API_KEY"):
+        # As DimOS's own agentic manipulation blueprints: the MCP server exposes every skill of the
+        # blueprint, the agent uses them; `dimos humancli` (and the app's chat) talk to that agent.
+        from dimos.agents.agent import Agent
+        from dimos.agents.mcp.mcp_server import McpServer
+        from tulipulation.agent_chat import AgentChat
+        from tulipulation.prompts import system_prompt
+
+        parts += [
+            McpServer.blueprint(port=MCP_PORT),
+            Agent.blueprint(system_prompt=system_prompt(arm, sees=sees, cameras=len(cameras), watch=bool(features.get("watch")))),
+            AgentChat.blueprint(objects={name: entry["label"] for name, entry in bench.CATALOG.items()}, bin_inner=[list(bench.BIN_INNER[0]), list(bench.BIN_INNER[1])]),
+        ]
+        if features.get("watch") and cameras:
+            # DimOS's skills that watch the camera: look_out_for / stop_looking_out (a local moondream model,
+            # loaded when first asked) and query (TemporalMemory, which asks OpenAI about the picture every
+            # stride, so it costs while the project runs: a project turns it on itself).
+            from dimos.perception.experimental.perceive_loop_skill import PerceiveLoopSkill
+            from dimos.perception.experimental.temporal_memory.temporal_memory import TemporalMemory
+
+            parts += [
+                PerceiveLoopSkill.blueprint(detection_model="moondream"),
+                TemporalMemory.blueprint(
+                    window_s=4.0, stride_s=20.0, max_frames_per_window=2, summary_interval_s=120.0,
+                    enable_distance_estimation=False, use_clip_filtering=False, new_memory=True, visualize=False,
+                    # beside the session folder: the recorder makes that one itself and wants it new
+                    db_dir=project["session_dir"] + "-memory" if project.get("session_dir") else None,
+                ),
+            ]
+    if features["recorder"] and project.get("session_dir"):
+        from dimos.imitation.collection.episode_monitor import EpisodeMonitorModule
+        from tulipulation.recorder import bench_recorder
+
+        # The recorder goes first so it stops after the producers.
+        parts = [
+            bench_recorder(
+                [*arm.arm_joints, arm.gripper_joint],
+                Path(project["session_dir"]),
+                robot_type=arm.robot_type,
+                cameras=len(cameras),
+            ),
+            EpisodeMonitorModule.blueprint(
+                instance_name="episodes", task=project.get("task") or "Task"
+            ),
+            *parts,
+        ]
+    blueprint = autoconnect(*parts)
+    if remappings:
+        blueprint = blueprint.remappings(remappings)
+    return blueprint.global_config(n_workers=6)

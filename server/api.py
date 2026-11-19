@@ -1,0 +1,656 @@
+"""The app's own API (under api/): the project store and what the page cannot do itself."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import threading
+import time
+import subprocess
+import uuid
+
+import episodes as ep
+import hardware
+
+BLUEPRINT = "tulipulation.project"
+#: The zenoh domain of every simulated run: its streams live under dimos-domains/<this>/,
+#: apart from the un-domained streams a real stack on the same machine would use.
+SIM_DOMAIN = "tulipulation-sim"
+
+
+class ApiError(Exception):
+    def __init__(self, status: int, message: str) -> None:
+        super().__init__(message)
+        self.status, self.message = status, message
+
+
+@dataclass
+class Raw:
+    body: bytes
+    content_type: str
+
+
+class Config:
+    data_dir: Path = Path(".")
+    desktop_url: str = ""
+    dimos_dir: str | None = None
+    dimos_python: str | None = None
+
+
+CONFIG = Config()
+_lock = threading.RLock()
+
+
+def configure(data_dir: Path, desktop_url: str, dimos_dir: str | None, dimos_python: str | None) -> None:
+    CONFIG.data_dir, CONFIG.desktop_url = Path(data_dir), desktop_url.rstrip("/")
+    CONFIG.dimos_dir, CONFIG.dimos_python = dimos_dir, dimos_python
+    (CONFIG.data_dir / "projects").mkdir(parents=True, exist_ok=True)
+
+
+def state_dir() -> Path:
+    """Where the blueprint process looks for the active project (tulipulation.project)."""
+    return Path(os.environ.get("TULIPULATION_STATE") or Path.home() / ".local/state/tulipulation")
+
+
+# ───────── catalog ─────────
+# `tcp` is the planning tip the blueprint gives each arm (tulipulation/arms.py), for the page's pose readout;
+# `mount_z` the height of the arm's origin above the table; `gripper_joint` the coordinator's gripper joint.
+ARMS = [
+    {"id": "b601", "name": "Seeed B601-DM", "model": "b601", "sim": True, "mount_z": 0.0,
+     "tcp": {"link": "link6", "xyz": [0.0, 0.0, 0.15539], "rpy": [0.0, 0.0, 0.0]}, "gripper_joint": "arm/finger_left", "dof": 6,
+     # the B601's first three joints turn at 0.2 rad/s at most: a slower jog stays on its axis (docs/build-notes.md)
+     "jog": {"lin": 0.025, "ang": 0.3}},
+    {"id": "xarm7", "name": "UFACTORY xArm7", "model": "xarm7", "sim": True, "mount_z": 0.0,
+     "tcp": {"link": "link_tcp", "xyz": [0.0, 0.0, 0.0], "rpy": [0.0, 0.0, 0.0]}, "gripper_joint": "arm/gripper", "gripper_asset": "drive_joint", "dof": 7, "jog": {"lin": 0.06, "ang": 0.5}},
+    {"id": "openyam", "name": "OpenYAM", "model": "openyam", "sim": True, "mount_z": 0.0764,
+     "tcp": {"link": "tcp", "xyz": [0.0, 0.0, 0.0], "rpy": [0.0, 0.0, 0.0]}, "gripper_joint": "arm/joint7", "dof": 6, "jog": {"lin": 0.05, "ang": 0.5}},
+]
+#: The bench as tulipulation/bench.py builds it (kept in step by tests/stories/test_slice4.py).
+SCENE = {
+    # body name in the simulator -> what the app calls it and its shape for the 3D view (metres)
+    "objects": {
+        "block35": {"label": "block", "box": [0.035, 0.035, 0.035], "color": [0.11, 0.23, 1.0]},
+        "box_tall": {"label": "box", "box": [0.060, 0.040, 0.045], "color": [0.505, 0.341, 0.153]},
+        "can_small": {"label": "can", "cylinder": [0.0165, 0.061], "color": [0.78, 0.10, 0.10]},
+    },
+    "bin_centre": [0.17, 0.0],
+    "bin_inner": [[0.092, 0.248], [-0.100, 0.100]],
+    "tag": {"position": [0.17, -0.21, 0.001], "size": 0.06},
+    # what the agent stories ask for first: the block, which DimOS's stock pick skill takes with every arm
+    "pick_target": {"body": "block35", "say": "block"},
+}
+WRIST_MOUNT = {
+    "b601": {"parent": "gripper", "fwd": -10.5, "left": -7.5, "up": 0.0, "tilt": 0.0, "pan": 20.0, "roll": 0.0},
+    "xarm7": {"parent": "gripper", "fwd": -17.2, "left": 0.0, "up": 5.0, "tilt": 0.0, "pan": 0.0, "roll": 0.0},
+    "openyam": {"parent": "gripper", "fwd": -7.0, "left": 0.0, "up": 7.0, "tilt": 15.0, "pan": 0.0, "roll": 0.0},
+}
+TABLE_MOUNTS = [
+    {"parent": "table", "fwd": 95, "left": 0, "up": 42, "tilt": 30, "pan": 180, "roll": 0},
+    {"parent": "table", "fwd": 95, "left": 0, "up": 42, "tilt": 30, "pan": 180, "roll": 0},
+    {"parent": "table", "fwd": 30, "left": 70, "up": 40, "tilt": 28, "pan": -90, "roll": 0},
+    {"parent": "table", "fwd": 28, "left": 0, "up": 95, "tilt": 90, "pan": 0, "roll": 0},
+]
+
+
+def default_mount(arm: str, index: int) -> dict:
+    return dict(WRIST_MOUNT.get(arm, WRIST_MOUNT["b601"])) if index == 0 else dict(TABLE_MOUNTS[min(index, 3)])
+
+
+CAMERAS = [
+    {"id": "oak", "name": "OAK-D S2", "model": "oak-d-s2"},
+    {"id": "d435i", "name": "RealSense D435i", "model": "d435i"},
+    {"id": "d405", "name": "RealSense D405", "model": "d405"},
+    {"id": "gemini2", "name": "Orbbec Gemini 2", "model": "gemini2"},
+    {"id": "uvc", "name": "USB camera", "model": "uvc32"},
+    {"id": "other", "name": "Other camera", "model": None},
+]
+
+
+# ───────── projects ─────────
+def slug(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-") or "project"
+
+
+def _project_file(project_id: str) -> Path:
+    if not re.fullmatch(r"[a-z0-9-]{1,80}", project_id):
+        raise ApiError(404, f"no project {project_id}")
+    return CONFIG.data_dir / "projects" / project_id / "project.json"
+
+
+def load_project(project_id: str) -> dict:
+    path = _project_file(project_id)
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError):
+        raise ApiError(404, f"no project {project_id}") from None
+
+
+def save_project(project: dict) -> dict:
+    path = _project_file(project["id"])
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(project, indent=1))
+    tmp.replace(path)
+    return project
+
+
+def trust_mount(project: dict) -> bool:
+    """Whether a project may see with its cameras where their mounts say they are, before any calibration.
+
+    Every project runs in simulation today, where the mount's numbers are exactly where the simulated camera is
+    (measured: the same detections, position error and pick success as after calibrating), so the default is yes.
+    A project can switch it off (`trust_mount: false`); a project on real hardware must not have it.
+    """
+    return bool(project.get("trust_mount", True))
+
+
+def public(project: dict) -> dict:
+    """A project as the page sees it: everything but the key itself."""
+    out = {key: value for key, value in project.items() if key != "api_key"}
+    out["has_key"] = bool(_read_key(project["id"]))
+    out["trust_mount"] = trust_mount(project)
+    out["episodes"] = len(load_episodes(project["id"]))
+    return out
+
+
+def list_projects() -> list[dict]:
+    out = []
+    for path in sorted((CONFIG.data_dir / "projects").glob("*/project.json")):
+        try:
+            out.append(public(json.loads(path.read_text())))
+        except (OSError, ValueError):
+            continue
+    out.sort(key=lambda p: p.get("opened_at") or p.get("created_at") or 0, reverse=True)
+    return out
+
+
+def create_project(body: dict) -> dict:
+    name = str(body.get("name") or "").strip() or "My first project"
+    arm = body.get("arm") or "b601"
+    if arm not in {a["id"] for a in ARMS}:
+        raise ApiError(400, f"unknown arm {arm}")
+    cameras = body.get("cameras")
+    if cameras is None:
+        cameras = [{"type": "oak"}]
+    known = {c["id"] for c in CAMERAS}
+    for camera in cameras:
+        if camera.get("type") not in known:
+            raise ApiError(400, f"unknown camera {camera.get('type')}")
+    if len(cameras) > 4:
+        raise ApiError(400, "a project has at most 4 cameras")
+    with _lock:
+        base, project_id, n = slug(name), slug(name), 1
+        while _project_file(project_id).exists():
+            n += 1
+            project_id = f"{base}-{n}"
+        task = str(body.get("task") or "").strip() or "Put the block in the bin"
+        project = {
+            "id": project_id,
+            "name": name,
+            "arm": arm,
+            "cameras": [{"type": c["type"], "mount": c.get("mount") or default_mount(arm, i), "calibration": c.get("calibration")} for i, c in enumerate(cameras)],
+            "tasks": [{"id": uuid.uuid4().hex[:8], "name": task}],
+            "task": 0,
+            "poses": [],
+            "created_at": time.time(),
+            "opened_at": time.time(),
+        }
+        save_project(project)
+    if str(body.get("api_key") or "").strip():
+        _write_key(project_id, str(body["api_key"]).strip())
+    return public(project)
+
+
+def update_project(project_id: str, body: dict) -> dict:
+    with _lock:
+        project = load_project(project_id)
+        for key in ("name", "cameras", "tasks", "task", "poses", "layout", "calibration", "headset", "watch", "trust_mount", "perception"):
+            if key in body:
+                project[key] = body[key]
+        save_project(project)
+    return public(project)
+
+
+def check_key(key: str) -> bool | None:
+    """Ask OpenAI whether it accepts the key (its model list: no tokens are spent). True: yes. False: it said
+    no (401 or 403). None: it could not be asked (no network), so the key is kept unchecked."""
+    import urllib.error
+    import urllib.request
+
+    request = urllib.request.Request("https://api.openai.com/v1/models", headers={"Authorization": f"Bearer {key}"})
+    try:
+        with urllib.request.urlopen(request, timeout=10) as answer:
+            return answer.status == 200
+    except urllib.error.HTTPError as error:
+        return False if error.code in (401, 403) else None
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError):
+        return None
+
+
+# The agent's API key: one file per project, mode 0600, never sent back to the page.
+def _key_file(project_id: str) -> Path:
+    return _project_file(project_id).parent / "agent-key"
+
+
+def _read_key(project_id: str) -> str:
+    try:
+        return _key_file(project_id).read_text().strip()
+    except OSError:
+        return ""
+
+
+def _write_key(project_id: str, key: str) -> None:
+    path = _key_file(project_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as handle:
+        handle.write(key)
+
+
+def activate(project_id: str, body: dict) -> dict:
+    """Write the project where the blueprint reads it; answer what to hand the Launcher."""
+    with _lock:
+        project = load_project(project_id)
+        project["opened_at"] = time.time()
+        save_project(project)
+    tasks = project.get("tasks") or [{"name": "Task"}]
+    task = tasks[min(int(project.get("task") or 0), len(tasks) - 1)]
+    # the recorder's session: one new folder per launch; older sessions are only scratch (episodes are cut out of
+    # them into the recordings folder when saved), so they go
+    sessions = CONFIG.data_dir / "sessions"
+    if sessions.exists():
+        shutil.rmtree(sessions, ignore_errors=True)
+    session_dir = sessions / project["id"] / time.strftime("%Y%m%d-%H%M%S")
+    session_dir.parent.mkdir(parents=True, exist_ok=True)
+    active = {
+        "session_dir": str(session_dir),
+        # where the blueprint process reads the agent's key from (never the key itself)
+        "key_file": str(_key_file(project["id"])) if _read_key(project["id"]) else None,
+        "id": project["id"],
+        "name": project["name"],
+        "arm": project["arm"],
+        "cameras": [{**c, "mount": c.get("mount") or default_mount(project["arm"], i)} for i, c in enumerate(project["cameras"])],
+        "task": task["name"],
+        "features": {"headset": bool(project.get("headset")), "watch": bool(project.get("watch")), **(body.get("features") or {})},
+        # see with the mount's numbers before any calibration (the default in simulation), and which detector and
+        # segmenter DimOS's scene registration uses (a project setting)
+        "trust_mount": trust_mount(project),
+        "perception": project.get("perception") or {},
+    }
+    directory = state_dir()
+    directory.mkdir(parents=True, exist_ok=True)
+    tmp = directory / "active-project.tmp"
+    tmp.write_text(json.dumps(active, indent=1))
+    tmp.replace(directory / "active-project.json")
+    return {
+        "blueprint": BLUEPRINT,
+        "domain": SIM_DOMAIN,
+        "config": {
+            "global": {"viewer": "none", "simulation": "mujoco", "zenoh_domain": SIM_DOMAIN},
+            "modules": {},
+        },
+        "project": public(project),
+    }
+
+
+# ───────── episodes ─────────
+def _episodes_file(project_id: str) -> Path:
+    return _project_file(project_id).parent / "episodes.json"
+
+
+def load_episodes(project_id: str) -> list[dict]:
+    try:
+        return json.loads(_episodes_file(project_id).read_text())["episodes"]
+    except (OSError, ValueError, KeyError):
+        return []
+
+
+def save_episodes(project_id: str, items: list[dict]) -> None:
+    path = _episodes_file(project_id)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps({"episodes": items}, indent=1))
+    tmp.replace(path)
+
+
+def session_db() -> Path:
+    try:
+        active = json.loads((state_dir() / "active-project.json").read_text())
+        path = Path(active["session_dir"]) / "recording.db"
+    except (OSError, ValueError, KeyError):
+        raise ApiError(409, "no recorder session: the project is not running") from None
+    if not path.exists():
+        raise ApiError(409, "the recorder has not written anything yet")
+    return path
+
+
+def _recordings() -> Path:
+    try:
+        return ep.recordings_dir(CONFIG.desktop_url)
+    except Exception as error:
+        raise ApiError(502, f"the dimos gateway did not say where recordings go ({error})") from None
+
+
+def episode_view(project: dict, item: dict, root: Path | None = None) -> dict:
+    root = root or _recordings()
+    path = root / item["file"]
+    out = dict(item)
+    out["path"] = str(path)
+    out["exists"] = path.exists()
+    out["size"] = path.stat().st_size if out["exists"] else 0
+    return out
+
+
+def list_episodes(project_id: str) -> dict:
+    project = load_project(project_id)
+    root = _recordings()
+    return {"dir": str(root / ep.slug(project["name"])), "episodes": [episode_view(project, item, root) for item in load_episodes(project_id)]}
+
+
+def preview_episode(body: dict) -> dict:
+    """What an episode that started at `start` and ends now would save, read from the recorder's session."""
+    start = float(body.get("start") or 0)
+    end = float(body.get("end") or ep.now())
+    if not start or end <= start:
+        raise ApiError(400, "an episode needs a start before its end")
+    time.sleep(0.6)  # let the recorder commit the last messages
+    info = ep.stats(session_db(), start, end)
+    info["warnings"] = ep.warnings_of(info)
+    return info
+
+
+def create_episode(project_id: str, body: dict) -> dict:
+    project = load_project(project_id)
+    start, end = float(body.get("start") or 0), float(body.get("end") or 0)
+    if not start or end <= start:
+        raise ApiError(400, "an episode needs a start before its end")
+    tasks = project.get("tasks") or []
+    task = next((t for t in tasks if t.get("id") == body.get("task_id")), None)
+    if task is None:
+        raise ApiError(400, "the episode's task is not one of this project's tasks")
+    with _lock:
+        items = load_episodes(project_id)
+        number = 1 + sum(1 for item in items if item["task_id"] == task["id"])
+        name = str(body.get("name") or "").strip() or f"Episode {number}"
+        root = _recordings()
+        folder = ep.slug(project["name"])
+        base = f"{ep.slug(task['name'])[:48]}--{ep.slug(name)[:48]}"
+        file, n = f"{folder}/{base}.db", 1
+        while (root / file).exists():
+            n += 1
+            file = f"{folder}/{base}-{n}.db"
+        time.sleep(ep.PAD + 0.35)  # the recorder commits in batches: wait for the moments after the end
+        ep.cut(session_db(), root / file, start, end, task["name"])
+        info = ep.stats(root / file)
+        item = {
+            "id": ep.new_id(), "task_id": task["id"], "task": task["name"], "name": name, "note": str(body.get("note") or "").strip(),
+            "file": file, "start": start, "end": end, "duration": end - start, "created": ep.now(),
+            "streams": [{k: s[k] for k in ("name", "type", "count", "rate", "bytes")} for s in info["streams"]],
+            "warnings": ep.warnings_of({**info, "duration": end - start}),
+        }
+        items.append(item)
+        save_episodes(project_id, items)
+    return episode_view(project, item, root)
+
+
+def _find_episode(project_id: str, episode_id: str) -> tuple[list[dict], dict]:
+    items = load_episodes(project_id)
+    for item in items:
+        if item["id"] == episode_id:
+            return items, item
+    raise ApiError(404, f"no episode {episode_id}")
+
+
+def update_episode(project_id: str, episode_id: str, body: dict) -> dict:
+    project = load_project(project_id)
+    with _lock:
+        items, item = _find_episode(project_id, episode_id)
+        root = _recordings()
+        if "note" in body:
+            item["note"] = str(body["note"] or "").strip()
+        new_name = str(body.get("name") or "").strip()
+        if new_name and new_name != item["name"]:
+            folder = ep.slug(project["name"])
+            base = f"{ep.slug(item['task'])[:48]}--{ep.slug(new_name)[:48]}"
+            file, n = f"{folder}/{base}.db", 1
+            while (root / file).exists():
+                n += 1
+                file = f"{folder}/{base}-{n}.db"
+            if (root / item["file"]).exists():
+                (root / item["file"]).rename(root / file)
+            item["name"], item["file"] = new_name, file
+        save_episodes(project_id, items)
+    return episode_view(project, item, root)
+
+
+def delete_episode(project_id: str, episode_id: str) -> dict:
+    with _lock:
+        items, item = _find_episode(project_id, episode_id)
+        path = _recordings() / item["file"]
+        if path.exists():
+            path.unlink()
+        save_episodes(project_id, [other for other in items if other["id"] != episode_id])
+    return {"ok": True}
+
+
+def duplicate_episode(project_id: str, episode_id: str) -> dict:
+    project = load_project(project_id)
+    with _lock:
+        items, item = _find_episode(project_id, episode_id)
+        root = _recordings()
+        copy = dict(item, id=ep.new_id(), name=item["name"] + " copy", created=ep.now())
+        stem = item["file"][:-3]
+        file, n = f"{stem}-copy.db", 1
+        while (root / file).exists():
+            n += 1
+            file = f"{stem}-copy-{n}.db"
+        shutil.copyfile(root / item["file"], root / file)
+        copy["file"] = file
+        items.append(copy)
+        save_episodes(project_id, items)
+    return episode_view(project, copy, root)
+
+
+def _episode_path(project_id: str, episode_id: str) -> Path:
+    _, item = _find_episode(project_id, episode_id)
+    path = _recordings() / item["file"]
+    if not path.exists():
+        raise ApiError(404, "the episode's file is gone")
+    return path
+
+
+# ───────── jobs: LeRobot export through `dimos imitation prepare` ─────────
+JOBS: dict[str, dict] = {}
+
+
+def datasets_dir() -> Path:
+    return _recordings().parent / "datasets"
+
+
+def export_plan(project_id: str, task_id: str) -> dict:
+    project = load_project(project_id)
+    root = _recordings()
+    items = [episode_view(project, item, root) for item in load_episodes(project_id) if item["task_id"] == task_id]
+    items = [item for item in items if item["exists"]]
+    return {"episodes": len(items), "duration": sum(i["duration"] for i in items), "size": sum(i["size"] for i in items), "dir": str(datasets_dir())}
+
+
+def start_export(project_id: str, body: dict) -> dict:
+    project = load_project(project_id)
+    task_id = body.get("task_id")
+    root = _recordings()
+    chosen = sorted((item for item in load_episodes(project_id) if item["task_id"] == task_id and (root / item["file"]).exists()), key=lambda item: item["start"])
+    files = [root / item["file"] for item in chosen]
+    names = [item["name"] for item in chosen]
+    if not files:
+        raise ApiError(400, "this task has no episodes to export")
+    name = ep.slug(str(body.get("name") or "dataset"))
+    out = datasets_dir() / name
+    if out.exists():
+        raise ApiError(409, f"a dataset named {name} already exists in {datasets_dir()}")
+    if not CONFIG.dimos_dir or not CONFIG.dimos_python:
+        raise ApiError(500, "Desktop did not say where DimOS is")
+    schema = None
+    try:
+        schema = json.loads((session_db().parent / "schema.json").read_text())
+    except (ApiError, OSError, ValueError):
+        stored = _project_file(project_id).parent / "schema.json"
+        if stored.exists():
+            schema = json.loads(stored.read_text())
+    if schema is None:
+        raise ApiError(409, "the recording schema is not known yet: open the project once")
+    job_id = ep.new_id()
+    job = {"id": job_id, "state": "running", "step": "Collecting the episodes", "done": 0, "total": len(files), "log": [], "output": str(out), "error": None, "skipped": [], "exported": 0}
+    JOBS[job_id] = job
+
+    def run() -> None:
+        work = CONFIG.data_dir / "exports" / job_id
+        try:
+            work.mkdir(parents=True)
+            schema["payload"] = "recording.db"
+            (work / "schema.json").write_text(json.dumps(schema, indent=2))
+            ep.merge(files, work / "recording.db")
+            out.parent.mkdir(parents=True, exist_ok=True)
+            dimos = str(Path(CONFIG.dimos_python).parent / "dimos")
+            env = {k: v for k, v in os.environ.items() if k != "DIMOS_APP"}
+            # DimOS's own quality check first: an episode that fails it is left out of the dataset by `prepare`
+            job["step"] = "Checking the episodes (dimos imitation inspect)"
+            checked = subprocess.run([dimos, "imitation", "inspect", str(work), "-v"], cwd=CONFIG.dimos_dir, env=env, capture_output=True, text=True, timeout=1800)
+            text = re.sub(r"\s*\n\s*", " ", checked.stdout)
+            for found in re.finditer(r"ep_(\d+) · (PASS|FAIL)", checked.stdout):
+                index, verdict = int(found.group(1)), found.group(2)
+                if verdict == "FAIL" and index < len(names):
+                    why = re.search(rf"ep_{found.group(1)}: (.*?)(?= ep_\d+ ·|$)", text)
+                    job["skipped"].append({"episode": names[index], "why": (why.group(1).strip() if why else "failed DimOS's quality check")[:300]})
+            job["step"] = "Converting with dimos imitation prepare"
+            process = subprocess.Popen([dimos, "imitation", "prepare", str(work), "--output", str(out)], cwd=CONFIG.dimos_dir, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            assert process.stdout is not None
+            for line in process.stdout:
+                line = line.rstrip()
+                if line:
+                    job["log"].append(line[-400:])
+                    del job["log"][:-200]
+                found = re.search(r"episode[ _](\d+)", line, re.I)
+                if found:
+                    job["done"] = min(len(files), int(found.group(1)) + 1)
+            code = process.wait()
+            if code != 0 or not out.exists():
+                raise RuntimeError(next((l for l in reversed(job["log"]) if "rror" in l), f"dimos imitation prepare ended with code {code}"))
+            try:
+                exported = int(json.loads((out / "meta" / "info.json").read_text())["total_episodes"])
+            except (OSError, ValueError, KeyError):
+                exported = len(files) - len(job["skipped"])
+            job["exported"] = exported
+            job["done"], job["state"] = len(files), "done"
+            job["step"] = f"Exported {exported} of {len(files)} episode" + ("" if len(files) == 1 else "s")
+        except Exception as error:
+            job["state"], job["error"] = "failed", str(error)[:600]
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+
+    threading.Thread(target=run, daemon=True).start()
+    return job
+
+
+HEADSET_PORT = 8453
+
+
+def host_names() -> dict:
+    """Names a headset on the same network can reach this machine by (the Tailscale name first when there is one)."""
+    import socket
+
+    names = []
+    try:
+        status = json.loads(subprocess.run(["tailscale", "status", "--json"], capture_output=True, text=True, timeout=5).stdout)
+        dns = str(status.get("Self", {}).get("DNSName", "")).rstrip(".")
+        if dns:
+            names.append(dns)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    names.append(socket.gethostname())
+    return {"names": names, "headset_port": HEADSET_PORT}
+
+
+# ───────── routes ─────────
+def route(method: str, path: str, query: dict, body: dict):
+    parts = path.split("/") if path else []
+    if parts == ["hardware"] and method == "GET":
+        return hardware.scan()
+    if parts == ["state"] and method == "GET":
+        found = hardware.scan()
+        arms = [{**arm, "found": bool(found["arms"].get(arm["id"], {}).get("found")), "found_how": found["arms"].get(arm["id"], {}).get("how", "")} for arm in ARMS]
+        cameras = [{**camera, "found": bool(found["cameras"].get(camera["id"], {}).get("found")), "found_how": found["cameras"].get(camera["id"], {}).get("how", "")} for camera in CAMERAS]
+        return {"arms": arms, "cameras": cameras, "projects": list_projects(), "blueprint": BLUEPRINT, "domain": SIM_DOMAIN, "scene": SCENE, "wrist_mount": WRIST_MOUNT, "table_mounts": TABLE_MOUNTS,
+                "sim": {"gpu": os.environ.get("TULIP_SIM_MODE") != "software", "camera_hz": float(os.environ.get("TULIP_SIM_CAMERA_HZ") or 30)}}
+    if parts == ["host"] and method == "GET":
+        return host_names()
+    if parts == ["scene"] and method == "GET":
+        return SCENE
+    if parts == ["active"] and method == "GET":
+        try:
+            return json.loads((state_dir() / "active-project.json").read_text())
+        except (OSError, ValueError):
+            return {}
+    if parts == ["projects"]:
+        if method == "GET":
+            return {"projects": list_projects()}
+        if method == "POST":
+            return create_project(body)
+    if parts == ["recording", "preview"] and method == "POST":
+        return preview_episode(body)
+    if len(parts) == 2 and parts[0] == "jobs" and method == "GET":
+        if parts[1] not in JOBS:
+            raise ApiError(404, "no such job")
+        return JOBS[parts[1]]
+    if len(parts) >= 3 and parts[0] == "projects" and parts[2] == "episodes":
+        project_id = parts[1]
+        if len(parts) == 3:
+            if method == "GET":
+                return list_episodes(project_id)
+            if method == "POST":
+                return create_episode(project_id, body)
+        if len(parts) == 4:
+            if method in ("PUT", "PATCH"):
+                return update_episode(project_id, parts[3], body)
+            if method == "DELETE":
+                return delete_episode(project_id, parts[3])
+        if len(parts) == 5 and method == "POST" and parts[4] == "duplicate":
+            return duplicate_episode(project_id, parts[3])
+        if len(parts) == 5 and method == "GET":
+            path = _episode_path(project_id, parts[3])
+            if parts[4] in ("thumb", "frame"):
+                jpeg = ep.jpeg_at(path, t=float(query["t"]) if "t" in query else None, stream=query.get("stream", "color_image"))
+                if jpeg is None:
+                    raise ApiError(404, "no picture in this recording")
+                return Raw(jpeg, "image/jpeg")
+            if parts[4] == "samples":
+                return ep.samples(path, query.get("stream", "coordinator_joint_state"), float(query.get("max_hz", 20)))
+            if parts[4] == "info":
+                return ep.stats(path)
+    if len(parts) == 3 and parts[0] == "projects" and parts[2] == "export":
+        if method == "GET":
+            return export_plan(parts[1], query.get("task_id", ""))
+        if method == "POST":
+            return start_export(parts[1], body)
+    if len(parts) == 2 and parts[0] == "projects":
+        if method == "GET":
+            return public(load_project(parts[1]))
+        if method in ("PUT", "PATCH"):
+            return update_project(parts[1], body)
+    if len(parts) == 3 and parts[0] == "projects" and method == "POST":
+        if parts[2] == "activate":
+            return activate(parts[1], body)
+        if parts[2] == "key":
+            load_project(parts[1])
+            key = str(body.get("api_key") or "").strip()
+            if not key:
+                raise ApiError(400, "paste a key first")
+            checked = check_key(key)
+            if checked is False:
+                raise ApiError(400, "OpenAI did not accept this key. Check that it was copied whole and is still valid.")
+            _write_key(parts[1], key)
+            return {"has_key": True, "checked": bool(checked)}
+    raise ApiError(404, f"no route {method} api/{path}")

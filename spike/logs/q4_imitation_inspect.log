@@ -1,0 +1,35 @@
+Recording · episode_mcap_20261117_162948
+/home/tule/dimos/dim-playground/tulipulation/spike/recordings/episode_mcap_20261
+117_162948/recording.mcap
+
+Episodes  1 saved · 1 discarded · 0 incomplete     
+Quality   FAIL · 0/1 assessed saved episodes passed
+
+  Stream                       Messages  
+  body_poses                   604       
+  camera_info                  10        
+  color_image                  151       
+  coordinator_joint_command    755       
+  coordinator_joint_state      777       
+  depth_image                  151       
+  ee_twist_command             302       
+  gripper_command              2         
+  status                       4         
+  tf                           532       
+
+Reported frames  45 emitted / 150 expected · 0 filled
+Alignment        33.99 ms maximum error              
+
+  Feature                     Rate        Largest gap  
+  observation.images.wrist    15.00 Hz    68.47 ms     
+
+ep_000000 · FAIL · strict
+Reported frames  45 emitted / 150 expected · 0 filled
+Alignment        33.99 ms maximum error              
+
+  Feature                     Rate        Largest gap  
+  observation.images.wrist    15.00 Hz    68.47 ms     
+ep_000000: observation.images.wrist: source rate 15.00Hz is below 28.50Hz; 
+action: cannot resolve coordinator_joint_command.position: JointState is missing
+configured joints: ['arm/finger_left'] at dataset timestamp 1794943794.4444695; 
+fixed-rate target at 1794943794.477803 has no complete aligned sample

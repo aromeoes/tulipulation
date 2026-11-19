@@ -1,0 +1,78 @@
+# A push to the deploy branch puts that commit on the server behind https://tulipulation.dimensional.garden
+# and has Coolify rebuild and restart the app there. The app is down for about 2 minutes on every push.
+#
+# Which branch: the repository variable DEPLOY_BRANCH (Settings, Variables). Pushes to other branches skip the job.
+# Pause: `gh workflow disable deploy-aws.yml`, or empty that variable.
+# No keys are stored in GitHub. The job gets short-lived AWS credentials through OIDC for a role that
+# only this repository and branch can take. The role can do two things: hand the server a one-time SSH
+# key for the user "deploy" (git only), and open a tunnel to the server's port 22. The commit goes there
+# with `git push`; a hook on the server deploys and reports back. Server side and operations: the
+# owner's notes (dimensional-garden/aws/README.md).
+name: Deploy to AWS
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: deploy-aws
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: vars.DEPLOY_BRANCH != '' && github.ref_name == vars.DEPLOY_BRANCH
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: github-deploy-${{ github.run_id }}
+
+      - name: Push the commit to the server and wait for the deployment
+        env:
+          INSTANCE: ${{ vars.DEPLOY_INSTANCE_ID }}
+          HOST_KEY: ${{ vars.DEPLOY_HOST_KEY }}
+          BRANCH: ${{ vars.DEPLOY_BRANCH }}
+        run: |
+          set -euo pipefail
+          if ! command -v session-manager-plugin >/dev/null; then
+            curl -fsSLo /tmp/smp.deb https://s3.amazonaws.com/session-manager-downloads/plugin/latest/ubuntu_64bit/session-manager-plugin.deb
+            sudo dpkg -i /tmp/smp.deb >/dev/null
+          fi
+          umask 077
+          mkdir -p ~/.ssh
+          ssh-keygen -q -t ed25519 -N '' -f ~/.ssh/deploy_once          # lives for this job only
+          printf '%s %s\n' "$INSTANCE" "$HOST_KEY" > ~/.ssh/deploy_known_hosts
+          cat > ~/.ssh/deploy_proxy.sh <<'PROXY'
+          #!/bin/sh
+          # the server accepts the key for 60 seconds, for the user "deploy" only
+          aws ec2-instance-connect send-ssh-public-key --instance-id "$1" --instance-os-user deploy \
+              --ssh-public-key "file://$HOME/.ssh/deploy_once.pub" >/dev/null
+          exec aws ssm start-session --target "$1" --document-name dimensional-garden-ssh
+          PROXY
+          chmod 700 ~/.ssh/deploy_proxy.sh
+          export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/deploy_once -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$HOME/.ssh/deploy_known_hosts -o ServerAliveInterval=30 -o ServerAliveCountMax=10 -o ProxyCommand='$HOME/.ssh/deploy_proxy.sh %h'"
+
+          # The server's copy follows GitHub, also after a rewritten history (hence --force, on that copy only).
+          git push --force "ssh://deploy@$INSTANCE/srv/git/tulipulation.git" "HEAD:refs/heads/$BRANCH" 2>&1 | tee push.log
+          if grep -q "garden-deploy: OK" push.log; then
+            echo "Deployed $(git rev-parse --short HEAD) from $BRANCH." >> "$GITHUB_STEP_SUMMARY"
+          elif grep -q "Everything up-to-date" push.log; then
+            # the server already had this commit (a re-run): nothing was built; is the app healthy?
+            eval "$GIT_SSH_COMMAND deploy@$INSTANCE status"
+            echo "The server already had $(git rev-parse --short HEAD); the app is healthy." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::error::The deployment failed or did not report back. See the lines above that start with 'remote:'."
+            exit 1
+          fi

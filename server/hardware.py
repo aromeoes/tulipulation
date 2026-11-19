@@ -1,0 +1,68 @@
+"""Which arms and cameras are plugged into this machine.
+
+Read-only and passive: USB ids and names from sysfs, device node names from /dev, network
+interface names from /sys/class/net. Nothing is opened: no serial port, no CAN interface, no
+camera. A match says "a device with this id is plugged in", not that it works.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+#: usb "vendor:product" -> what it is. Sources: seeed-b601-dm-adapter/README.md (the B601-DM's Damiao USB-CAN
+#: bridge enumerates as HDSC CDC, 2e88:4603), Luxonis (Movidius MyriadX: 2485 unbooted, f63b booted),
+#: Intel RealSense and Orbbec product ids from their SDKs.
+USB = {
+    "2e88:4603": ("arm", "b601", "Damiao USB-CAN bridge (HDSC CDC)"),
+    "03e7:2485": ("camera", "oak", "Luxonis OAK (Movidius MyriadX)"),
+    "03e7:f63b": ("camera", "oak", "Luxonis OAK (booted)"),
+    "8086:0b3a": ("camera", "d435i", "Intel RealSense D435i"),
+    "8086:0b5b": ("camera", "d405", "Intel RealSense D405"),
+    "2bc5:0670": ("camera", "gemini2", "Orbbec Gemini 2"),
+}
+#: Built-in laptop cameras are not offered as project cameras.
+IGNORED_VIDEO = ("integrated", "ir camera", "facetime")
+
+
+def _read(path: Path) -> str:
+    try:
+        return path.read_text().strip()
+    except OSError:
+        return ""
+
+
+def scan(sys_root: Path = Path("/sys"), dev_root: Path = Path("/dev")) -> dict:
+    devices = []
+    seen = set()
+    for node in sorted((sys_root / "bus/usb/devices").glob("*")):
+        vendor, product = _read(node / "idVendor"), _read(node / "idProduct")
+        if not vendor:
+            continue
+        ident = f"{vendor}:{product}"
+        if (ident, node.name) in seen:
+            continue
+        seen.add((ident, node.name))
+        devices.append({"usb": ident, "bus": node.name, "manufacturer": _read(node / "manufacturer"), "product": _read(node / "product"), "match": USB.get(ident)})
+    serial = sorted(p.name for p in dev_root.glob("ttyACM*")) + sorted(p.name for p in dev_root.glob("ttyUSB*"))
+    by_id = sorted(p.name for p in (dev_root / "serial/by-id").glob("*")) if (dev_root / "serial/by-id").is_dir() else []
+    can = sorted(p.name for p in (sys_root / "class/net").glob("can*"))
+    video = []
+    for node in sorted((sys_root / "class/video4linux").glob("video*")):
+        name = _read(node / "name")
+        video.append({"node": node.name, "name": name})
+    arms: dict[str, dict] = {}
+    cameras: dict[str, dict] = {}
+    for device in devices:
+        if not device["match"]:
+            continue
+        kind, ident, label = device["match"]
+        (arms if kind == "arm" else cameras)[ident] = {"found": True, "how": f"USB {device['usb']} {label}"}
+    # A CAN adapter means an OpenYAM (or another CAN arm) may be connected; it cannot be told apart without talking to it.
+    if can:
+        arms.setdefault("openyam", {"found": False, "how": f"CAN interface {', '.join(can)} present; the arm on it is not identified"})
+    # Any other USB video device counts as a generic USB camera.
+    known_products = {d["product"].lower() for d in devices if d["match"]}
+    extra = [v for v in video if v["name"] and not any(word in v["name"].lower() for word in IGNORED_VIDEO) and v["name"].lower() not in known_products]
+    if extra:
+        cameras.setdefault("uvc", {"found": True, "how": f"video device {extra[0]['node']} ({extra[0]['name']})"})
+    return {"arms": arms, "cameras": cameras, "usb": devices, "serial": serial, "serial_by_id": by_id, "can": can, "video": video}

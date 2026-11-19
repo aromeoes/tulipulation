@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Start / stop Tulipulation's own DimOS Desktop (a separate home, port 5575, plain processes, no systemd unit).
+#   desktop/run.sh start | stop | status
+# Never touches ~/.dimos, the Desktop on port 5555 or any systemd unit. Never run `dimos-desktop setup --home`.
+set -euo pipefail
+HOME_DIR="${TULIP_DESKTOP_HOME:-/home/tule/dimos/dim-playground/desktop-home}"
+HERE="$(cd "$(dirname "$0")" && pwd)"
+SCOUT="${TULIP_SCOUT_ADDR:-224.0.0.224:7476}"   # private zenoh scouting group of this app's DimOS processes
+HUB_PORT="${TULIP_HUB_PORT:-7477}"
+PY="$HOME_DIR/dimos/.venv/bin/python"
+pid_alive() { [ -f "$1" ] && kill -0 "$(cat "$1")" 2>/dev/null; }
+case "${1:-status}" in
+  start)
+    mkdir -p "$HOME_DIR/desktop/logs"
+    if ! pid_alive "$HOME_DIR/hub.pid"; then
+      setsid nohup "$PY" -I "$HERE/zenoh_hub.py" "$HUB_PORT" "$SCOUT" "$(grep -E '^\s+namespace:' "$HOME_DIR/config.yaml" | head -1 | awk '{print $2}')" >> "$HOME_DIR/desktop/logs/hub.log" 2>&1 < /dev/null &
+      echo $! > "$HOME_DIR/hub.pid"
+    fi
+    if ! pid_alive "$HOME_DIR/desktop.pid"; then
+      cd "$HOME_DIR"
+      # ZENOH_SCOUT_ADDR is inherited by the dimos gateway and by every blueprint it launches.
+      ZENOH_SCOUT_ADDR="$SCOUT" PATH="$HOME/.local/bin:$PATH" setsid nohup "$HOME_DIR/desktop/bin/dimos-desktop" serve --home "$HOME_DIR" --no-service \
+        >> "$HOME_DIR/desktop/logs/service.log" 2>&1 < /dev/null &
+      # dimos-desktop re-executes itself: the real pid is whoever listens on the port
+      port="$(grep -E '^\s+port:' "$HOME_DIR/config.yaml" | head -1 | awk '{print $2}')"
+      for _ in $(seq 1 40); do
+        pid="$(ss -ltnpH "sport = :$port" 2>/dev/null | grep -o 'pid=[0-9]*' | head -1 | cut -d= -f2 || true)"   # nothing listens yet: not an error
+        [ -n "$pid" ] && break; "$PY" -c 'import time; time.sleep(0.5)'
+      done
+      echo "${pid:?Desktop did not start, see $HOME_DIR/desktop/logs/service.log}" > "$HOME_DIR/desktop.pid"
+    fi
+    echo "hub pid $(cat "$HOME_DIR/hub.pid"), desktop pid $(cat "$HOME_DIR/desktop.pid")"
+    ;;
+  stop)
+    port="$(grep -E '^\s+port:' "$HOME_DIR/config.yaml" | head -1 | awk '{print $2}')"
+    curl -s -m 20 -X POST "http://127.0.0.1:$port/gateways/dimos/active/stop" -H 'content-type: application/json' -d '{}' >/dev/null || true
+    for f in desktop.pid hub.pid; do
+      if pid_alive "$HOME_DIR/$f"; then pid="$(cat "$HOME_DIR/$f")"; kill -TERM "$pid" 2>/dev/null || true; fi
+      rm -f "$HOME_DIR/$f"
+    done
+    # Desktop leaves its dimos gateway running (a separate process): stop this home's, by pid
+    for pid in $(pgrep -f "experimental.gateway --dimos-dir $HOME_DIR/dimos" || true); do kill -TERM "$pid" 2>/dev/null || true; done
+    ;;
+  status)
+    for f in desktop.pid hub.pid; do if pid_alive "$HOME_DIR/$f"; then echo "$f $(cat "$HOME_DIR/$f") running"; else echo "$f not running"; fi; done
+    ;;
+esac
