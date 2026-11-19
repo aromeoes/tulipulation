@@ -349,6 +349,7 @@
   function leaveProject() {
     if (recording && mods.episodes) rpc('episodes', 'command', ['discard']).catch(function () {});
     launched = false; stopLive(); var was = proj; proj = null; tulip.ready = false; recording = null; replay = null; delete app.dataset.rec; delete app.dataset.replay;
+    smooth.reset('No project is running.');
     leaving = true;   // this page stopped it: do not join it again while it winds down
     $('setup').hidden = false; tab('open');
     return http('POST', GW + 'active/stop', {}).catch(function () {}).then(function () { return was; });
@@ -491,7 +492,7 @@
   /* ───────── the 3D world: drawn from what DimOS reports (joint states, the simulator's object poses, camera transforms) ───────── */
   var world3 = null, worldArm = null;
   var estop = false, replay = null, recording = null, agentBusy = false;
-  var live = { joints: {}, jointsAt: 0, bodies: {}, bodiesAt: 0, tf: {}, images: [0, 0, 0, 0], imageAt: [0, 0, 0, 0], jpeg: [0, 0, 0, 0], jpegAt: [0, 0, 0, 0], raw: [false, false, false, false], tcp: null };
+  var live = { joints: {}, jointsAt: 0, bodies: {}, bodiesAt: 0, tf: {}, images: [0, 0, 0, 0], imageAt: [0, 0, 0, 0], jpeg: [0, 0, 0, 0], jpegAt: [0, 0, 0, 0], raw: [false, false, false, false], tcp: null, seen: {} };
 
   function initWorld(armData, objData, armInfo) {
     var scene = new T.Scene(), world = new T.Group(); world.rotation.x = -Math.PI / 2; scene.add(world);   // z-up inside `world`
@@ -543,7 +544,7 @@
     var tagK = new T.Mesh(new T.BoxGeometry(0.06, 0.06, 0.001), new T.MeshStandardMaterial({ color: 0x111111, roughness: 0.9 })); tagK.position.set(SCENE.tag.position[0], SCENE.tag.position[1], 0.0012); world.add(tagK);
 
     // robot, at its mount height
-    var arm = buildArm(armData); arm.root.position.z = armInfo.mount_z || 0; world.add(arm.root);
+    var arm = buildArm(armData); arm.root.position.z = armInfo.mount_z || 0; arm.root.visible = false; world.add(arm.root);
     var tcp = new T.Group();   // the planning tip, as the blueprint defines it for this arm
     if (armInfo.tcp && arm.links[armInfo.tcp.link]) { tcp.position.fromArray(armInfo.tcp.xyz); tcp.rotation.set(armInfo.tcp.rpy[0], armInfo.tcp.rpy[1], armInfo.tcp.rpy[2], 'ZYX'); arm.links[armInfo.tcp.link].add(tcp); } else arm.root.add(tcp);
 
@@ -570,7 +571,7 @@
     /** Place camera i from a transform in the world frame: its optical frame's position and rotation. */
     function setCameraPose(i, t, q, onHand) {
       var v = views[i]; if (!v) return; var parent = onHand ? tcp : world; if (v.rig.parent !== parent) parent.add(v.rig);
-      v.rig.position.set(t.x, t.y, t.z); v.rig.quaternion.set(q.x, q.y, q.z, q.w).multiply(optical); v.placed = true; v.rig.visible = v.on;
+      v.rig.position.set(t.x, t.y, t.z); v.rig.quaternion.set(q.x, q.y, q.z, q.w).multiply(optical); v.placed = true; v.rig.visible = v.on && shown;
     }
 
     // objects: drawn where the simulator says they are (body_poses)
@@ -589,7 +590,12 @@
       objs.bin = bin;
     })();
     Object.keys(objs).forEach(function (k) { objs[k].visible = false; world.add(objs[k]); });
-    function setBody3(name, t, q) { var o = objs[name]; if (!o) return; o.position.set(t.x, t.y, t.z); o.quaternion.set(q.x, q.y, q.z, q.w); o.visible = true; }
+    function setBody3(name, t, q) { var o = objs[name]; if (!o) return; o.position.set(t.x, t.y, t.z); o.quaternion.set(q.x, q.y, q.z, q.w); o.placed = true; o.visible = shown; }
+    // Nothing of the bench is drawn at made-up values: the arm and the objects stay hidden until DimOS has said
+    // where they are (hide), and appear together, already in place (show).
+    var shown = false, drawn = null;
+    function hide() { shown = false; drawn = null; arm.root.visible = false; Object.keys(objs).forEach(function (k) { objs[k].visible = false; objs[k].placed = false; }); views.forEach(function (v) { v.rig.visible = false; v.placed = false; }); }
+    function show() { shown = true; arm.root.visible = true; Object.keys(objs).forEach(function (k) { objs[k].visible = !!objs[k].placed; }); views.forEach(function (v) { v.rig.visible = v.on && v.placed; }); }
 
     var cam = new T.PerspectiveCamera(38, 1, 0.05, 30); cam.position.set(1.12, 0.62, 0.92); cam.layers.enable(MAINONLY);
     var orbit = new T.OrbitControls(cam, $('main')); orbit.target.set(0.3, 0.12, 0); orbit.enableDamping = true; orbit.minDistance = 0.25; orbit.maxDistance = 6; orbit.maxPolarAngle = 1.52; orbit.screenSpacePanning = true; orbit.update();
@@ -651,7 +657,7 @@
 
     /** Joint positions by DimOS name ("arm/joint1"): the drawn arm follows them. */
     function setJoints(names, positions) {
-      var known = 0;
+      var known = 0; drawn = { name: names, position: Array.prototype.slice.call(positions) };
       for (var i = 0; i < names.length; i++) { var full = names[i], n = full === armInfo.gripper_joint && armInfo.gripper_asset ? armInfo.gripper_asset : arm.joints[full] ? full : full.split('/').pop(); if (arm.joints[n]) known++; arm.setQ(n, positions[i]); }
       return known;   // how many of these joints the drawn arm has: none means they belong to another arm
     }
@@ -673,6 +679,7 @@
     }
     resize(); paint(); requestAnimationFrame(frame);
     return { resize: resize, setCameras: setCameras, setCameraPose: setCameraPose, setJoints: setJoints, setBody: setBody3, tcpPose: tcpPose, arm: arm, objs: objs, views: views, cam: cam, orbit: orbit, scene: scene, world: world, tcp: tcp, hooks: hooks, main: main, MAINONLY: MAINONLY, layer: layer,
+      hide: hide, show: show, shown: function () { return shown; }, drawnJoints: function () { return drawn; },
       frames: function () { return frames; }, frameGaps: function () { return frameGaps.slice(); }, fit: fit, framed: framed, panBy: panBy, hasJoint: function (n) { return !!arm.joints[n]; }, jointKind: function (n) { var J = arm.joints[n] || arm.joints[String(n).split('/').pop()]; return J && J.j ? J.j.type : (J && J.type) || ''; },
       dispose: function () { hooks.length = 0; disposed = true; } };
   }
@@ -707,6 +714,9 @@
      moves in steps and a late message shows as a stutter. So the view keeps a short history and draws every frame at
      "now minus DELAY", between the two states around that moment: continuous at the display's rate, and one late
      message does not show. A jump (a reset, another project) is not smoothed over; replay draws by itself. */
+  /* The 3D panel's state line: shown over a blank view until the bench can be drawn where it really is. */
+  function waiting(text) { var e = $('main-load'); e.textContent = text; e.classList.remove('gone'); e.hidden = false; tulip.viewWaiting = text; }
+  function revealed() { var e = $('main-load'); e.classList.add('gone'); tulip.viewWaiting = null; setTimeout(function () { if (e.classList.contains('gone')) e.hidden = true; }, 260); }
   var smooth = (function () {
     var DELAY = 70, KEEP = 40, J = [], B = {}, offset = null, on = true, last = { steps: 0 }, framedFor = false;
     function stamp(m, arrival) {   // the sender's clock moved onto ours by the smallest delay seen, so that network jitter does not move the picture
@@ -715,7 +725,7 @@
       var d = arrival - ts; if (offset === null || d < offset || d > offset + 400) offset = d; else offset += 0.002 * (d - offset);
       return ts + offset;
     }
-    function reset() { J = []; B = {}; offset = null; framedFor = false; }
+    function reset(text) { J = []; B = {}; offset = null; framedFor = false; firstJoints = 0; last.joints = null; lastBody = {}; if (world3) world3.hide(); waiting(text || 'Starting the bench…'); }
     function joints(m, arrival) {
       var s = { t: stamp(m, arrival), name: m.name, pos: Array.prototype.slice.call(m.position) }, prev = J[J.length - 1];
       if (prev) { if (s.t <= prev.t) s.t = prev.t + 0.5; var jump = prev.pos.length !== s.pos.length || s.t - prev.t > 400; for (var i = 0; !jump && i < s.pos.length; i++) if (Math.abs(s.pos[i] - prev.pos[i]) > 0.6) jump = true; if (jump) J = []; }
@@ -731,15 +741,36 @@
       for (var i = n - 2; i >= 0; i--) if (list[i].t <= t) return [list[i], list[i + 1], (t - list[i].t) / (list[i + 1].t - list[i].t)];
       return [list[0], list[0], 0];
     }
-    var qa = null, qb = null, out = [];
+    var qa = null, qb = null, out = [], lastBody = {};
+    var firstJoints = 0;
     function tick() {
       if (!on || replay || !world3) return;
-      var t = performance.now() - DELAY, a = around(J, t);
-      if (a) { out.length = a[0].pos.length; for (var i = 0; i < out.length; i++) out[i] = a[0].pos[i] + (a[1].pos[i] - a[0].pos[i]) * a[2]; world3.setJoints(a[0].name, out); last.joints = out.slice(); last.at = t; if (!framedFor) { framedFor = true; world3.fit(); } }
+      var now = performance.now(), t = now - DELAY, a = around(J, t);
+      if (!world3.shown()) {
+        // reveal the arm and the objects together, in place: once the first joint state and the first object poses
+        // are in (a project without objects, or real hardware later, has no object poses: do not wait for ever)
+        if (!J.length) { firstJoints = 0; return; }
+        if (!firstJoints) firstJoints = now;
+        var bodies = false; for (var any in B) { bodies = true; break; }
+        if (!bodies && now - firstJoints < 1500) return;
+        var a0 = around(J, t); world3.setJoints(a0[0].name, a0[0].pos);
+        for (var n0 in B) { var b0 = around(B[n0], t); if (b0) world3.setBody(n0, { x: b0[0].p[0], y: b0[0].p[1], z: b0[0].p[2] }, { x: b0[0].q[0], y: b0[0].q[1], z: b0[0].q[2], w: b0[0].q[3] }); }
+        world3.fit(); framedFor = true; world3.show(); revealed();
+      }
+      if (a) {
+        out.length = a[0].pos.length; for (var i = 0; i < out.length; i++) out[i] = a[0].pos[i] + (a[1].pos[i] - a[0].pos[i]) * a[2];
+        // an arm that stands still is drawn still: the simulator's joint values tremble in the sixth decimal, and a
+        // redraw for that makes edges shimmer
+        var moved = !last.joints || last.joints.length !== out.length; for (var m = 0; !moved && m < out.length; m++) if (Math.abs(out[m] - last.joints[m]) > 2e-4) moved = true;
+        if (moved) { world3.setJoints(a[0].name, out); last.joints = out.slice(); }
+        last.at = t; if (!framedFor) { framedFor = true; world3.fit(); } }
       for (var name in B) {
         var b = around(B[name], t); if (!b) continue;
         if (!qa) { qa = new T.Quaternion(); qb = new T.Quaternion(); }
         qa.fromArray(b[0].q); qb.fromArray(b[1].q); qa.slerp(qb, b[2]);
+        var bx = b[0].p[0] + (b[1].p[0] - b[0].p[0]) * b[2], by = b[0].p[1] + (b[1].p[1] - b[0].p[1]) * b[2], bz = b[0].p[2] + (b[1].p[2] - b[0].p[2]) * b[2], was = lastBody[name];
+        if (was && Math.abs(was[0] - bx) < 1e-4 && Math.abs(was[1] - by) < 1e-4 && Math.abs(was[2] - bz) < 1e-4 && Math.abs(was[3] * qa.x + was[4] * qa.y + was[5] * qa.z + was[6] * qa.w) > 1 - 1e-7) continue;   // it has not moved
+        lastBody[name] = [bx, by, bz, qa.x, qa.y, qa.z, qa.w];
         world3.setBody(name, { x: b[0].p[0] + (b[1].p[0] - b[0].p[0]) * b[2], y: b[0].p[1] + (b[1].p[1] - b[0].p[1]) * b[2], z: b[0].p[2] + (b[1].p[2] - b[0].p[2]) * b[2] }, { x: qa.x, y: qa.y, z: qa.z, w: qa.w });
       }
     }
@@ -747,7 +778,7 @@
   })();
   function goLive(p) {
     strangers = 0; tulip.wrongArm = false; shownRun = null; gone = 0;
-    stopLive(); live.joints = {}; live.jointsAt = 0; live.bodies = {}; live.images = [0, 0, 0, 0]; live.jpeg = [0, 0, 0, 0]; live.raw = [false, false, false, false]; tulip.ready = false; smooth.reset();
+    stopLive(); live.joints = {}; live.seen = {}; live.jointsAt = 0; live.bodies = {}; live.images = [0, 0, 0, 0]; live.jpeg = [0, 0, 0, 0]; live.raw = [false, false, false, false]; tulip.ready = false; smooth.reset();
     for (var i = 0; i < 4; i++) $('camload' + i).hidden = false;
     var info = armOf(p.arm);
     Promise.all([loadArmData(info.model), null, busReady]).then(function (d) {
@@ -757,14 +788,13 @@
         world3 = initWorld(d[0], d[1], info); worldArm = p.arm; world3.hooks.push(smooth.tick); world3.hooks.push(poseTick);
         if (tulip.onWorld) tulip.onWorld(world3);
       }
-      $('main-load').hidden = true;
       world3.setCameras(p.cameras.length, p.cameras.map(function (c) { return camOf(c.type).model; }));
       subs.push(bus.subscribe('coordinator_joint_state', function (m) {
-        for (var i = 0; i < m.name.length; i++) live.joints[m.name[i]] = m.position[i];
+        for (var i = 0; i < m.name.length; i++) { live.joints[m.name[i]] = m.position[i]; var sr = live.seen[m.name[i]]; if (!sr) live.seen[m.name[i]] = [m.position[i], m.position[i]]; else { if (m.position[i] < sr[0]) sr[0] = m.position[i]; if (m.position[i] > sr[1]) sr[1] = m.position[i]; } }
         live.jointsAt = performance.now(); var known = 0; for (var k = 0; k < m.name.length; k++) if (world3.hasJoint(m.name[k]) || world3.hasJoint(m.name[k].split('/').pop()) || m.name[k] === info.gripper_joint) known++;
-        smooth.joints(m, live.jointsAt);
+        if (known || !m.name.length) smooth.joints(m, live.jointsAt);   // joints of an arm this page does not draw are never drawn
         // joint states of an arm this page does not draw: another project is running now, never silence
-        if (m.name.length && !known) { if (++strangers === 5) { tulip.wrongArm = true; $('main-load').hidden = false; $('main-load').textContent = 'Another project is running now. Switching to it…'; followActive(); } } else strangers = 0;
+        if (m.name.length && !known) { if (++strangers === 5) { tulip.wrongArm = true; smooth.reset('Another project is running now. Switching to it…'); followActive(); } } else strangers = 0;
       }, { type: 'sensor_msgs.JointState', maxHz: 60 }));
       subs.push(bus.subscribe('body_poses', function (m) {
         var now = performance.now();
@@ -785,7 +815,7 @@
       liveTimer = setInterval(pollState, 700); pollState();
       (tulip.onProject || []).forEach(function (f) { f(p); });
       tulip.ready = true;
-    }).catch(function (e) { $('main-load').hidden = false; $('main-load').textContent = 'The scene could not load: ' + e.message; if (window.console) console.error(e); });
+    }).catch(function (e) { waiting('The scene could not load: ' + e.message); if (window.console) console.error(e); });
   }
   // the e-stop latch and operator hold, as the control coordinator reports them
   function pollState() {
@@ -914,10 +944,11 @@
     ctx: { $: $, el: el, fmt: fmt, slug: slug, mb: mb, wait: wait, ICON: ICON, openMenu: openMenu, closeMenu: closeMenu, item: item, notify: notify, band: band, blocked: blocked, saveProject: saveProject, busReady: busReady, renderTask: renderTask,
       get proj() { return proj; }, get tasks() { return tasks; }, get cur() { return cur; }, get estop() { return estop; }, get launched() { return launched; },
       get replay() { return replay; }, set replay(v) { replay = v; }, get recording() { return recording; }, set recording(v) { recording = v; }, get agentBusy() { return agentBusy; }, set agentBusy(v) { agentBusy = v; if (v) releaseAll(); } } };
-  tulip.relaunch = function () { if (!proj) return; var p = proj; launched = false; stopLive(); tulip.ready = false; $('setup').hidden = false; startLaunch(p); };
+  tulip.relaunch = function () { if (!proj) return; var p = proj; launched = false; stopLive(); tulip.ready = false; smooth.reset('Starting ' + p.name + '…'); $('setup').hidden = false; startLaunch(p); };
   /* ───────── follow the project that is running: another page, or a restart from one, may have changed it ───────── */
   var shownRun = null, gone = 0, strangers = 0, followBusy = false, leaving = false;
   function dropProject() {   // stop showing a project without stopping anything in DimOS
+    smooth.reset('No project is running.');
     launched = false; stopLive(); proj = null; tulip.ready = false; recording = null; replay = null; delete app.dataset.rec; delete app.dataset.replay;
     ['leave', 'save', 'calib'].forEach(function (id) { if ($(id)) $(id).hidden = true; });
     band();

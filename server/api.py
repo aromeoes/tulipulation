@@ -138,10 +138,21 @@ def save_project(project: dict) -> dict:
     return project
 
 
+def trust_mount(project: dict) -> bool:
+    """Whether a project may see with its cameras where their mounts say they are, before any calibration.
+
+    Every project runs in simulation today, where the mount's numbers are exactly where the simulated camera is
+    (measured: the same detections, position error and pick success as after calibrating), so the default is yes.
+    A project can switch it off (`trust_mount: false`); a project on real hardware must not have it.
+    """
+    return bool(project.get("trust_mount", True))
+
+
 def public(project: dict) -> dict:
     """A project as the page sees it: everything but the key itself."""
     out = {key: value for key, value in project.items() if key != "api_key"}
     out["has_key"] = bool(_read_key(project["id"]))
+    out["trust_mount"] = trust_mount(project)
     out["episodes"] = len(load_episodes(project["id"]))
     return out
 
@@ -265,9 +276,9 @@ def activate(project_id: str, body: dict) -> dict:
         "cameras": [{**c, "mount": c.get("mount") or default_mount(project["arm"], i)} for i, c in enumerate(project["cameras"])],
         "task": task["name"],
         "features": {"headset": bool(project.get("headset")), "watch": bool(project.get("watch")), **(body.get("features") or {})},
-        # settings a project may carry (both off / default unless set): see with the mount's numbers before any
-        # calibration (simulation), and which detector and segmenter DimOS's scene registration uses
-        "trust_mount": bool(project.get("trust_mount")),
+        # see with the mount's numbers before any calibration (the default in simulation), and which detector and
+        # segmenter DimOS's scene registration uses (a project setting)
+        "trust_mount": trust_mount(project),
         "perception": project.get("perception") or {},
     }
     directory = state_dir()

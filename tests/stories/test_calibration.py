@@ -32,13 +32,12 @@ def test_H5_camera_is_calibrated_with_the_bench_tag(page, dimos):
         api("PUT", f"projects/{project['id']}", {"cameras": [{"type": c["type"], "mount": c["mount"], "calibration": None} for c in stored["cameras"]]})
     open_project(page, dimos, project)
     page.pump(2.0)
-    # until the camera is calibrated, picking is blocked: the blueprint has no scan, pick or place skill
-    skills = {s["name"] for s in call("GET", "gateways/dimos/active/skills")["skills"]}
-    assert not {"pick_object", "place_at", "scan_objects"} & skills, f"pick skills exist before calibration: {skills}"
-    assert page.js("document.getElementById('calb0').textContent") == "Not calibrated"
+    # a simulated project that was never calibrated uses the pose its mount gives, and says so
+    assert api("GET", f"projects/{project['id']}")["trust_mount"] is True
+    assert page.js("document.getElementById('calb0').textContent") == "Pose from mount (simulation)"
+    before = dimos.rpc("cameraposes", "camera_poses")[0]
     page.shot(SCREENS / "calibration-needed.png")
-    point(page, "#calb0", 2.8, "not calibrated yet")
-    point(page, "#calib-need", 3.0, "the agent cannot see until then")
+    point(page, "#calb0", 3.0, "pose from the mount: calibrate to replace it")
     # the guided step: the arm visits poses that see the bench's tag
     start = dimos.joints()
     result = calibrate_through_page(page, 0)
@@ -52,6 +51,7 @@ def test_H5_camera_is_calibrated_with_the_bench_tag(page, dimos):
     # the calibrated pose is the one in use: tf carries hand <- camera with exactly these numbers
     used = dimos.rpc("cameraposes", "camera_poses")[0]
     assert used["parent"] == "tcp" and used["translation_xyz"] == result["translation_xyz"] and used["rotation_xyzw"] == result["rotation_xyzw"]
+    assert used["translation_xyz"] != before["translation_xyz"], "the calibration did not replace the mount pose"
     # and it is right: hand pose x calibrated camera pose lands on the simulator's own camera pose (never read by the app)
     tip = dimos.rpc("manipulationmodule", "door_status")["tip"]
     believed_position = [tip["position"][i] + rotate(tip["orientation"], result["translation_xyz"])[i] for i in range(3)]
@@ -66,5 +66,5 @@ def test_H5_camera_is_calibrated_with_the_bench_tag(page, dimos):
     assert {"pick_object", "place_at", "scan_objects"} <= skills
     page.shot(SCREENS / "calibrated.png")
     point(page, "#calb0", 2.8, "calibrated")
-    point(page, "#agent-state", 2.5, "the notice is gone: skills are on")
+    point(page, '#dock .panel[data-id="cam0"]', 2.5, "the calibrated pose is the one in use now")
     page.pump(2.0)

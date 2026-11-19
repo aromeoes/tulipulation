@@ -20,7 +20,7 @@ def cloud_page(page, dimos):
 
 def freeze(page, account, uploads=None, by_path=None):
     """Give the page this account state and stop it from re-reading the real one."""
-    page.js(f"(() => {{ const c = tulip.cloud; clearTimeout(c.timer); c.account = {json.dumps(account)}; c.uploads = {json.dumps(uploads or [])}; c.byPath = {json.dumps(by_path or {})}; c.render() }})()")
+    page.js(f"(() => {{ const c = tulip.cloud; c.frozen = true; clearTimeout(c.timer); c.account = {json.dumps(account)}; c.uploads = {json.dumps(uploads or [])}; c.byPath = {json.dumps(by_path or {})}; c.render() }})()")
 
 
 def test_C1_sign_in_state_and_code_flow(page, dimos):
@@ -44,13 +44,66 @@ def test_C1_sign_in_state_and_code_flow(page, dimos):
     # a login in progress: the code and the address to enter it at, as the gateway's login record gives them
     freeze(page, {"loggedIn": False, "email": None, "login": {"state": "pending", "url": "https://example.invalid/activate", "urlComplete": "https://example.invalid/activate?code=ABCD-1234", "code": "ABCD-1234", "expiresAt": int(time.time() * 1000) + 600000, "email": None, "error": None}})
     page.click("#cloud-btn")
-    shown = page.js("({code: document.getElementById('cloud-code').textContent, url: document.getElementById('cloud-url').textContent, href: document.getElementById('cloud-url').href, cancel: !!document.querySelector('#cloud-pop [data-act=cancel]')})")
-    assert shown == {"code": "ABCD-1234", "url": "https://example.invalid/activate", "href": "https://example.invalid/activate?code=ABCD-1234", "cancel": True}
+    shown = page.js("({code: document.querySelector('#cloud-code .digits').textContent, url: document.getElementById('cloud-url').textContent, href: document.getElementById('cloud-url').href, cancel: !!document.querySelector('#cloud-pop [data-act=cancel]')})")
+    assert shown == {"code": "ABCD-1234", "url": "example.invalid/activate", "href": "https://example.invalid/activate?code=ABCD-1234", "cancel": True}
     page.shot(SCREENS / "cloud-code.png")
     point(page, "#cloud-code", 3.0, "the one-time code and where to enter it")
     page.click("#cloud-btn")
+    # the whole sign-in, with the gateway's account answers scripted in the page (nobody is signed in or out):
+    # the page must follow it to the end by itself, through a request that fails and through the moment the
+    # gateway says "approved" while its cached account still says signed out (it then has to ask afresh)
+    idle = {"state": "idle", "url": None, "urlComplete": None, "code": None, "expiresAt": None, "email": None, "error": None}
+    pending = {**idle, "state": "pending", "url": "https://example.invalid/activate", "urlComplete": "https://example.invalid/activate?code=ABCD-1234", "code": "ABCD-1234", "expiresAt": int(time.time() * 1000) + 600000}
+    out = {"loggedIn": False, "email": None, "cloudUrl": "https://api.example.invalid", "error": None}
+    script = [{**out, "login": {**idle, "state": "starting"}}, {**out, "login": pending}, {**out, "login": pending}, "fail", {**out, "login": pending}]
+    signed = {"loggedIn": True, "email": "owner@example.invalid", "cloudUrl": "https://api.example.invalid", "error": None, "login": {**idle, "state": "approved", "email": "owner@example.invalid"}}
+    approved_cached = {**out, "login": {**idle, "state": "approved", "email": "owner@example.invalid"}}
+    install = """((script, cached, signed, first) => { window.__realFetch = window.__realFetch || window.fetch; window.__cloud = {asked: 0, fresh: 0, posts: 0, script: script.slice(), first: first};
+        const json = v => Promise.resolve(new Response(JSON.stringify(v), {status: 200, headers: {'content-type': 'application/json'}}));
+        window.fetch = (url, init) => { const u = String(url), m = (init && init.method) || 'GET';
+          if (/cloud[/]login$/.test(u) && m === 'POST') { window.__cloud.posts++; window.__cloud.first = null; return json(script[0].login) }
+          if (/cloud[/]account/.test(u) && m === 'GET') { const c = window.__cloud; c.asked++;
+            if (c.first) return json(c.first);                                  // until the sign-in is started
+            if (c.script.length) { const next = c.script.shift(); return next === 'fail' ? Promise.reject(new TypeError('Failed to fetch')) : json(next) }
+            if (/fresh/.test(u)) { c.fresh++; return json(signed) }
+            return json(cached) }                                               // the gateway's cached account
+          return window.__realFetch(url, init) } })(%s, %s, %s, %s)"""
+    try:
+        # (a) started from this page, the popup left open
+        page.js(install % (json.dumps(script), json.dumps(approved_cached), json.dumps(signed), json.dumps({**out, "login": idle})))
+        page.js("tulip.cloud.frozen = false; tulip.cloud.refresh()")
+        page.wait_js("document.getElementById('cloud-btn').textContent === 'Sign in to Dimensional Cloud'", 10)
+        page.click("#cloud-btn")
+        page.click("#cloud-pop [data-act=start]")
+        page.wait_js("!!document.querySelector('#cloud-code .digits')", 10, "the one-time code in the popup")
+        assert page.js("document.getElementById('cloud-btn').textContent") == "Signing in to Dimensional Cloud…"
+        point(page, "#cloud-code", 2.5, "the code, with a Copy button")
+        page.wait_js("document.getElementById('cloud-btn').textContent === 'Dimensional Cloud: owner@example.invalid'", 20, "the page to notice the sign-in by itself")
+        assert page.js("!!document.getElementById('cloud-pop') && document.getElementById('cloud-who').textContent") == "Signed in as owner@example.invalid."
+        assert not page.js("document.getElementById('save-up').disabled")
+        state = page.js("window.__cloud")
+        assert state["posts"] == 1 and state["fresh"] >= 1, state
+        assert page.js("performance.getEntriesByType('navigation').length") == 1   # no reload happened
+        page.shot(SCREENS / "cloud-signed-in.png")
+        point(page, "#cloud-pop", 3.0, "signed in, without a reload")
+        page.click("#cloud-btn")
+        # (b) a login this page did not start (a reload in the middle, or another page), the popup closed
+        page.js(install % (json.dumps(script[1:]), json.dumps(approved_cached), json.dumps(signed), "null"))
+        page.js("tulip.cloud.account = %s; tulip.cloud.refresh()" % json.dumps({**out, "login": pending}))
+        page.wait_js("document.getElementById('cloud-btn').textContent === 'Signing in to Dimensional Cloud…'", 10)
+        assert not page.js("!!document.getElementById('cloud-pop')")
+        page.wait_js("document.getElementById('cloud-btn').textContent === 'Dimensional Cloud: owner@example.invalid'", 20, "the page to notice the sign-in with the popup closed")
+        # (c) a code that ran out says so
+        page.js(install % (json.dumps([{**out, "login": {**idle, "state": "expired"}}] * 3), json.dumps({**out, "login": {**idle, "state": "expired"}}), json.dumps(signed), "null"))
+        page.js("tulip.cloud.account = %s; tulip.cloud.refresh()" % json.dumps({**out, "login": pending}))
+        page.wait_js("document.getElementById('cloud-btn').textContent === 'Sign in to Dimensional Cloud'", 10)
+        page.click("#cloud-btn")
+        assert page.js("document.getElementById('cloud-why').textContent") == "The last code ran out before it was confirmed."
+        page.click("#cloud-btn")
+    finally:
+        page.js("if (window.__realFetch) window.fetch = window.__realFetch")
     # the real state again; nothing was changed on the gateway
-    page.js("tulip.cloud.refresh()")
+    page.js("tulip.cloud.frozen = false; tulip.cloud.refresh()")
     page.wait_js(f"tulip.cloud.account && tulip.cloud.account.loggedIn === {json.dumps(account['loggedIn'])}", 10)
     assert call("GET", "gateways/dimos/cloud/account")["login"]["state"] == account["login"]["state"]
 
@@ -128,7 +181,7 @@ def test_C2_upload_only_when_signed_in(page, dimos):
     assert "in cloud" in meta and page.js(f"document.querySelector({json.dumps(row)}).dataset.cloud") == "done"
     # nothing was sent to the real queue
     assert len(call("GET", "gateways/dimos/cloud/uploads")["uploads"]) == queued_before
-    page.js("tulip.cloud.refresh()")
+    page.js("tulip.cloud.frozen = false; tulip.cloud.refresh()")
 
 
 def test_C3_view_in_cloud(page, dimos):
@@ -151,4 +204,4 @@ def test_C3_view_in_cloud(page, dimos):
     point(page, ".menu [data-menu=view]", 3.0, "opens the recording in the cloud")
     page.js("document.querySelector('.menu [data-menu=view]').click()")
     assert page.js("window.__opened") == [link]
-    page.js("tulip.cloud.refresh()")
+    page.js("tulip.cloud.frozen = false; tulip.cloud.refresh()")

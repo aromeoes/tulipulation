@@ -1,0 +1,234 @@
+"""The 3D view is calm and its handle is easy to take.
+
+- Opening: from page load to ready the arm is never drawn at joint values that were not received, and no object is
+  missing while the arm is shown (three arms, attach and restart).
+- Planner: on opening the tab the ghost has the arm's joints and is not drawn; a still scene does not change from
+  frame to frame; the ghost shows only when the target is somewhere else.
+- Handle: a press 6 px beside each arrow and each ring takes that handle; the handle under the pointer is the
+  highlighted one; a drag on empty space still turns the view.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import time
+
+import pytest
+
+from conftest import APP, OUT, SCREENS, open_project, wait_until
+from test_slice4 import ensure
+
+NAMES = {"b601": "Bench B601", "xarm7": "Bench xArm7", "openyam": "Bench OpenYAM"}
+PLANNER_SHOTS = SCREENS / "planner"
+
+SAMPLER = """(() => { window.__calm = {frames: 0, armShown: 0, covered: 0, bad: [], first: null};
+  function f() { requestAnimationFrame(f); const t = window.tulip; if (!t || !t.world) return; const w = t.world(); if (!w || !w.drawnJoints) return; const c = window.__calm; c.frames++;
+    const over = document.getElementById('main-load'); if (over && !over.hidden && !over.classList.contains('gone')) c.covered++;
+    if (!w.arm.root.visible) return; c.armShown++; if (c.first === null) c.first = performance.now();
+    const note = text => { if (c.bad.length < 12 && c.bad.indexOf(text) < 0) c.bad.push(text) };
+    const d = w.drawnJoints(); if (!d) { note('the arm is shown before any joint values were set'); return }
+    const seen = t.live.seen;
+    for (let i = 0; i < d.name.length; i++) { const r = seen[d.name[i]]; if (!r) { note('joint ' + d.name[i] + ' is drawn but was never received'); continue }
+      if (d.position[i] < r[0] - 1e-3 || d.position[i] > r[1] + 1e-3) note('joint ' + d.name[i] + ' drawn at ' + d.position[i].toFixed(3) + ', received only ' + r.map(v => v.toFixed(3)).join(' to ')) }
+    const missing = Object.keys(t.live.bodies).filter(n => w.objs[n] && !w.objs[n].visible); if (missing.length) note('objects missing while the arm is shown: ' + missing.join(', '));
+  } requestAnimationFrame(f) })()"""
+
+
+@pytest.mark.parametrize("arm", ["b601", "xarm7", "openyam"])
+def test_opening_shows_nothing_made_up(page, dimos, arm):
+    ensure(page, dimos, NAMES[arm], arm, [{"type": "oak"}])
+    installed = page.call("Page.addScriptToEvaluateOnNewDocument", {"source": SAMPLER})["result"]["identifier"]
+    report = {}
+    try:
+        # a page that loads while the project runs (it joins it)
+        page.goto(APP)
+        page.wait_js("!!window.tulip && tulip.ready && tulip.world() && tulip.world().shown() && !tulip.viewWaiting", 180, "the view to show the bench")
+        page.pump(1.5)
+        joined = page.js("window.__calm")
+        report["joined"] = joined
+        assert joined["armShown"] > 5 and joined["covered"] > 0, joined   # the state line was there first, then the bench
+        assert not joined["bad"], joined["bad"]
+        assert page.js("Object.keys(tulip.live.bodies).length >= 3 && Object.keys(tulip.live.bodies).every(n => !tulip.world().objs[n] || tulip.world().objs[n].visible)")
+        # the same project restarted from the page: no flash of the old pose, nothing missing
+        page.js("window.__calm = {frames: 0, armShown: 0, covered: 0, bad: [], first: null}; tulip.relaunch()")
+        page.pump(1.0)
+        assert page.js("!tulip.world().arm.root.visible && tulip.viewWaiting"), "the old bench is still drawn while the project restarts"
+        page.wait_js("tulip.ready && tulip.world().shown() && !tulip.viewWaiting", 400, "the view after the restart")
+        page.pump(1.5)
+        restarted = page.js("window.__calm")
+        report["restarted"] = restarted
+        assert restarted["armShown"] > 5 and restarted["covered"] > 0 and not restarted["bad"], restarted
+        # the view is framed when the bench appears and does not move afterwards
+        a = page.js("tulip.world().framed()")
+        page.pump(1.0)
+        b = page.js("tulip.world().framed()")
+        assert a["inside"] and math.dist(a["position"], b["position"]) < 1e-6
+    finally:
+        page.call("Page.removeScriptToEvaluateOnNewDocument", {"identifier": installed})
+        (OUT / f"view_opening_{arm}.json").write_text(json.dumps(report, indent=1))
+
+
+GEOMETRY = """((kind) => { const w = tulip.world(), G = tulip.planner.ghost(), T = THREE, rect = w.main.domElement.getBoundingClientRect();
+  const px = v => { const p = v.clone().project(w.cam); return [rect.left + (p.x + 1) / 2 * rect.width, rect.top + (1 - p.y) / 2 * rect.height] };
+  w.scene.updateMatrixWorld(true);
+  const parts = mode => G.gizmos[mode === 'translate' ? 0 : 1].children[0].gizmo[mode].children.filter(c => 'XYZ'.indexOf(c.name) >= 0 && c.name.length === 1 && c.visible);
+  const centre = px(G.handle.position.clone());
+  // points along each drawn arrow shaft and around each drawn ring, on screen
+  const shafts = {}, rings = {};
+  parts('translate').forEach(c => { c.geometry.computeBoundingBox(); const b = c.geometry.boundingBox, size = b.getSize(new T.Vector3()); if (Math.max(size.x, size.y, size.z) < 0.5) return;   // the cone
+    const a = new T.Vector3(), z = new T.Vector3(); const i = size.x > size.y ? (size.x > size.z ? 'x' : 'z') : (size.y > size.z ? 'y' : 'z');
+    a.copy(b.getCenter(new T.Vector3())); z.copy(a); a[i] = b.min[i]; z[i] = b.max[i];
+    shafts[c.name] = [0.25, 0.5, 0.75].map(f => px(c.localToWorld(a.clone().lerp(z, f)))) });
+  parts('rotate').forEach(c => { const n = c.name === 'X' ? [0, 1, 2] : c.name === 'Y' ? [1, 2, 0] : [2, 0, 1];
+    rings[c.name] = [...Array(48)].map((_, k) => { const t = k / 48 * Math.PI * 2, v = [0, 0, 0]; v[n[1]] = Math.cos(t); v[n[2]] = Math.sin(t); return px(c.localToWorld(new T.Vector3(v[0], v[1], v[2]))) }) });
+  return {centre, shafts, rings, rect: [rect.left, rect.top, rect.width, rect.height]} })()"""
+
+
+def unit(a, b):
+    d = [b[0] - a[0], b[1] - a[1]]
+    n = math.hypot(*d) or 1.0
+    return [d[0] / n, d[1] / n]
+
+
+def clip_hash(page, box) -> str:
+    shot = page.call("Page.captureScreenshot", {"format": "png", "clip": {"x": box["x"], "y": box["y"], "width": box["w"], "height": box["h"], "scale": 1}})
+    return hashlib.sha1(shot["result"]["data"].encode()).hexdigest()
+
+
+def press_drag(page, start, end, steps: int = 10) -> None:
+    page.mouse("mouseMoved", start[0], start[1])
+    page.pump(0.25)
+    page.mouse("mousePressed", start[0], start[1], button="left", clickCount=1)
+    for k in range(1, steps + 1):
+        page.mouse("mouseMoved", start[0] + (end[0] - start[0]) * k / steps, start[1] + (end[1] - start[1]) * k / steps, button="left", buttons=1)
+        time.sleep(0.03)
+    page.mouse("mouseReleased", end[0], end[1], button="left", clickCount=1)
+    page.pump(0.3)
+
+
+def to_current(page) -> None:
+    page.js("(() => { const s = document.getElementById('pl-preset'); s.value = 'Current'; s.dispatchEvent(new Event('change')) })()")
+    page.wait_js("tulip.planner.state.pristine && !tulip.planner.state.evalBusy", 10, "the target back on the arm")
+    page.pump(0.4)
+
+
+@pytest.mark.parametrize("arm", ["b601", "xarm7", "openyam"])
+def test_planner_ghost_is_quiet_and_the_handle_is_easy_to_take(page, dimos, arm):
+    PLANNER_SHOTS.mkdir(parents=True, exist_ok=True)
+    ensure(page, dimos, NAMES[arm], arm, [{"type": "oak"}])
+    page.wait_js("tulip.ready && tulip.world().shown()", 60)
+    dimos.rpc("manipulationskills", "go_init")
+    time.sleep(2.5)
+    page.js("document.activeElement && document.activeElement.blur()")
+    page.click('[data-tab="gz"]')
+    try:
+        page.wait_js("tulip.planner.ghost() && tulip.planner.state.door && tulip.planner.ghost().names && tulip.planner.state.feasible !== null", 30, "the planner tab")
+        page.pump(1.5)
+        report: dict = {"handle_px": page.js("tulip.planner.handlePx()")}
+        # on opening: the ghost has the arm's joints, is not drawn, and the handle is on the tip
+        state = page.js("({apart: tulip.planner.apart(), ghost: tulip.planner.ghost().ghost.root.visible, handle: tulip.planner.handlePose().position})")
+        tip = dimos.rpc("manipulationmodule", "door_status")["tip"]["position"]
+        assert state["apart"] < 0.005 and not state["ghost"], state
+        assert math.dist(state["handle"], tip) < 0.006, (state["handle"], tip)
+        report["on_open"] = {"largest_joint_difference_rad": state["apart"], "ghost_drawn": state["ghost"], "handle_to_tip_mm": round(math.dist(state["handle"], tip) * 1000, 1)}
+        # a still scene does not change from frame to frame
+        box = page.rect("#mainbox")
+        page.mouse("mouseMoved", box["x"] + 8, box["y"] + box["h"] - 8)
+        page.pump(1.0)
+        frames = []
+        for _ in range(6):
+            frames.append(clip_hash(page, box))
+            page.pump(0.9)
+        report["still_frames_different"] = len(set(frames))
+        assert len(set(frames)) == 1, f"the still view changed between frames: {len(set(frames))} different pictures of 6"
+        page.shot(PLANNER_SHOTS / f"after-open-{arm}.png")
+        # the handle: wide enough to see
+        assert report["handle_px"]["shaft"] >= 4.5 and report["handle_px"]["ring"] >= 4.5, report["handle_px"]
+        geometry = page.js(GEOMETRY)
+        taken = {}
+        # each arrow, pressed 6 px beside what is drawn: it is the one highlighted, and the target moves along it
+        for axis, points in geometry["shafts"].items():
+            along = unit(points[0], points[2])
+            side = [-along[1], along[0]]
+            offset = report["handle_px"]["shaft"] / 2 + 6
+            start = [points[1][0] + side[0] * offset, points[1][1] + side[1] * offset]
+            page.mouse("mouseMoved", start[0], start[1])
+            page.pump(0.3)
+            hover = page.js("[tulip.planner.ghost().gizmos[0].axis, tulip.planner.ghost().gizmos[1].axis, getComputedStyle(tulip.world().main.domElement).cursor]")
+            before = page.js("tulip.planner.ghost().handle.position.toArray()")
+            press_drag(page, start, [start[0] + along[0] * 40, start[1] + along[1] * 40])
+            after = page.js("tulip.planner.ghost().handle.position.toArray()")
+            moved = [after[i] - before[i] for i in range(3)]
+            size = math.hypot(*moved)
+            index = "XYZ".index(axis)
+            taken["arrow " + axis] = {"hover": hover, "moved_mm": round(size * 1000, 1), "along_axis": round(abs(moved[index]) / size, 3) if size else 0}
+            assert hover[0] == axis and hover[2] == "grab", f"{arm}: 6 px beside the {axis} arrow the pointer is on {hover}"
+            assert size > 0.008 and abs(moved[index]) / size > 0.97, f"{arm}: dragging beside the {axis} arrow moved the target by {moved}"
+            to_current(page)
+        # each ring, at the place on it that is furthest from every other handle on screen
+        flat = [(name, p) for name, pts in geometry["rings"].items() for p in pts] + [("arrow", p) for pts in geometry["shafts"].values() for p in pts] + [("centre", geometry["centre"])]
+        for axis, points in geometry["rings"].items():
+            inside = lambda p: geometry["rect"][0] + 20 < p[0] < geometry["rect"][0] + geometry["rect"][2] - 20 and geometry["rect"][1] + 20 < p[1] < geometry["rect"][1] + geometry["rect"][3] - 20   # noqa: E731
+            best = max((k for k in range(len(points)) if inside(points[k])), key=lambda k: min(math.dist(points[k], p) for name, p in flat if name != axis))
+            clear = min(math.dist(points[best], p) for name, p in flat if name != axis)
+            tangent = unit(points[best - 1], points[(best + 1) % len(points)])
+            outward = unit(geometry["centre"], points[best])
+            offset = report["handle_px"]["ring"] / 2 + 6
+            start = [points[best][0] + outward[0] * offset, points[best][1] + outward[1] * offset]
+            page.mouse("mouseMoved", start[0], start[1])
+            page.pump(0.3)
+            hover = page.js("[tulip.planner.ghost().gizmos[0].axis, tulip.planner.ghost().gizmos[1].axis, getComputedStyle(tulip.world().main.domElement).cursor]")
+            q0 = page.js("tulip.planner.ghost().handle.quaternion.toArray()")
+            p0 = page.js("tulip.planner.ghost().handle.position.toArray()")
+            press_drag(page, start, [start[0] + tangent[0] * 40, start[1] + tangent[1] * 40])
+            q1 = page.js("tulip.planner.ghost().handle.quaternion.toArray()")
+            p1 = page.js("tulip.planner.ghost().handle.position.toArray()")
+            from conftest import rotation_between
+
+            about, angle = rotation_between(q0, q1)
+            taken["ring " + axis] = {"hover": hover, "turned_deg": round(angle, 1), "about_axis": round(abs(about["XYZ".index(axis)]), 3), "clear_of_other_handles_px": round(clear)}
+            assert hover[1] == axis and hover[0] is None and hover[2] == "grab", f"{arm}: 6 px outside the {axis} ring the pointer is on {hover}"
+            assert angle > 5 and abs(about["XYZ".index(axis)]) > 0.97 and math.dist(p0, p1) < 1e-4, f"{arm}: dragging beside the {axis} ring turned the target {angle:.1f} degrees about {about}"
+            to_current(page)
+        report["taken_6px_beside"] = taken
+        # away from the handle a drag still turns the view, and the pointer is the plain one
+        corner = [box["x"] + 30, box["y"] + 40]
+        page.mouse("mouseMoved", corner[0], corner[1])
+        page.pump(0.3)
+        assert page.js("[tulip.planner.ghost().gizmos[0].axis, tulip.planner.ghost().gizmos[1].axis, getComputedStyle(tulip.world().main.domElement).cursor]") == [None, None, "auto"]
+        cam = page.js("tulip.world().cam.position.toArray()")
+        press_drag(page, corner, [corner[0] + 120, corner[1] + 30])
+        assert math.dist(page.js("tulip.world().cam.position.toArray()"), cam) > 0.1 and page.js("tulip.planner.state.pristine"), "a drag on empty space did not turn the view"
+        page.click("#view-reset")
+        page.pump(0.8)
+        # the target moved away: the ghost is drawn there and stands still
+        tip = dimos.rpc("manipulationmodule", "door_status")["tip"]
+        for shift in ((0.0, 0.05, 0.0), (0.03, 0.04, 0.0), (0.0, -0.05, 0.0), (0.0, 0.03, -0.02)):
+            target = [tip["position"][i] + shift[i] for i in range(3)]
+            page.js(f"tulip.planner.setHandle({json.dumps({'position': target, 'orientation': tip['orientation']})})")
+            page.wait_js("!tulip.planner.state.evalBusy && tulip.planner.state.feasible !== null", 15)
+            if page.js("tulip.planner.state.feasible"):
+                break
+        page.pump(1.0)
+        away = page.js("({apart: tulip.planner.apart(), ghost: tulip.planner.ghost().ghost.root.visible, feasible: tulip.planner.state.feasible, flat: tulip.planner.ghost().mat.type, depthWrite: tulip.planner.ghost().mat.depthWrite})")
+        assert away["feasible"] and away["ghost"] and away["apart"] > 0.012, away
+        assert away["flat"] == "MeshBasicMaterial" and away["depthWrite"] is False
+        page.mouse("mouseMoved", box["x"] + 8, box["y"] + box["h"] - 8)
+        page.pump(0.8)
+        frames = [clip_hash(page, box) for _ in range(4) if not page.pump(0.6)]
+        report["ghost_frames_different"] = len(set(frames))
+        assert len(set(frames)) == 1, "the ghost changes from frame to frame"
+        page.shot(PLANNER_SHOTS / f"after-target-moved-{arm}.png")
+        # back on the arm it is gone again; and after the arm was moved by the keys the handle is on the tip again
+        to_current(page)
+        assert not page.js("tulip.planner.ghost().ghost.root.visible")
+        page.key_hold("a", 1.0)
+        page.pump(1.2)
+        tip = dimos.rpc("manipulationmodule", "door_status")["tip"]["position"]
+        follow = page.js("({apart: tulip.planner.apart(), ghost: tulip.planner.ghost().ghost.root.visible, handle: tulip.planner.handlePose().position})")
+        assert not follow["ghost"] and follow["apart"] < 0.005 and math.dist(follow["handle"], tip) < 0.006, (follow, tip)
+        (OUT / f"planner_handle_{arm}.json").write_text(json.dumps(report, indent=1))
+    finally:
+        page.click('[data-tab="kb"]')

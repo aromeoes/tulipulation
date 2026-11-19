@@ -59,7 +59,7 @@ def test_T3_plan_with_a_handle_on_the_gripper(planner, dimos):
     start = tip(dimos)
     handle = page.js("tulip.planner.handlePose().position")
     assert math.dist(handle, start) < 0.01, f"the handle is at {handle}, the tip at {start}"
-    assert page.js("tulip.planner.ghost().ghost.root.visible")
+    assert page.js("tulip.planner.apart() < 0.005 && !tulip.planner.ghost().ghost.root.visible"), "on opening, the ghost is not the arm's own pose or is drawn over it"
     # drag the handle's arrow with the mouse: the target moves and the ghost arm follows it
     points = page.js("""(() => { const w = tulip.world(), g = tulip.planner.ghost(), T = THREE; const rect = w.main.domElement.getBoundingClientRect();
         const to = (v) => { const p = v.clone().project(w.cam); return [rect.left + (p.x + 1) / 2 * rect.width, rect.top + (1 - p.y) / 2 * rect.height] };

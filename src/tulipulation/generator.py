@@ -147,8 +147,9 @@ def build(project: dict[str, Any]) -> Blueprint:
             HandEyeCalibration.blueprint(hand_frame=arm.tip_frame, tag_position=bench.TAG_POSITION, marker_length_m=bench.TAG_SIZE_M, arm=arm.arm),
         ]
     # Skills that act on what the camera sees (scan, pick, place) exist only once every camera is calibrated.
-    # `trust_mount` (a project setting, off unless set): in simulation the mount's numbers are where the camera is,
-    # so a project may see with them before any calibration. Real hardware always needs the calibration.
+    # `trust_mount` (set by the app's server: yes for a simulated project unless it switched it off): in simulation
+    # the mount's numbers are where the camera is, so the project sees with them until a calibration replaces them.
+    # Real hardware always needs the calibration.
     sees = bool(features["perception"] and cameras and (calibrated or project.get("trust_mount")))
     seeing = project.get("perception") or {}
     if cameras:

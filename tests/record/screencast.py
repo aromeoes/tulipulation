@@ -33,6 +33,8 @@ def titles() -> dict[str, str]:
     out = {}
     for ident, title in re.findall(r"\['([A-Z]\d)',\s*'((?:[^'\\]|\\.)*)'", text):
         out[ident] = title.replace("\\'", "'")
+    # a story whose text is not on the page yet
+    out.setdefault("A8", "A new simulated project sees at once, without calibrating.")
     return out
 
 

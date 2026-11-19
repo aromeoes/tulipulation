@@ -1,4 +1,5 @@
-"""A7: in a project whose camera is not calibrated yet, the app says the agent cannot see and takes me to calibration."""
+"""A7: in a project whose camera is not calibrated yet (and that may not use the mount pose), the app says the agent
+cannot see and takes me to calibration. A8: a brand-new simulated project sees at once, from the mount pose."""
 
 from __future__ import annotations
 
@@ -24,6 +25,9 @@ def test_A7_uncalibrated_project_says_the_agent_cannot_see(page, dimos):
     # a fresh project, as a new user makes it: a wrist camera that was never calibrated
     project = api("POST", "projects", {"name": f"Fresh bench {int(time.time()) % 100000}", "arm": "b601", "cameras": [{"type": "oak"}]})
     assert not (api("GET", f"projects/{project['id']}")["cameras"][0].get("calibration") or {}).get("ok")
+    # a simulated project sees from its mount pose by default; this is the case where it must not (the setting
+    # switched off, as on real hardware): nothing is seen until the camera is calibrated
+    api("PUT", f"projects/{project['id']}", {"trust_mount": False})
     api("POST", f"projects/{project['id']}/key", {"api_key": key})
     story("A7")
     open_project(page, dimos, project)
@@ -71,4 +75,41 @@ def test_A7_uncalibrated_project_says_the_agent_cannot_see(page, dimos):
     (OUT / "A7_after.json").write_text(json.dumps({"calibration": result, "answer": sees}, indent=1))
     assert "scan_objects" in sees["calls"], sees["calls"]
     point(page, "#chat .msg.ai >>last", 3.0, "now it sees")
+    story()
+
+
+@pytest.mark.parametrize("arm", ["b601", "xarm7", "openyam"])
+def test_A8_a_new_simulated_project_sees_at_once(page, dimos, arm):
+    """A project just made, never calibrated: the camera's pose comes from its mount, the agent answers
+    "What do you see?" from a scan, and calibrating is still offered."""
+    key = keyring_key()
+    if not key:
+        pytest.skip("no OpenAI key in the keyring (it may be locked)")
+    project = api("POST", "projects", {"name": f"New {arm} {int(time.time()) % 100000}", "arm": arm, "cameras": [{"type": "oak"}]})
+    stored = api("GET", f"projects/{project['id']}")
+    assert stored["trust_mount"] is True and not stored["cameras"][0].get("calibration")
+    api("POST", f"projects/{project['id']}/key", {"api_key": key})
+    story("A8")
+    open_project(page, dimos, project)
+    page.wait_js("tulip.mods().agent && tulip.mods().pick && !document.getElementById('chat').hidden", 90, "the agent with the seeing skills")
+    # the badge says where the pose comes from; no notice; nothing is switched off
+    assert page.js("document.getElementById('calb0').textContent") == "Pose from mount (simulation)"
+    assert page.js("document.getElementById('calib-need').hidden")
+    shown = chips(page)
+    assert set(shown) == set(SEEING) and not any(c["disabled"] for c in shown.values()), shown
+    point(page, "#calb0", 3.0, "the camera's pose comes from its mount")
+    # the camera pose in use is the mount's, not a calibration
+    used = dimos.rpc("cameraposes", "camera_poses")[0]
+    assert used["parent"] != "world" and not api("GET", f"projects/{project['id']}")["cameras"][0].get("calibration")   # on the hand (its tip frame), from the mount
+    reply = chat(page, dimos, "What do you see?", seconds=240)
+    (OUT / f"A8_{arm}.json").write_text(json.dumps(reply, indent=1))
+    assert "scan_objects" in reply["calls"], reply["calls"]
+    answer = reply["answer"].lower()
+    assert "calibrat" not in answer and sum(word in answer for word in ("cube", "block", "box", "can")) >= 2, reply["answer"]
+    point(page, "#chat .msg.ai >>last", 3.0, "it sees at once")
+    # calibrating is still offered: the badge opens the guided step
+    page.click("#calb0")
+    page.wait_js("!document.getElementById('calib').hidden", 10, "the calibration dialog")
+    point(page, "#calib .modal", 2.5, "calibration is still there")
+    page.click("#calib-no")
     story()

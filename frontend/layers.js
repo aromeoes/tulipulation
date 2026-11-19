@@ -88,7 +88,7 @@
     (tulip.mods().planner && tulip.ready ? rpc('planner', 'door_detections', []) : Promise.resolve([])).catch(function () { return []; }).then(function (list) {
       C.openMenu(anchor, function (m) {
         m.appendChild(el('span', 'hd', 'Grasp proposals'));
-        if (!tulip.mods().grasps) m.appendChild(el('span', 'muted', 'Needs a calibrated camera: the grasp provider is part of the pick skills.'));
+        if (!tulip.mods().grasps) m.appendChild(el('span', 'muted', 'The pick skills are not in this run (no camera, or one that has to be calibrated first): no grasp provider to ask.'));
         else if (!list.length) m.appendChild(el('span', 'muted', 'Nothing scanned yet. Ask the agent what it sees, then choose an object here.'));
         else list.forEach(function (d) {
           var b = C.item(m, 'Show for ' + d.name, function () {

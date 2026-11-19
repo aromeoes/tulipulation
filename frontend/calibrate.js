@@ -51,7 +51,7 @@
     for (var i = 0; i < 4; i++) {
       var b = $('calb' + i); if (!b) continue; var c = cam(i); b.hidden = !c; if (!c) continue;
       var mount = !calibrated(i) && !!C.proj.trust_mount; b.textContent = calibrated(i) ? 'Calibrated' : mount ? 'Pose from mount (simulation)' : 'Not calibrated'; b.classList.toggle('pri', !calibrated(i) && !mount); if (mount) b.dataset.mount = '1'; else delete b.dataset.mount;
-      b.title = calibrated(i) ? 'Calibrated ' + new Date(c.calibration.date * 1000).toLocaleString() + ', error ' + c.calibration.error_mm + ' mm. Press to calibrate again' : 'This camera is not calibrated against the arm yet. Until it is, the agent cannot see or pick. Press to calibrate';
+      b.title = calibrated(i) ? 'Calibrated ' + new Date(c.calibration.date * 1000).toLocaleString() + ', error ' + c.calibration.error_mm + ' mm. Press to calibrate again' : (mount ? 'In simulation the camera is where its mount says: the agent sees with that pose. Press to calibrate against the arm instead; the result then replaces it' : 'This camera is not calibrated against the arm yet. Until it is, the agent cannot see or pick. Press to calibrate');
     }
     // the agent's sight: the scan, pick and place skills are in the run only with a camera, and only once it is calibrated
     var none = !C.proj.cameras.length, need = none || (!tulip.calibrated() && !C.proj.trust_mount), first = -1;

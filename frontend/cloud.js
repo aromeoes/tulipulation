@@ -8,16 +8,37 @@
   var cloud = { account: null, uploads: [], byPath: {}, timer: 0, error: '' };
   tulip.cloud = cloud;
   function signedIn() { return !!(cloud.account && cloud.account.loggedIn); }
+  /* The login's states, as DimOS's gateway reports them: idle, starting, pending (a code to enter), then approved,
+     denied, expired or failed. "approved" arrives a moment before the gateway's cached account says loggedIn (it
+     caches the account for 20 s), so an approved login that is not signed in yet is still in progress: the account
+     is then asked for afresh. The page used to stop looking at "approved" and showed the sign-in state until a
+     reload. Plain polling, once a second while a login runs: no long request for a proxy to cut. */
+  function loginState() { return ((cloud.account || {}).login || {}).state || 'idle'; }
+  function inProgress() { var st = loginState(); return st === 'starting' || st === 'pending' || (st === 'approved' && !signedIn()); }
+  var asked = 0;
   function refresh() {
-    return Promise.all([http('GET', GW + 'cloud/account'), http('GET', GW + 'cloud/uploads')]).then(function (r) {
-      cloud.account = r[0]; cloud.uploads = r[1].uploads || []; cloud.byPath = r[1].byPath || {}; cloud.error = r[0].error || ''; ui();
-      var busy = cloud.uploads.some(function (u) { return u.state === 'queued' || u.state === 'uploading'; }) || /starting|pending/.test((r[0].login || {}).state || '');
-      clearTimeout(cloud.timer); cloud.timer = setTimeout(refresh, busy ? 1000 : 15000);
-    }).catch(function (e) { cloud.error = e.message; ui(); clearTimeout(cloud.timer); cloud.timer = setTimeout(refresh, 15000); });
+    if (cloud.frozen) return Promise.resolve();   // a check has put its own account state in the page
+    var mine = ++asked, fresh = loginState() === 'approved' && !signedIn();
+    return Promise.all([http('GET', GW + 'cloud/account' + (fresh ? '?fresh=true' : '')), http('GET', GW + 'cloud/uploads')]).then(function (r) {
+      if (mine !== asked || cloud.frozen) return;
+      take(r[0], r[1]);
+    }).catch(function (e) { if (mine !== asked) return; cloud.error = e.message; ui(); again(inProgress() ? 2000 : 15000); });
   }
+  function again(ms) { clearTimeout(cloud.timer); cloud.timer = setTimeout(refresh, ms); }
+  /** Take an account and upload answer: redraw what changed, also an open popup, and decide when to look next. */
+  function take(account, uploads) {
+    var before = popupKey();
+    cloud.account = account; if (uploads) { cloud.uploads = uploads.uploads || []; cloud.byPath = uploads.byPath || {}; } cloud.error = account.error || '';
+    ui();
+    if ($('cloud-pop') && popupKey() !== before) { C.closeMenu(); popup(); }
+    var busy = cloud.uploads.some(function (u) { return u.state === 'queued' || u.state === 'uploading'; });
+    if (!cloud.frozen) again(inProgress() ? 1000 : busy ? 1000 : 15000);
+  }
+  cloud.take = take;
+  function popupKey() { var a = cloud.account || {}, l = a.login || {}; return [signedIn(), a.email, l.state, l.code, l.error, cloud.error].join('|'); }
   function ui() {
     var a = cloud.account, on = signedIn();
-    $('cloud-btn').textContent = on ? 'Dimensional Cloud: ' + (a.email || 'signed in') : 'Sign in to Dimensional Cloud';
+    $('cloud-btn').textContent = on ? 'Dimensional Cloud: ' + (a.email || 'signed in') : inProgress() ? 'Signing in to Dimensional Cloud…' : 'Sign in to Dimensional Cloud';
     $('cloud-btn').dataset.state = on ? 'in' : 'out';
     $('save-up').disabled = !on; $('save-up').title = on ? '' : 'Sign in to Dimensional Cloud to upload';
     if (tulip.renderRecs) tulip.renderRecs();
@@ -46,43 +67,49 @@
   cloud.view = function (path) { var s = cloud.of(path); if (s.link) window.open(s.link, '_blank', 'noopener'); };
 
   // the sign-in popup: DimOS's device login (a code to enter at an address), or who is signed in
+  function line(m, text, cls) { var e = el('p', cls || '', text); m.appendChild(e); return e; }
   function popup() {
     C.openMenu($('cloud-btn'), function (m) {
-      m.classList.add('pop'); m.id = 'cloud-pop'; m.style.minWidth = '300px';
-      var a = cloud.account || {}, login = a.login || {};
+      m.classList.add('pop'); m.classList.add('cloudp'); m.id = 'cloud-pop';
+      var a = cloud.account || {}, login = a.login || {}, st = login.state || 'idle';
+      m.dataset.state = signedIn() ? 'in' : st;
       if (signedIn()) {
         m.appendChild(el('span', 'hd', 'Signed in to Dimensional Cloud'));
-        m.appendChild(el('span', 'muted', (a.email || '') + (a.cloudUrl ? ' · ' + a.cloudUrl.replace(/^https?:\/\//, '') : '')));
-        var out = el('button', '', 'Sign out of this machine…'); out.type = 'button'; out.dataset.act = 'signout';
+        line(m, 'Signed in as ' + (a.email || 'this machine\'s account') + '.').id = 'cloud-who';
+        line(m, 'Recordings can be uploaded from their row or from the save dialog.', 'muted');
+        var acts = el('div', 'acts'), out = el('button', 'btn quiet', 'Sign out of this machine…'); out.type = 'button'; out.dataset.act = 'signout';
         out.addEventListener('click', function () {
           if (out.dataset.sure !== '1') { out.dataset.sure = '1'; out.textContent = 'Press again to sign this machine out'; return; }
           C.closeMenu(); http('DELETE', GW + 'cloud/login').then(refresh);
         });
-        m.appendChild(out); return;
+        acts.appendChild(out); m.appendChild(acts); return;
       }
       m.appendChild(el('span', 'hd', 'Sign in to Dimensional Cloud'));
-      if (login.state === 'pending' && login.code) {
-        m.appendChild(el('span', 'muted', 'Open this address on any device and enter the one-time code:'));
-        var link = document.createElement('a'); link.href = login.urlComplete || login.url; link.target = '_blank'; link.rel = 'noopener'; link.textContent = login.url; link.className = 'url'; link.id = 'cloud-url'; m.appendChild(link);
-        var code = el('div', 'url', login.code); code.id = 'cloud-code'; code.style.fontSize = '20px'; code.style.letterSpacing = '.12em'; code.style.textAlign = 'center'; m.appendChild(code);
-        var w = el('span', 'muted', ''); w.innerHTML = '<span class="spin"></span>'; w.appendChild(document.createTextNode('Waiting for you to confirm it there')); m.appendChild(w);
-        var cancel = el('button', '', 'Cancel'); cancel.type = 'button'; cancel.dataset.act = 'cancel';
+      if (st === 'pending' && login.code) {
+        var step = line(m, 'Open ', ''); var link = document.createElement('a'); link.href = login.urlComplete || login.url; link.target = '_blank'; link.rel = 'noopener'; link.textContent = String(login.url || '').replace(/^https?:\/\//, ''); link.id = 'cloud-url';
+        step.appendChild(link); step.appendChild(document.createTextNode(' on any device and enter this code:'));
+        var code = el('div', 'code'); code.id = 'cloud-code'; code.appendChild(el('span', 'digits', login.code));
+        var copy = el('button', 'btn', 'Copy'); copy.type = 'button'; copy.dataset.act = 'copy';
+        copy.addEventListener('click', function () {
+          var done = function () { copy.textContent = 'Copied'; setTimeout(function () { copy.textContent = 'Copy'; }, 1500); };
+          if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(login.code).then(done, function () { copy.textContent = 'Select it and copy'; }); else copy.textContent = 'Select it and copy';
+        });
+        code.appendChild(copy); m.appendChild(code);
+        var w = line(m, '', 'muted wait'); w.innerHTML = '<span class="spin"></span>'; w.appendChild(document.createTextNode('Waiting for you to confirm it there. This closes by itself.'));
+        var acts2 = el('div', 'acts'), cancel = el('button', 'btn quiet', 'Cancel'); cancel.type = 'button'; cancel.dataset.act = 'cancel';
         cancel.addEventListener('click', function () { C.closeMenu(); http('GET', GW + 'cloud/account').then(function (now) { if (/starting|pending/.test((now.login || {}).state || '')) return http('DELETE', GW + 'cloud/login'); }).then(refresh); });   // never a sign-out: only cancels a login in progress
-        m.appendChild(cancel);
+        acts2.appendChild(cancel); m.appendChild(acts2);
+      } else if (st === 'approved') {
+        var ok = line(m, '', 'wait'); ok.innerHTML = '<span class="spin"></span>'; ok.appendChild(document.createTextNode('Confirmed. Signing this machine in…'));
       } else {
-        m.appendChild(el('span', 'muted', login.state === 'starting' ? 'Asking Dimensional Cloud for a one-time code…' : 'You get a one-time code and an address to enter it at. Uploads stay off until you are signed in.'));
-        if (login.error || cloud.error) m.appendChild(el('span', 'muted', 'Last attempt: ' + (login.error || cloud.error)));
-        if (login.state === 'expired') m.appendChild(el('span', 'muted', 'The last code expired.'));
-        var go = el('button', 'btn pri', 'Get a one-time code'); go.type = 'button'; go.dataset.act = 'start'; go.style.justifyContent = 'center'; go.disabled = login.state === 'starting';
-        go.addEventListener('click', function () { go.disabled = true; http('POST', GW + 'cloud/login', {}).then(function () { return refresh(); }).then(function () { C.closeMenu(); popup(); follow(); }).catch(function (e) { cloud.error = e.message; C.closeMenu(); popup(); }); });
-        m.appendChild(go);
+        line(m, st === 'starting' ? 'Asking Dimensional Cloud for a one-time code…' : 'You get a one-time code and an address to enter it at. Uploads stay off until you are signed in.', 'muted');
+        var why = st === 'failed' ? 'The last try did not work: ' + plain(login.error || 'no reason given') + '.' : st === 'expired' ? 'The last code ran out before it was confirmed.' : st === 'denied' ? 'The last code was refused at the console.' : cloud.error ? 'Dimensional Cloud could not be asked: ' + plain(cloud.error) + '.' : '';
+        if (why) line(m, why, 'why').id = 'cloud-why';
+        var acts3 = el('div', 'acts'), go = el('button', 'btn pri', st === 'starting' ? 'Asking…' : 'Get a one-time code'); go.type = 'button'; go.dataset.act = 'start'; go.disabled = st === 'starting';
+        go.addEventListener('click', function () { go.disabled = true; go.textContent = 'Asking…'; http('POST', GW + 'cloud/login', {}).then(function () { return refresh(); }).catch(function (e) { cloud.error = e.message; if ($('cloud-pop')) { C.closeMenu(); popup(); } }); });
+        acts3.appendChild(go); m.appendChild(acts3);
       }
     });
-  }
-  // while a login is pending, the gateway answers as soon as its state changes
-  function follow() {
-    var st = ((cloud.account || {}).login || {}).state; if (!/starting|pending/.test(st || '')) return;
-    http('GET', GW + 'cloud/account?loginNot=' + st).then(function (a) { cloud.account = a; ui(); if ($('cloud-pop')) { C.closeMenu(); if (!signedIn()) popup(); } follow(); if (signedIn()) refresh(); }).catch(function () { setTimeout(follow, 3000); });
   }
   $('cloud-btn').addEventListener('click', popup);
   $('save-up').addEventListener('click', function () { if (!signedIn() || !tulip.saveEpisode) return; tulip.saveEpisode().then(function (e) { if (e && e.path) cloud.upload(e.path); }); });
