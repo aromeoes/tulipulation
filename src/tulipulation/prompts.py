@@ -68,7 +68,8 @@ here; neither does object_positions. The tools that move the arm and the gripper
 
 
 WATCHING = """ This run also has query, look_out_for and stop_looking_out: they look at the camera picture and answer \
-in words, without positions; use them when asked for them by name or to watch for something."""
+in words, without positions. Asked for one of them by name, or to watch out for something, call it and report what \
+it answered: that is not a request to scan, and the one-sentence answer below is not for it."""
 
 
 def system_prompt(arm: arms.ArmSpec, sees: bool = True, cameras: int = 1, watch: bool = False) -> str:

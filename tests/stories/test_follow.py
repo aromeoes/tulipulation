@@ -25,6 +25,10 @@ def test_an_open_page_follows_the_running_project(page, browser, dimos):
         # page B opens a project with another arm
         second = ensure(b, dimos, "Bench xArm7", "xarm7", [{"type": "oak"}])
         assert second["id"] != first["id"]
+        try:
+            a.js("1", 20)
+        except Exception as error:   # the page behind does not answer: say where its script is
+            raise AssertionError(f"page A stopped answering while page B opened a project ({error!r}); its script is at: {a.where()}") from error
         a.wait_js(f"tulip.ready && tulip.state().project === {second['id']!r}", 120, "page A to follow to the xArm7 project")
         a.wait_js("Object.keys(tulip.live.joints).filter(n => /joint\\d/.test(n)).length === 7 && tulip.live.images[0] > 3", 60, "page A's streams of the new project")
         state = shown(a)

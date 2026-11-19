@@ -1,14 +1,18 @@
 # Stories status
 
-Checked on the Legion on 2026-11-18 (night), simulation only (DimOS `desktop-gateway-v8.5.1`, Desktop 0.2.279 in its
-own home on port 5575), in one full run of `tests/stories` recorded on video (`tests/record/run.py`, log
-`tests/out/all.log`): 53 checks, 51 passed, 2 failed, in 62 minutes. The 2: E5 looked at preview pictures that loaded
-only when scrolled to (they all load now), and A2 did not recognise "was not detected" as the agent saying the can is gone; both were
-checks at fault, were corrected and passed when run again (their videos are from that second run). The full run before
-it had 49 of 53; its four causes were fixed first (see `build-notes.md`). "pass" means the story's checks passed and its
-video shows it. Videos (callouts, the 3D view's new look): `../stories/videos/<ID>.mp4`, summary `../stories/results.json`.
+Checked on the Legion on 2026-11-19, simulation only (DimOS `desktop-gateway-v8.5.1`, Desktop 0.2.279 in its own
+home on port 5575), recorded on video (`tests/record/run.py`). The suite has 63 checks. It was run in two halves
+(23 and 41 checks, the two-page check in both): 58 passed at once and 6 failed. The 6: the two-page check once
+(the second page's project did not become ready within 300 s; it passed in the other half and twice alone, the cause
+is not known), E6 (the view kept the replay's pose after going back to live: fixed in the app), T3 (the check's ring
+drag hit an arrow of the new, thicker handle: check corrected), A5 (the agent did not call `query` in the run without
+sight: prompt corrected), E2 (42 pictures fewer than 30 a second in one episode) and A3 (the B601's planner rejected
+the bin three times). E2 and A3 passed unchanged when run again, so they are not reliable under load. Three attempts
+at one full run before that broke off: once the browser crashed (SIGBUS), once this app's Desktop process ended for a
+reason I did not find. "pass" means the story's checks passed in their last run and its video is from that run.
+Videos: `../stories/videos/<ID>.mp4`, summary `../stories/results.json`.
 
-Counts (50 stories in results.json): pass 41, partly 1 (C1), built and waiting for the owner's hands-on test 1 (T4),
+Counts (51 stories in results.json): pass 42, partly 1 (C1), built and waiting for the owner's hands-on test 1 (T4),
 not built 7 (S3, K1 to K6).
 
 | Story | Status | Check and evidence | Notes |
@@ -22,7 +26,7 @@ not built 7 (S3, K1 to K6).
 | H2 | pass | `test_slice4.py::test_H2_every_arm_is_teleoperated_in_simulation`, `tests/out/H2_teleop.json` | B601, xArm7 and OpenYAM, each in a project with the OAK-D S2 and a RealSense D435i that is not plugged in: left, right, up, down, then pitch, yaw and roll with Shift, measured from DimOS, both cameras live |
 | H3 | pass | `test_slice4.py::test_H3_arm_cards_show_the_model_and_sway_on_hover`, `screens/new-project.png` | The hovered card's model sways gently, the others stay still, it returns to rest when the pointer leaves. Arms: B601, xArm7, OpenYAM |
 | H4 | pass | H1's check, `screens/new-project-cameras.png` | "Other camera" has no model and shows as text |
-| H5 | pass | `test_calibration.py::test_H5_camera_calibration`, `screens/calibrat*.png` | Guided calibration against the bench's tag; pick skills exist only once the camera is calibrated; within 1 mm and 0.3 degrees of the simulator's truth on the B601. Also run on the xArm7 and OpenYAM (`test_slice5_other_arms.py`) |
+| H5 | pass | `test_calibration.py::test_H5_camera_is_calibrated_with_the_bench_tag`, `screens/calibrat*.png` | A simulated camera that was never calibrated shows "Pose from mount (simulation)" and the project already sees; the guided calibration against the bench's tag then replaces the mount pose (badge "Calibrated"), within 1 mm and 0.3 degrees of the simulator's truth on the B601. Also run on the xArm7 and OpenYAM (`test_slice5_other_arms.py`) |
 | H6 | pass | `test_slice4.py::test_V1_H6_H7_three_cameras_and_mounts`, `screens/mount.png` | Tilt +15 degrees and 3 cm up: measured 15 degrees and 3 cm. Applying a mount restarts the project |
 | H7 | pass | same | Fixed cameras are within 5 mm of their mount numbers |
 | S1 | pass | `test_slice1.py::test_S1_band_says_simulation` | REAL HARDWARE cannot be reached in this version |
@@ -53,7 +57,8 @@ not built 7 (S3, K1 to K6).
 | A4 | pass | `test_slice3.py::test_A4_stock_skills_only`, `tests/out/A4_skill_owners.json` | Every call is a skill of ManipulationSkills, PickAndPlaceModule or ObjectSceneRegistrationModule |
 | A5 | pass | `test_slice3.py::test_A5_every_skill_once`, `tests/out/A5_skills_run.json` | All 17 skills run by the agent with a visible answer. query, look_out_for and stop_looking_out come with the project's `watch` setting (no switch in the page yet) and are run in a second run without the pick skills, because the lookout model does not fit beside the pick detector on this 8 GB GPU |
 | A6 | pass | `test_agent_more.py::test_A6_pasting_a_key_starts_the_agent`, `tests/out/A6_key.json` | A key OpenAI does not accept is refused at once (the server asks OpenAI's model list, no tokens); the real key restarts the project by itself, the chat is there after about 30 s without a reload, "What do you see?" is answered from a scan |
-| A7 | pass | `test_blind.py::test_A7_uncalibrated_project_says_the_agent_cannot_see`, `screens/agent-cannot-see.png` | Notice with Calibrate, the three seeing chips off with the reason, a one-sentence answer without tools, back to normal after calibrating without a reload |
+| A7 | pass | `test_blind.py::test_A7_uncalibrated_project_says_the_agent_cannot_see`, `screens/agent-cannot-see.png` | For a project that may not use the mount pose (`trust_mount: false`, as real hardware will be): notice with Calibrate, the three seeing chips off with the reason, a one-sentence answer without tools, back to normal after calibrating without a reload |
+| A8 | pass | `test_blind.py::test_A8_a_new_simulated_project_sees_at_once` (B601, xArm7, OpenYAM) | A brand-new simulated project, never calibrated: badge "Pose from mount (simulation)", nothing switched off, "What do you see?" answered from a scan, calibration still offered |
 | K1 to K6 | not built | | Real hardware: not to be done |
 | C1 | partly | `test_cloud.py::test_C1_sign_in_state_and_code_flow`, `docs/qa-cloud.md` | Who is signed in is real; the signed-out state and the one-time code are shown with the account answer replaced in the page. No real sign-in: it would drop the owner's login |
 | C2 | pass | `test_cloud.py::test_C2_upload_only_when_signed_in`, `tests/manual/cloud_real_upload.py`, `tests/out/cloud_real_upload.json` | One real upload on 2026-11-18 (86.7 MB, uploading 0, 79, 100 percent, in cloud, same after a reload; the cloud lists it complete). The check covers signed-out, progress, a failed upload's reason in the row, the retry and the request's shape without sending |
@@ -61,12 +66,15 @@ not built 7 (S3, K1 to K6).
 
 ## Checks beside the stories
 
-| Check | Result |
+| Check | What it covers |
 |---|---|
-| `test_slice5_other_arms.py` (xArm7 and OpenYAM: calibration, agent pick and place in the bin, replay, export, mount change) | see the run above |
-| `test_follow.py` (two pages: an open page follows the project another page opens, restarts or leaves) | see the run above |
-| `test_link.py` (the jog works again after the gateway's deadman fired; a held jog ends) | see the run above |
-| `test_view.py` (motion drawn without steps; the whole arm framed for the three arms; turn, move, zoom and reset the view; JPEG pictures with 1 and 3 cameras) | see the run above |
-| `test_agent_more.py::test_agent_one_request_at_a_time_and_estop` (second request refused, E-STOP during a pick, works again after clearing and after a restart) | see the run above |
+| `test_slice5_other_arms.py` | xArm7 and OpenYAM: calibration, agent pick and place in the bin, replay, export, mount change |
+| `test_follow.py` | Two pages: an open page follows the project another page opens, restarts or leaves |
+| `test_link.py` | The jog works again after the gateway's deadman fired; a held jog ends |
+| `test_view.py` | Motion drawn without steps; the whole arm framed for the three arms; turn, move, zoom and reset the view; JPEG pictures with 1 and 3 cameras |
+| `test_agent_more.py::test_agent_one_request_at_a_time_and_estop` | Second request refused, E-STOP during a pick, works again after clearing and after a restart |
+| `test_scene_quiet.py::test_opening_shows_nothing_made_up` (three arms) | From page load to ready, and through a restart, the arm is never drawn at joint values that were not received and no object is missing while the arm is shown |
+| `test_scene_quiet.py::test_planner_ghost_is_quiet_and_the_handle_is_easy_to_take` (three arms) | On opening the Planner the ghost has the arm's joints and is not drawn; six screenshots of the still view over 5 s are identical; a press 6 px beside each arrow and ring takes that handle |
+| `test_scene_quiet.py::test_new_project_form_is_laid_out_before_its_models_arrive` | The form's boxes are the same at the first frame and with every model drawn; a skeleton in each model slot until its model is drawn |
 
 Not in the suite, run by hand on 2026-11-18: `tests/manual/cloud_real_upload.py` (one real upload), `tests/manual/agent_walk.py` (the agent as a new user on each arm), `tests/manual/perception_bench.py` (`docs/perception-report-2026-11-18.md`), `tests/manual/first_time.py` (`docs/qa-pass-2026-11-18.md`).

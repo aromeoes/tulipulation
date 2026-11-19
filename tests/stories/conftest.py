@@ -268,7 +268,11 @@ def open_project(page: Page, dimos: Dimos, project: dict, timeout: float = 300) 
     if waiting:
         page.pump(2.0)   # the progress is seen starting...
         pause()          # ...the wait itself is cut...
-    page.wait_js("tulip.ready", timeout, "the project to be ready")
+    try:
+        page.wait_js("tulip.ready", timeout, "the project to be ready")
+    except TimeoutError as error:   # say what the page was showing
+        state = page.js("({launching: tulip.launching, project: tulip.state().project, setup: !document.getElementById('setup').hidden, progress: document.getElementById('prog-st').textContent, failed: document.getElementById('prog').dataset.failed || null, log: [...document.querySelectorAll('#logt div')].slice(-4).map(d => d.textContent.slice(0, 160)), view: tulip.viewWaiting, followed: tulip.followed || null})")
+        raise TimeoutError(f"{error}; the page shows {state}; DimOS says {dimos.active().get('running')}, launch {(dimos.active().get('launch') or {}).get('phase')}") from error
     page.wait_js("tulip.live.images[0] > 3 && Object.keys(tulip.live.joints).length > 0", 60, "live streams")
     if waiting:
         resume()         # ...and the project is seen ready

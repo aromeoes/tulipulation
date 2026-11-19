@@ -28,6 +28,7 @@ PACE = 0.7 if os.environ.get("TULIP_RECORD") else 0.0
 
 class Page:
     def __init__(self, ws_url: str) -> None:
+        self.ws_url = ws_url
         self.ws = connect(ws_url, max_size=200_000_000, ping_interval=None)   # a busy browser answers pings late; the checks have their own time limits
         self.n = 0
         self.console: list[str] = []
@@ -56,6 +57,23 @@ class Page:
             if message.get("id") == ident:
                 return message
         raise TimeoutError(method)
+
+    def where(self, seconds: float = 15) -> list[str]:
+        """Where the page's script is right now (for a page that stopped answering): its call stack, top first."""
+        try:
+            ws = connect(self.ws_url, max_size=50_000_000, ping_interval=None)
+            ws.send(json.dumps({"id": 1, "method": "Debugger.enable"}))
+            ws.send(json.dumps({"id": 2, "method": "Debugger.pause"}))
+            end = time.time() + seconds
+            while time.time() < end:
+                message = json.loads(ws.recv(timeout=max(0.1, end - time.time())))
+                if message.get("method") == "Debugger.paused":
+                    frames = [f"{f['functionName'] or '(anonymous)'} {f['url'].rsplit('/', 1)[-1]}:{f['location']['lineNumber'] + 1}:{f['location'].get('columnNumber', 0)}" for f in message["params"]["callFrames"][:10]]
+                    ws.send(json.dumps({"id": 3, "method": "Debugger.resume"}))
+                    return frames
+        except Exception as error:
+            return [f"could not ask the page: {error!r}"]
+        return ["the page did not stop within the time given"]
 
     def size(self, width: int, height: int, scale: float = 1) -> None:
         self.call("Emulation.setDeviceMetricsOverride", {"width": width, "height": height, "deviceScaleFactor": scale, "mobile": False})

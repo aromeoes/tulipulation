@@ -745,9 +745,11 @@
       return [list[0], list[0], 0];
     }
     var qa = null, qb = null, out = [], lastBody = {};
-    var firstJoints = 0;
+    var firstJoints = 0, wasReplay = false;
     function tick() {
-      if (!on || replay || !world3) return;
+      if (replay) { wasReplay = true; return; }
+      if (wasReplay) { wasReplay = false; last.joints = null; lastBody = {}; }   // the replay drew its own poses: draw the live ones again, moved or not
+      if (!on || !world3) return;
       var now = performance.now(), t = now - DELAY, a = around(J, t);
       if (!world3.shown()) {
         // reveal the arm and the objects together, in place: once the first joint state and the first object poses

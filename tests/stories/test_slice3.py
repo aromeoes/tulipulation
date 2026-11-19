@@ -120,39 +120,37 @@ def test_T3_plan_with_a_handle_on_the_gripper(planner, dimos):
     assert math.dist(reached, target) < 0.012, f"the arm ended at {reached}, target {target}"
     page.wait_js("tulip.planner.state.status === 'Ready' && !tulip.planner.state.plan", 10)
     # turn the target with a ring of the handle, with the mouse: the target is evaluated, planned and executed turned
-    def ring_arc(plane: str, start: float, sweep: float) -> list[list[float]]:
-        """Screen points along a ring of the turn handle ('xz' is the ring about the vertical axis)."""
-        return page.js("""((plane, start, sweep) => { const w = tulip.world(), g = tulip.planner.ghost(), T = THREE; const rect = w.main.domElement.getBoundingClientRect();
-            const R = g.handle.position.distanceTo(w.cam.position) * Math.min(1.9 * Math.tan(Math.PI * w.cam.fov / 360) / w.cam.zoom, 7) / 7 * g.gizmos[1].size;
-            const at = a => { const c = R * Math.cos(a), s = R * Math.sin(a); const v = plane === 'xz' ? new T.Vector3(c, 0, s) : plane === 'xy' ? new T.Vector3(c, s, 0) : new T.Vector3(0, c, s);
-              const p = g.handle.position.clone().add(v).project(w.cam); return [rect.left + (p.x + 1) / 2 * rect.width, rect.top + (1 - p.y) / 2 * rect.height] };
-            return [...Array(13)].map((_, k) => at(start + sweep * k / 12)) })(%s, %s, %s)""" % (json.dumps(plane), start, sweep))
+    from test_scene_quiet import GEOMETRY, press_drag, unit
 
     before_turn = page.js("tulip.planner.handlePose()")
     turned = None
     tried = []
-    # the ring about the vertical axis first, on the side away from the arrows; then the other way and the other rings
-    for plane, start_angle, sweep in (("xz", math.pi * 1.25, 0.5), ("xz", math.pi * 1.25, -0.5), ("xy", math.pi * 0.75, 0.4), ("yz", math.pi * 0.75, 0.4), ("xy", math.pi * 0.75, -0.4), ("yz", math.pi * 0.75, -0.4)):
+    # each ring in turn, taken where it is furthest from every other handle on screen, turned one way and the other
+    for axis, sign in (("Y", 1), ("Y", -1), ("X", 1), ("Z", 1), ("X", -1), ("Z", -1)):   # Y is the ring about the vertical axis
         page.js(f"tulip.planner.setHandle({json.dumps(before_turn)})")
-        arc = ring_arc(plane, start_angle, sweep)
-        if turned is None and not tried:
-            point(page, {"x": arc[0][0] - 16, "y": arc[0][1] - 16, "w": 32, "h": 32}, 2.5, "turn the target with a ring")
-        page.mouse("mouseMoved", arc[0][0], arc[0][1])
+        page.wait_js("!tulip.planner.state.evalBusy", 10)
         page.pump(0.3)
-        page.mouse("mousePressed", arc[0][0], arc[0][1], button="left", clickCount=1)
-        for x, y in arc[1:]:
-            page.mouse("mouseMoved", x, y, button="left", buttons=1)
-            time.sleep(0.04)
-        page.mouse("mouseReleased", arc[-1][0], arc[-1][1], button="left", clickCount=1)
+        geometry = page.js(GEOMETRY)
+        points = geometry["rings"].get(axis)
+        if not points:
+            continue
+        others = [p for name, pts in geometry["rings"].items() if name != axis for p in pts] + [p for pts in geometry["shafts"].values() for p in pts] + [geometry["centre"]]
+        rect = geometry["rect"]
+        inside = [k for k in range(len(points)) if rect[0] + 20 < points[k][0] < rect[0] + rect[2] - 20 and rect[1] + 20 < points[k][1] < rect[1] + rect[3] - 20]
+        best = max(inside, key=lambda k: min(math.dist(points[k], p) for p in others))
+        tangent = unit(points[best - 1], points[(best + 1) % len(points)])
+        if not tried:
+            point(page, {"x": points[best][0] - 16, "y": points[best][1] - 16, "w": 32, "h": 32}, 2.5, "turn the target with a ring")
+        press_drag(page, points[best], [points[best][0] + sign * tangent[0] * 45, points[best][1] + sign * tangent[1] * 45])
         page.wait_js("!tulip.planner.state.evalBusy && tulip.planner.state.feasible !== null", 10)
         now = page.js("tulip.planner.handlePose()")
-        axis, turned_by = rotation_between(before_turn["orientation"], now["orientation"])
+        axis_of, turned_by = rotation_between(before_turn["orientation"], now["orientation"])
         moved = math.dist(now["position"], before_turn["position"])
         feasible = page.js("document.getElementById('pl-feas').textContent") == "feasible"
-        tried.append({"ring": plane, "sweep": sweep, "turned_deg": round(turned_by, 1), "about": [round(v, 2) for v in axis], "moved_m": round(moved, 4), "feasible": feasible})
-        # whichever ring the pointer was on: a turn about one of the world's axes, and no move
-        assert turned_by > 8 and max(abs(v) for v in axis) > 0.95, f"dragging a ring turned the target by {turned_by:.1f} degrees about {axis}"
-        assert moved < 0.003, "turning the target also moved it"
+        tried.append({"ring": axis, "way": sign, "turned_deg": round(turned_by, 1), "about": [round(v, 2) for v in axis_of], "moved_m": round(moved, 4), "feasible": feasible})
+        # a turn about one of the world's axes, and no move
+        assert turned_by > 8 and max(abs(v) for v in axis_of) > 0.95, f"dragging the {axis} ring turned the target by {turned_by:.1f} degrees about {axis_of}"
+        assert moved < 0.003, f"turning the target with the {axis} ring also moved it"
         if feasible:
             turned = now
             break
@@ -170,7 +168,7 @@ def test_T3_plan_with_a_handle_on_the_gripper(planner, dimos):
     ended = door(dimos, "door_status")["tip"]
     assert rotation_between(ended["orientation"], turned["orientation"])[1] < 3, f"the hand did not end at the turned target: {ended['orientation']} vs {turned['orientation']}"
     assert rotation_between(ended["orientation"], upright)[1] > 8 and math.dist(ended["position"], target) < 0.012
-    (OUT / "T3_turn.json").write_text(json.dumps({"turned_by_deg": round(turned_by, 1), "about": axis, "hand_orientation": ended["orientation"]}, indent=1))
+    (OUT / "T3_turn.json").write_text(json.dumps({"turned_by_deg": round(turned_by, 1), "about": axis_of, "hand_orientation": ended["orientation"]}, indent=1))
     point(page, scene_rect(page, "arm") or "#mainbox", 2.5, f"the hand ends turned {turned_by:.0f} degrees")
     page.wait_js("tulip.planner.state.status === 'Ready' && !tulip.planner.state.plan", 10)
     # Cartesian mode also plans (the tip goes straight)

@@ -24,7 +24,7 @@ case "${1:-status}" in
       # dimos-desktop re-executes itself: the real pid is whoever listens on the port
       port="$(grep -E '^\s+port:' "$HOME_DIR/config.yaml" | head -1 | awk '{print $2}')"
       for _ in $(seq 1 40); do
-        pid="$(ss -ltnpH "sport = :$port" 2>/dev/null | grep -o 'pid=[0-9]*' | head -1 | cut -d= -f2)"
+        pid="$(ss -ltnpH "sport = :$port" 2>/dev/null | grep -o 'pid=[0-9]*' | head -1 | cut -d= -f2 || true)"   # nothing listens yet: not an error
         [ -n "$pid" ] && break; "$PY" -c 'import time; time.sleep(0.5)'
       done
       echo "${pid:?Desktop did not start, see $HOME_DIR/desktop/logs/service.log}" > "$HOME_DIR/desktop.pid"
