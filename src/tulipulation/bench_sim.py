@@ -12,6 +12,7 @@ Two scene tools for the app and its checks: `move_body` puts a free object somew
 from __future__ import annotations
 
 import math
+import os
 import threading
 import time
 from typing import Any
@@ -48,6 +49,12 @@ class BenchSim(MujocoSimModule):
 
     @rpc
     def start(self) -> None:
+        # Without a GPU the pictures are drawn in software inside the physics loop, and the simulation waits for
+        # each one. The container's entrypoint then asks for fewer pictures (shared between the cameras) and for
+        # no shadow maps, which are most of a picture's cost (docs/docker.md, "Without a GPU"). Unset: as before.
+        hz = int(float(os.environ.get("TULIP_SIM_CAMERA_HZ") or 0))
+        if hz > 0:
+            self.config.fps = max(1, hz // (1 + len(self.config.extra_cameras)))
         extra = [
             CameraConfig(name=name, width=self.config.width, height=self.config.height, fps=float(self.config.fps), base_body_name=self.config.base_frame_id)
             for name in self.config.extra_cameras
@@ -57,6 +64,8 @@ class BenchSim(MujocoSimModule):
 
         def engine_with_cameras(**kwargs: Any):
             kwargs["cameras"] = [*kwargs.get("cameras", []), *extra]
+            if os.environ.get("TULIP_SIM_SHADOWS") == "0" and kwargs.get("model") is not None:
+                kwargs["model"].light_castshadow[:] = 0
             return original(**kwargs)
 
         stock.MujocoEngine = engine_with_cameras  # type: ignore[assignment]
@@ -135,6 +144,11 @@ class BenchSim(MujocoSimModule):
             data.qpos[q : q + 3] = [float(x) for x in position]
             data.qvel[v : v + 6] = 0.0
         return True
+
+    @rpc
+    def sim_clock(self) -> list[float]:
+        """[simulated seconds, wall seconds, pictures a second asked for]: two calls tell how fast the simulation runs."""
+        return [float(self._engine.data.time) if self._engine is not None else 0.0, time.time(), float(self.config.fps)]
 
     @rpc
     def camera_views(self) -> list[str]:

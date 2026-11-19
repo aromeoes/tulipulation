@@ -24,7 +24,10 @@ services:
       TULIP_CF_TURN_KEY_ID: ${TULIP_CF_TURN_KEY_ID:-}
       TULIP_CF_TURN_TOKEN_FILE: ${TULIP_CF_TURN_TOKEN_FILE:-}
       TULIP_MUJOCO_GL: ${TULIP_MUJOCO_GL:-auto}
-      TULIP_RENDER_THREADS: ${TULIP_RENDER_THREADS:-4}
+      # Without a GPU the entrypoint chooses these itself (docs/docker.md, "Without a GPU"); empty = its choice
+      TULIP_RENDER_THREADS: ${TULIP_RENDER_THREADS:-}
+      TULIP_SIM_CAMERA_HZ: ${TULIP_SIM_CAMERA_HZ:-}
+      TULIP_SIM_SHADOWS: ${TULIP_SIM_SHADOWS:-}
       NVIDIA_VISIBLE_DEVICES: all
       NVIDIA_DRIVER_CAPABILITIES: all
     ports:

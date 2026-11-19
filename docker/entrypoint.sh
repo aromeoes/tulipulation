@@ -11,7 +11,9 @@
 #                         is no login: publish the port only where you trust every caller.
 #   OPENAI_API_KEY[_FILE] the agent's key; projects can also carry their own
 #   TULIP_MUJOCO_GL       egl | osmesa | auto (default auto: egl if it works here, else osmesa)
-#   TULIP_RENDER_THREADS  threads of the software renderer when there is no GPU (default 4)
+#   TULIP_RENDER_THREADS  threads of the software renderer when there is no GPU (default: half the cores, 2 to 4)
+#   TULIP_SIM_CAMERA_HZ, TULIP_SIM_SHADOWS   camera pictures a second and shadows in them. Default with a GPU:
+#                         the blueprint's (30, on). Without: 2 and 0, so that the simulation keeps up
 #   TULIP_ICE_SERVERS, TULIP_ICE_RELAY_ONLY, TULIP_CF_TURN_KEY_ID, TULIP_CF_TURN_TOKEN_FILE
 #                         WebRTC settings of Desktop's zenoh-gateway (live topics and video)
 #   TULIP_HUB_PORT, TULIP_SCOUT_ADDR   the zenoh hub's port and the private scouting group
@@ -73,13 +75,29 @@ if [ "$GL" = auto ]; then
     if gl_works egl; then GL=egl; elif gl_works osmesa; then GL=osmesa; else GL=egl; log "rendering: neither EGL nor OSMesa gave a context; cameras will fail"; fi
 fi
 export MUJOCO_GL="$GL"
+# The simulator's settings follow from what is here (src/tulipulation/bench_sim.py reads them at each launch):
+#   TULIP_SIM_MODE       gpu | software: what was found. The app's state endpoint reports it.
+#   TULIP_SIM_CAMERA_HZ  camera pictures a second, shared between a project's cameras
+#   TULIP_SIM_SHADOWS    0: the lights cast no shadows in the camera pictures
 if command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi -L >/dev/null 2>&1; then
+    export TULIP_SIM_MODE=gpu
+    # as the blueprint has them (30 pictures a second, shadows) unless the variables say otherwise
+    [ -n "${TULIP_SIM_CAMERA_HZ:-}" ] || unset TULIP_SIM_CAMERA_HZ
+    [ -n "${TULIP_SIM_SHADOWS:-}" ] || unset TULIP_SIM_SHADOWS
     log "GPU: $(nvidia-smi --query-gpu=name,memory.total --format=csv,noheader | head -1); MuJoCo renders with $GL"
 else
-    # Mesa's software renderer starts one thread per core; four draw a camera picture about as
-    # fast and leave the rest of the host alone (measured, docs/docker.md).
-    export LP_NUM_THREADS="${TULIP_RENDER_THREADS:-${LP_NUM_THREADS:-4}}"
-    log "GPU: none visible (no --gpus, or no nvidia-container-toolkit). MuJoCo renders with $GL in software ($LP_NUM_THREADS threads): the simulation runs slower than real time, and perception runs on the CPU or not at all"
+    # Drawn in software, a camera picture is drawn inside the physics loop and the simulation waits
+    # for it. Measured on 4 vCPUs (docs/docker.md, "Without a GPU"): 436 ms a picture with the
+    # shadow maps of the bench's two lights, 65 ms without; 30 pictures a second asked for. So here:
+    # no shadows and 2 pictures a second, which leaves the simulation at about 0.7 of real time.
+    export TULIP_SIM_MODE=software
+    export TULIP_SIM_CAMERA_HZ="${TULIP_SIM_CAMERA_HZ:-2}"
+    export TULIP_SIM_SHADOWS="${TULIP_SIM_SHADOWS:-0}"
+    # Mesa's software renderer starts one thread per core. Half the cores (2 to 4) draw a picture
+    # about as fast and leave the rest for DimOS.
+    cores="$(nproc 2>/dev/null || echo 4)"; threads=$(( cores / 2 )); [ "$threads" -lt 2 ] && threads=2; [ "$threads" -gt 4 ] && threads=4
+    export LP_NUM_THREADS="${TULIP_RENDER_THREADS:-${LP_NUM_THREADS:-$threads}}"
+    log "GPU: none visible. MuJoCo renders with $GL in software ($LP_NUM_THREADS threads): $TULIP_SIM_CAMERA_HZ camera pictures a second, shadows $([ "$TULIP_SIM_SHADOWS" = 0 ] && echo off || echo on); perception runs on the CPU (slow)"
 fi
 
 # ── Desktop's config ─────────────────────────────────────────────────────────────────────────
