@@ -12,7 +12,9 @@ host.report_only()
 _active = load_active()
 # The agent's API key: read from the project's key file (mode 0600, written by the app's server) into this
 # process's environment, where the agent's model client looks for it. Never on a command line, never logged.
-_key_file = _active.get("key_file")
+# A deployment can name one key file for every project (OPENAI_API_KEY_FILE): Desktop does not hand OPENAI_API_KEY
+# itself down to the processes it starts, a file name it does.
+_key_file = _active.get("key_file") or os.environ.get("OPENAI_API_KEY_FILE")
 if _key_file and not os.environ.get("OPENAI_API_KEY"):
     try:
         _key = Path(_key_file).read_text().strip()
