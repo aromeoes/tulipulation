@@ -303,20 +303,49 @@
     $('prog-st').textContent = ''; $('prog-st').appendChild(el('b', '', 'Could not start: ')); $('prog-st').appendChild(document.createTextNode(what));
     $('prog').dataset.failed = '1'; $('prog-bar').style.width = '0';
     var real = !!(lastLaunch && lastLaunch.opts && lastLaunch.opts.real);
-    $('lov').hidden = false; $('lov-foot').hidden = false; $('launch-again').hidden = false;
+    $('lov').hidden = false; $('lov-cancel').hidden = true; $('launch-again').hidden = false; $('launch-again').textContent = 'Back to projects';
     // a real connection is never tried again without the held confirmation: the way on is simulation, or back
     $('lov-again').hidden = !lastLaunch || real; $('lov-sim').hidden = !real;
     $('lov-h').textContent = lastLaunch ? 'Could not start ' + lastLaunch.p.name : 'Could not start';
   }
   function showProgress(p, opts) {
     opts = opts || {}; lastLaunch = p ? { p: p, opts: opts } : null;
-    $('setup').hidden = true; $('lov').hidden = false; $('lov-foot').hidden = true; $('launch-again').hidden = true;
+    // While a launch runs this is all there is: the project being started and one Cancel. The project dialog is
+    // closed, and everything behind the overlay (the Project button too) cannot be pointed at or focused.
+    $('setup').hidden = true; $('modeask').hidden = true; $('lov').hidden = false; behind(true);
+    $('launch-again').hidden = true; $('lov-again').hidden = true; $('lov-sim').hidden = true; $('lov-cancel').hidden = !p || !!opts.attach; $('lov-cancel').disabled = false;
+    $('lov-arm').textContent = p ? armOf(p.arm).name : '';
+    if (lastLaunch) lastLaunch.state = 'asking';
     $('lov-h').textContent = !p ? 'Starting' : opts.attach ? 'Joining ' + p.name : opts.real ? 'Connecting ' + p.name : 'Starting ' + p.name;
-    $('lov-mode').textContent = !p ? '' : opts.attach ? '' : opts.real ? 'real hardware' : 'simulation'; if (opts.real) $('lov-mode').dataset.real = '1'; else delete $('lov-mode').dataset.real;
+    $('lov-mode').textContent = !p ? '' : opts.attach ? 'running' : opts.real ? 'real hardware' : 'simulation'; if (opts.real) $('lov-mode').dataset.real = '1'; else delete $('lov-mode').dataset.real;
     $('lov-note').hidden = !opts.note; $('lov-note').textContent = opts.note || '';
     $('prog').hidden = false; delete $('prog').dataset.failed; $('logt').hidden = false; $('logt').textContent = ''; $('prog-bar').style.width = '2%'; $('prog-t').textContent = '';
   }
-  function hideProgress() { $('lov').hidden = true; $('prog').hidden = true; $('logt').hidden = true; $('prog-bar').style.width = '0'; }
+  function hideProgress() { $('lov').hidden = true; $('prog').hidden = true; $('logt').hidden = true; $('prog-bar').style.width = '0'; behind(false); }
+  function behind(off) { Array.prototype.forEach.call(app.children, function (e) { if (!e.classList.contains('scrim')) e.inert = !!off; }); }
+  /* Cancel: the launch is stopped for real. Where the page goes then: back to the project that is still running, if
+     the cancel came before anything was stopped; otherwise to the projects. A cancelled connection to a real arm
+     says what state the arm is in. */
+  function cancelLaunch() {
+    var L = lastLaunch; if (!L || $('lov-cancel').disabled) return;
+    var state = L.state, real = !!L.opts.real; launchRun++; tulip.launching = null; $('lov-cancel').disabled = true; leaving = true;
+    $('prog-st').textContent = 'Cancelling'; $('prog-bar').style.width = '0';
+    var stop = state === 'launching' ? http('POST', GW + 'active/stop', {}).catch(function () {}).then(function gone(n) {
+      n = typeof n === 'number' ? n : 0;
+      return wait(500).then(function () { return http('GET', GW + 'active'); }).then(function (now) { if ((now.running || (now.launch && now.launch.phase === 'starting')) && n < 120) return gone(n + 1); });
+    }) : Promise.resolve();
+    stop.then(function () { return Promise.all([http('GET', GW + 'active'), api.get('active')]); }).catch(function () { return [{}, {}]; }).then(function (r) {
+      var st = r[0] || {}, act = r[1] || {}, still = !!(st.running && st.blueprint === tulip.blueprint && state === 'asking'), back = still && PROJECTS.find(function (x) { return x.id === act.id; });
+      function go() { leaving = false; if (back) { startLaunch(back, { attach: true }); return; } hideProgress(); if (proj) dropProject(); renderSetup(); $('setup').hidden = false; tab('open'); }
+      if (!real) { go(); return; }
+      // a real arm: say plainly what happened to it, and wait for the person to have read it
+      $('lov-h').textContent = 'Cancelled'; $('prog').hidden = true; $('lov-cancel').hidden = true;
+      $('lov-note').hidden = false; $('lov-note').textContent = state === 'launching'
+        ? 'The connection to the real arm had been started and was stopped. If its motors were already switched on they are off again: the arm is not held. Nothing is running now.'
+        : 'Nothing was connected: the real arm was not touched.' + (back ? ' The simulated project is still running.' : state === 'stopping' ? ' The simulated project had already been stopped.' : '');
+      $('launch-again').hidden = false; $('launch-again').textContent = back ? 'Back to the project' : 'Back to projects'; cancelLaunch.then = go;
+    });
+  }
   function startLaunch(p, opts) {
     var run = ++launchRun, t0 = performance.now(); opts = opts || {}; leaving = false;
     showProgress(p, opts); tulip.launching = p.id;
@@ -364,8 +393,9 @@
     api.post('projects/' + p.id + '/activate', opts.real ? { real: true } : {}).then(function (a) {
       if (run !== launchRun) return;
       tulip.realPort = a.real && a.real.can_port || null;
-      return stopped().then(function () { return http('POST', '../../apps/@launcher/launch', { blueprint: a.blueprint, config: a.config }); }).then(function (l) { launchPid = l && l.pid; });
-    }).then(function () { setTimeout(follow, 300); }).catch(function (e) { clearInterval(tick); launchFail(run, e.message); });
+      if (lastLaunch) lastLaunch.state = 'stopping';
+      return stopped().then(function () { if (run !== launchRun) return null; if (lastLaunch) lastLaunch.state = 'launching'; return http('POST', '../../apps/@launcher/launch', { blueprint: a.blueprint, config: a.config }); }).then(function (l) { launchPid = l && l.pid; });
+    }).then(function () { if (run === launchRun) setTimeout(follow, 300); }).catch(function (e) { clearInterval(tick); launchFail(run, e.message); });
   }
   /* How a project sees: the detector (the ones DimOS's scene module ships, with what each costs) and the list of
      things it looks for. The same two fields are in the New project form ("Advanced") and in Project settings. */
@@ -427,7 +457,8 @@
     api.post('projects', body).then(function (p) { $('launch').disabled = false; PROJECTS.unshift(p); newSeeing(); $('np-adv').open = false; openChoice(p); }).catch(function (e) { $('launch').disabled = false; showProgress(); launchFail(++launchRun, e.message); });
   });
   // the overlay's ways on after a failure
-  $('launch-again').addEventListener('click', function () { resetSetupFooter(); if (!launched) { $('setup').hidden = false; tab('open'); } });
+  $('launch-again').addEventListener('click', function () { var then = cancelLaunch.then; cancelLaunch.then = null; if (then) { then(); return; } resetSetupFooter(); if (proj) dropProject(); renderSetup(); $('setup').hidden = false; tab('open'); });
+  $('lov-cancel').addEventListener('click', cancelLaunch);
   $('lov-again').addEventListener('click', function () { if (lastLaunch && !lastLaunch.opts.real) startLaunch(lastLaunch.p, lastLaunch.opts.attach ? {} : lastLaunch.opts); });
   $('lov-sim').addEventListener('click', function () { if (lastLaunch) startLaunch(lastLaunch.p, {}); });
   function resetSetupFooter() { launchRun++; tulip.launching = null; hideProgress(); $('launch-again').hidden = true; $('bpn').hidden = false; tab($('tab-open').getAttribute('aria-selected') === 'true' ? 'open' : 'new'); }

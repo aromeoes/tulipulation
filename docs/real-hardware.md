@@ -1,10 +1,35 @@
 # Running a project on the real arm
 
-Status on 2026-11-19: first step. A Seeed B601-DM project can be run on the real arm from the page: keyboard jog,
-gripper keys, E-STOP, Home, the Planner, the 3D view from the real joint states. Not yet in the real variant: the
-camera, recording, the agent's pick skills, the headset. Everything below about what the arm does is read from
-DimOS's stock driver in the app's checkout (tag `desktop-gateway-v8.5.1`); the real variant was run only on DimOS's
-mock connection. **The real bus has not been opened by the app's author: the first connection is the owner's.**
+Status on 2026-11-19, evening. A Seeed B601-DM project runs on the real arm from the page. Done by the owner at the
+arm: connect, enable, gripper calibration, E-STOP, Clear, keyboard jog, the Planner. Built since and run only on
+DimOS's mock connection plus the real OAK camera, not yet on the arm: opening straight into real hardware, the
+launch overlay, the wrist camera, recording, the agent, the 2.0 rad/s joint speed bound of the jog. Not built: the
+headset on the real arm, calibrating the real camera, pick and place on the real arm.
+**The app's author has never opened the arm's port: every connection and every movement is the owner's.**
+
+## How to start it
+
+Open the project (or create it). When its arm is plugged in the app asks "Simulation" or "Real hardware", the mode
+the project last ran in first. Real hardware shows what will happen and asks for a held button; after 1.5 s it
+connects directly, with the launch's own log in an overlay over the workbench. Inside a project the band's control
+switches mode: to real with the same held confirmation, to simulation with a dialog that says the motors switch off.
+An arm that is not plugged in: the project opens simulated and the overlay says why real is not offered.
+
+Only the held button starts a real run: the server stamps that one launch and the blueprint ignores a stamp older
+than three minutes. The checks, the tools and a leftover project file cannot start one, and they refuse to stop or
+start anything while a run has a real connection (`tests/stories/conftest.py`, `tools/gw.py`).
+
+## What a real run has
+
+| Part | What it is | State |
+|---|---|---|
+| Arm | DimOS's `B601DMConnection` and `DamiaoTwistCoordinator`, the stock planner and skills (table below) | run on the arm by the owner |
+| Wrist camera | The app's `OakCamera` module (the driver of the owner's earlier project; DimOS has no OAK module, neither at this tag nor on upstream main): colour 1280x720 at 15 a second, depth aligned to colour at 5, camera info, over USB 2. Same stream names, types and frame as the simulated wrist camera. Needs `depthai` (`uv pip install -e ".[real]"`) | run with the real OAK on the mock connection |
+| Where the camera is | The project's mount (default: 7.5 cm above the gripper's axis, 10.5 cm behind the fingertips, tilted 20 degrees towards them), editable in the mount editor after going back to simulation. It places the frustum in the 3D view only: a real camera's place is never trusted for picking | as above |
+| Seeing | DimOS's scene registration in the camera's own frame, with DimOS's detector setting for real hardware (moondream with edgetam) unless the project chose another. The agent names what is in the picture; pick, place and positions ask for calibration, which is not built for the real arm | as above: on the owner's desk it answered "one blue cube, one brown box, and one black box" |
+| Agent | DimOS's agent and MCP server with notes for a real arm: it moves only what was asked, never to look. Its key must be pasted in simulation (the app does not restart a real run) | as above |
+| Recording | The same recorder and episode monitor; the action is the stream the coordinator sends to the connection (`arm_position_command`); episodes are tagged simulated, real or mock in the list. Pictures are 15 a second, not the 30 DimOS's dataset preparation expects | as above |
+| Headset | Not in the real variant. When it is built its task needs the same `max_joint_velocity_rad_s` | not built |
 
 ## What it is made of
 
@@ -71,25 +96,34 @@ minutes, so nothing else (a check, a restart, a leftover file) can start a real 
 the app does not restart the project by itself (a key, a setting, a mount change would): it says to go back to
 simulation first. Leaving and "Back to simulation" say that the arm will drop.
 
-## Checklist for the first session (the owner, at the arm)
+## Checklist for the next session at the arm
 
-1. Before powering: the arm folded at rest on the table, nothing in reach of it (50 cm around the base), the USB
-   bridge plugged in, a hand free for the 24 V switch.
-2. Switch the 24 V on. Nothing should move.
-3. In the page: open the B601 project in simulation as usual, then "Run on real hardware…", read the text, press
-   and hold. Watch the launch log. Expected: the jaws open and close once (calibration), then the band turns to
-   REAL and the 3D view shows the arm folded, as it lies.
-   If the launch fails: nothing was enabled or the driver switched everything off again; the reason is in the log.
-4. First check, arm still resting: press E-STOP, then Clear. Nothing should move either time.
-5. First jog: one short tap of Q (up). The hand should rise a few millimetres and hold. Then W, A, S, D, E, short taps.
-   If a direction is wrong or the motion is rough: E-STOP (it holds), then lower the arm by hand to rest while
-   someone switches the 24 V off, or support it and leave the project.
-6. Gripper: `[` and `]`.
-7. E-STOP while holding a key: the arm must stop and hold. Clear, jog again.
-8. Planner tab: move the target a few centimetres, Plan, Preview (only the ghost moves), then Execute.
-9. Before stopping: press Home (the gripper opens, the arm folds), wait until it rests, then "Back to simulation"
-   or leave. The motors go off at that moment.
-10. If anything is wrong at any time: the 24 V switch. Support the arm first if you can: it will fall.
+What is new since the first session and was only run on the mock connection: opening straight into real hardware,
+the launch view with Cancel, the 2.0 rad/s bound on the jog, the camera, recording and the agent on the real arm.
+
+1. Before powering: the arm folded at rest, nothing within 50 cm of the base, the USB bridge and the OAK plugged in,
+   a hand free for the 24 V switch. Switch the 24 V on.
+2. Open the project: the app asks "Simulation" or "Real hardware". Choose Real hardware, read, press and hold.
+   The launch view shows only this project and its log, with Cancel. Expected: the jaws open and close once, then
+   the band reads REAL. Cancel while it connects stops it: if the motors were already on they go off (arm at rest,
+   so nothing falls) and the page says so.
+3. Arm still resting: E-STOP, then Clear. Nothing should move.
+4. Jog with short taps first, from a mid-range pose (Q up out of the folded pose). Then the pull-back that jolted
+   last time: with the 2.0 rad/s bound a burst near the folded pose should be softer. If it is still too sharp,
+   say so: the same DimOS parameter can go lower.
+5. Camera panel: the picture should be upright with the fingers at the bottom, about 15 a second; the frustum in
+   the 3D view sits above the gripper (its place is the mount's numbers, not measured).
+6. Recording: Record episode, jog, Finish, Save. The row should start with "real". Expected warnings: none about
+   joint commands; picture rate 15 a second is below DimOS's 30 for training.
+7. Agent (the key must have been pasted in simulation): "What do you see?" should name things without the arm
+   moving. "Pick up ..." should answer that the camera must be calibrated first.
+8. Planner: Plan, Preview, Execute as before. Execute and Home are up to 4 times faster at their peak than in the
+   first session (the planner now has only the 0.5 rad/s2 acceleration limit); lower the Planner's speed for the
+   first one.
+9. Before stopping: Home (the gripper opens, the arm folds), wait until it rests, then "Back to simulation" or
+   leave: the motors go off at that moment.
+10. If anything is wrong at any time: E-STOP holds with the motors on; the 24 V switch drops the arm. Support it
+    first if you can.
 
 ## What was checked without motion, and what only the owner can check
 

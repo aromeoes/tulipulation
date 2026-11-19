@@ -8,7 +8,7 @@ import time
 
 import pytest
 
-from conftest import unpoint, APP, OUT, SCREENS, api, open_project, point, rotation_between, scene_rect, story_project, wait_until
+from conftest import in_simulation, unpoint, APP, OUT, SCREENS, api, open_project, point, rotation_between, scene_rect, story_project, wait_until
 
 CAMERA = "wrist_camera_truth_optical_frame"
 
@@ -28,6 +28,7 @@ def test_P4_starting_a_project_shows_progress(page, dimos):
     page.click("#tab-open")
     page.wait_js(f"!!document.querySelector('[data-project=\"{project['id']}\"]')", 20)
     page.click(f'[data-project="{project["id"]}"]')
+    in_simulation(page)
     samples = []
     end = time.time() + 300
     while time.time() < end:
@@ -78,6 +79,7 @@ def test_P4_a_failure_says_what_failed(page, dimos):
         page.click("#tab-open")
         page.wait_js(f"!!document.querySelector('[data-project=\"{broken['id']}\"]')", 20)
         page.click(f'[data-project="{broken["id"]}"]')
+        in_simulation(page)
         said = page.wait_js("document.getElementById('prog').dataset.failed && document.getElementById('prog-st').textContent", 120, "a failure message")
         point(page, "#prog-st", 3.0, "what failed")
         page.shot(SCREENS / "start-failed.png")

@@ -48,10 +48,10 @@
   // The other numbers are in the handle's own units (a ring's radius is 1 for the rings; the arrows' unit is
   // ARROWS of that, so they end inside the rings). Lines are about 3 px wide at the default view; the invisible
   // grab shapes are several times wider.
-  var RING_M = 0.10, MIN_PX = 44, MAX_SHARE = 0.26, ARROWS = 0.76;
-  var SIZE = { translate: 0.66, rotate: 0.87 }, SHAFT = 0.030, HEAD = [0.085, 0.24], RING = 0.024, GRAB = { shaft: 0.24, ring: 0.19 };
+  var RING_M = 0.14, MIN_PX = 40, MAX_SHARE = 0.30, ARROWS = 0.76;
+  var SIZE = { translate: 0.66, rotate: 0.87 }, SHAFT = 0.035, HEAD = [0.09, 0.24], RING = 0.027, GRAB = { shaft: 0.24, ring: 0.19 };
   // the squares that move the target in a plane: where they sit along both axes of the plane, and how large
-  var PLANE = { at: 0.36, side: 0.24, grab: 0.30 };
+  var PLANE = { at: 0.44, side: 0.34, grab: 0.42 };
   // Colours follow DimOS's axes, in which the view is drawn with z up: x red, y green, z blue. three.js's own frame has
   // y up, so its Y handle is DimOS's z (blue) and its Z handle is DimOS's y the other way round (green): the green
   // arrow is turned to point along DimOS's +y. Every arrow points along the plus direction of its axis, always.
@@ -59,7 +59,8 @@
   var DIMOS_AXIS = { X: 'x', Y: 'z', Z: 'y' };
   function baked(geometry, rotation, position) {
     var m = new T.Matrix4(); if (rotation) m.makeRotationFromEuler(new T.Euler(rotation[0], rotation[1], rotation[2]));
-    geometry.applyMatrix4(m); if (position) geometry.translate(position[0], position[1], position[2]); return geometry;
+    geometry.applyMatrix4(m); if (position) geometry.translate(position[0], position[1], position[2]);
+    geometry.computeBoundingBox(); geometry.computeBoundingSphere(); return geometry;
   }
   function thick(g, mode) {
     var parts = g.children[0]; if (!parts || !parts.gizmo || !parts.picker) return;
@@ -170,8 +171,13 @@
     pickRay.setFromCamera({ x: pointer.x, y: pointer.y }, W.cam);
     var names = {}; pickRay.intersectObjects(g.children[0].picker[g.mode].children, true).forEach(function (hit) { if (hit.object.visible && hit.object.name) names[hit.object.name] = true; });
     names[g.axis] = true;
-    var best = g.axis, away = awayPx(g, g.axis, pointer);
-    Object.keys(names).forEach(function (name) { var d = awayPx(g, name, pointer); if (d < away - 0.5) { away = d; best = name; } });
+    // Among the arrows' own handles: inside a plane's drawn square the square is taken, unless the pointer is right
+    // on an arrow's line (within 2 px); outside the squares an arrow is taken from ARROW_FIRST px further away.
+    var inSquare = Object.keys(names).some(function (name) { return name.length === 2 && awayPx(g, name, pointer) === 0; });
+    var reach = function (name) { var d = awayPx(g, name, pointer); return g.mode !== 'translate' ? d : name.length === 2 ? d + 2 : name.length === 1 ? d - (inSquare ? 0 : ARROW_FIRST) : d; };
+    var best = g.axis, away = reach(g.axis);
+    Object.keys(names).forEach(function (name) { var d = reach(name); if (d < away - 0.5) { away = d; best = name; } });
+    away = awayPx(g, best, pointer);
     if (best !== g.axis) g.axis = best;
     return away;
   }
@@ -183,8 +189,10 @@
     if (axis.length === 2) {   // a plane's square: how far outside it the pointer is (0 inside)
       var face = null; g.children[0].gizmo[g.mode].children.forEach(function (c) { if (c.name === axis && c.isMesh) face = c; });
       if (!face) return Infinity;
-      face.geometry.computeBoundingBox(); var bb = face.geometry.boundingBox, mid = px(face.localToWorld(bb.getCenter(new T.Vector3()))), half = px(face.localToWorld(bb.max.clone()));
-      return Math.max(0, Math.hypot(at[0] - mid[0], at[1] - mid[1]) - Math.hypot(half[0] - mid[0], half[1] - mid[1]) * 0.7);
+      // inside the square as drawn: within its inscribed circle on screen (the nearest of its four edge mid-points)
+      var bb = face.geometry.boundingBox, c3 = bb.getCenter(new T.Vector3()), mid = px(face.localToWorld(c3.clone())), inner = Infinity;
+      ['x', 'y', 'z'].forEach(function (k) { if (bb.max[k] - bb.min[k] < 1e-6) return; [bb.min[k], bb.max[k]].forEach(function (v) { var e = c3.clone(); e[k] = v; var q = px(face.localToWorld(e)); inner = Math.min(inner, Math.hypot(q[0] - mid[0], q[1] - mid[1])); }); });
+      return Math.max(0, Math.hypot(at[0] - mid[0], at[1] - mid[1]) - inner);
     }
     if (axis.length !== 1) { var c = px(centre); return Math.hypot(at[0] - c[0], at[1] - c[1]); }   // the ball in the middle
     var n = axis === 'X' ? new T.Vector3(1, 0, 0) : axis === 'Y' ? new T.Vector3(0, 1, 0) : new T.Vector3(0, 0, 1);

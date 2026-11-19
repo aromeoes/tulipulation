@@ -155,7 +155,7 @@ def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
                 PictureFacts.blueprint(),
                 ObjectSceneRegistrationModule.blueprint(
                     target_frame=f"{name}_color_optical_frame",
-                    **seeing.module_settings(seen_with),
+                    **seeing.module_settings(seen_with, real=True),
                     distance_threshold=0.05,
                     detect_on_request=True,
                     max_distance=1.5,
@@ -192,6 +192,7 @@ def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
                 robot_type=arm.robot_type,
                 cameras=1 if has_camera else 0,
                 picture_shape=(720, 1280, 3),
+                action_stream="arm_position_command",
             ),
             EpisodeMonitorModule.blueprint(instance_name="episodes", task=project.get("task") or "Task"),
             *parts,

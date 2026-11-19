@@ -52,10 +52,17 @@ def prompts(perception: dict | None) -> list[str]:
     return out[:12] or list(DEFAULT_PROMPTS)
 
 
-def module_settings(perception: dict | None) -> dict[str, Any]:
-    """Keyword settings for ObjectSceneRegistrationModule.blueprint (without the frame)."""
+#: DimOS's own setting on real hardware (the not-simulated branch of its grasp blueprint, and its xArm blueprints):
+#: synthetic pictures score far lower than real ones, so the simulated default (owlv2 at 0.07) calls a real desk
+#: full of things (12 "black boxes" on the owner's desk, 2026-11-19).
+REAL_DEFAULT = {"detector_backend": "moondream", "segmentation_backend": "edgetam"}
+
+
+def module_settings(perception: dict | None, real: bool = False) -> dict[str, Any]:
+    """Keyword settings for ObjectSceneRegistrationModule.blueprint (without the frame). `real`: a project that
+    is on the default detector gets DimOS's default for real hardware instead of its default for simulation."""
     perception = perception or {}
-    settings = dict(PRESETS[detector(perception)])
+    settings = dict(REAL_DEFAULT if real and detector(perception) == DEFAULT_DETECTOR else PRESETS[detector(perception)])
     # single settings a check or a measurement overrides (tests/manual/perception_bench.py)
     for key, name in (("segmenter", "segmentation_backend"), ("detector_confidence", "detector_confidence"), ("segmentation_confidence", "segmentation_confidence"), ("prompt_mode", "prompt_mode")):
         if perception.get(key):

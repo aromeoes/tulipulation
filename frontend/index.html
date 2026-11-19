@@ -456,7 +456,8 @@ body{padding:0}
 .modal.lov .prog{flex:none}
 .modal.lov .logt{border:1px solid var(--line);padding:8px 10px;height:176px;max-height:none;white-space:pre-wrap;overflow-wrap:anywhere}
 .lovmode{font-family:var(--mono);font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
-.lovmode[data-real]{color:var(--real);font-weight:600}
+.lovmode #lov-mode[data-real]{color:var(--real);font-weight:600}
+.lovmode #lov-arm:not(:empty)::after{content:" · "}
 /* simulation or real hardware, when opening */
 .modes{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .mode{display:flex;flex-direction:column;gap:4px;text-align:left;padding:12px;border:1px solid var(--line);background:var(--panel);min-height:92px}
@@ -677,13 +678,13 @@ details.adv .in{display:flex;flex-direction:column;gap:14px;padding-top:12px}
        the run is up, then this clears by itself. A failure stays, with its reason, the log and a way back. -->
   <div class="scrim" id="lov" hidden>
     <div class="modal lov" role="status" aria-live="polite" aria-labelledby="lov-h">
-      <header><h2 id="lov-h">Starting</h2><span class="lovmode" id="lov-mode"></span></header>
+      <header><h2 id="lov-h">Starting</h2><span class="lovmode"><span id="lov-arm"></span><span id="lov-mode"></span></span></header>
       <div class="body">
         <div class="prog" id="prog" hidden><div class="st"><span id="prog-st"></span><span class="mono muted" id="prog-t"></span></div><div class="bar"><i id="prog-bar"></i></div></div>
         <div class="logt" id="logt" hidden></div>
         <span class="muted" id="lov-note" hidden style="font-size:12px"></span>
       </div>
-      <footer id="lov-foot" hidden><button class="btn" id="lov-sim" hidden>Start in simulation instead</button><span class="sp"></span><button class="btn" id="launch-again">Back to projects</button><button class="btn pri" id="lov-again">Try again</button></footer>
+      <footer id="lov-foot"><button class="btn" id="lov-sim" hidden>Start in simulation instead</button><span class="sp"></span><button class="btn" id="launch-again" hidden>Back to projects</button><button class="btn pri" id="lov-again" hidden>Try again</button><button class="btn" id="lov-cancel">Cancel</button></footer>
     </div>
   </div>
 

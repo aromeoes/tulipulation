@@ -10,7 +10,7 @@ import time
 
 import pytest
 
-from conftest import APP, OUT, SCREENS, api, call, open_project, point, story, wait_until
+from conftest import in_simulation, APP, OUT, SCREENS, api, call, open_project, point, story, wait_until
 from test_slice3 import chat, keyring_key
 
 SHOTS = SCREENS / "seeing"
@@ -71,6 +71,7 @@ def test_P6_detector_and_things_to_look_for_are_project_settings(page, dimos):
     page.type("#pname", name)
     point(page, "#np-seeing", 3.0, "Moondream, and a pen on the list")
     page.click("#launch")
+    in_simulation(page)
     page.wait_js("tulip.ready && tulip.world() && tulip.world().shown() && tulip.mods().pick", 400, "the new project with the pick skills")
     project = next(p for p in api("GET", "projects")["projects"] if p["name"] == name)
     assert project["perception"]["detector"] == "moondream" and project["perception"]["prompts"] == ["blue cube", "brown box", "red can", "pen"], project["perception"]

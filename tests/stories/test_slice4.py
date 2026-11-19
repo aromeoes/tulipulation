@@ -9,7 +9,7 @@ import time
 
 import pytest
 
-from conftest import APP, OUT, SCREENS, api, call, cut_wait, open_project, point, rotation_between, scene_rect, story, unpoint, wait_until
+from conftest import in_simulation, APP, OUT, SCREENS, api, call, cut_wait, open_project, point, rotation_between, scene_rect, story, unpoint, wait_until
 
 
 def leave_to_setup(page, dimos):
@@ -94,6 +94,7 @@ def test_P1_P3_P2_P5_create_leave_reopen(page, dimos):
     page.js("[...document.querySelectorAll('.menu button')].find(b => b.firstChild.textContent === 'RealSense D435i').click()")
     page.pump(1.5)
     page.click("#launch")
+    in_simulation(page)
     cut_wait(page, "tulip.ready", 400, "the new project to start", lead=3.0)
     page.pump(2.5)
     # P1: it opens under that name, with its task, arm and cameras, and DimOS runs its blueprint
@@ -151,6 +152,7 @@ def test_P1_P3_P2_P5_create_leave_reopen(page, dimos):
     # opening it restores them
     page.pump(2.0)
     page.click(f'[data-project="{project["id"]}"]')
+    in_simulation(page)
     cut_wait(page, "tulip.ready", 400, "the project to reopen", lead=3.0)
     page.pump(3.0)
     page.click("#task-btn")

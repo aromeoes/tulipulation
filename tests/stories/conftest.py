@@ -109,7 +109,9 @@ class Dimos:
         frame = frame.replace("_color_optical_frame", "_truth_optical_frame")
 
         def read() -> tuple[list[float], list[float]]:
-            end = time.time() + 8
+            # the stream also carries the app's own camera frames 30 times a second: at 5 pictures a second the
+            # simulator's frame is one message in seven, so this looks for a good while
+            end = time.time() + 25
             while time.time() < end:
                 for t in self.peek("tf")["transforms"]:
                     if t["child_frame_id"] == frame:
@@ -340,6 +342,16 @@ def _story_of_the_check(request):
     story()
 
 
+def in_simulation(page: Page) -> bool:
+    """After a project was clicked or created: where its arm is plugged in the app asks "Simulation" or "Real
+    hardware". The checks always answer Simulation (they never connect to an arm). True if it asked."""
+    page.pump(0.5)
+    if page.js("!document.getElementById('modeask').hidden"):
+        page.click("#mode-sim")
+        return True
+    return False
+
+
 def open_project(page: Page, dimos: Dimos, project: dict, timeout: float = 300) -> None:
     """Open a project through the page (Open project -> its row) unless it is the one running."""
     page.wait_js("!!window.tulip", 30)
@@ -355,6 +367,7 @@ def open_project(page: Page, dimos: Dimos, project: dict, timeout: float = 300) 
         page.click("#tab-open")
         page.wait_js(f"!!document.querySelector('[data-project=\"{project['id']}\"]')", 20)
         page.click(f'[data-project="{project["id"]}"]')
+        in_simulation(page)
     waiting = not page.js("!!tulip.ready")
     if waiting:
         page.pump(2.0)   # the progress is seen starting...

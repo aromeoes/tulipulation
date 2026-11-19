@@ -44,7 +44,8 @@
     return chosen;
   }
   function cam(i) { return C.proj.cameras[i]; }
-  function calibrated(i) { var c = cam(i); return !!(c && c.calibration && c.calibration.ok); }
+  // a calibration made on the simulated bench says nothing about the real camera: on real hardware none counts yet
+  function calibrated(i) { var c = cam(i); return !tulip.real && !!(c && c.calibration && c.calibration.ok); }
   tulip.calibrated = function () { return !!C.proj && C.proj.cameras.every(function (c, i) { return calibrated(i); }); };
   function badge() {
     if (!C.proj) return;
@@ -56,12 +57,13 @@
       b.title = calibrated(i) ? 'Calibrated ' + new Date(c.calibration.date * 1000).toLocaleString() + ', error ' + c.calibration.error_mm + ' mm. Press to calibrate again' : (mount ? 'In simulation the camera is where its mount says: the agent sees with that pose. Press to calibrate against the arm instead; the result then replaces it' : 'This camera is not calibrated against the arm yet. Until it is, the agent can say what is in the picture but not where it is, and cannot pick or place. Press to calibrate');
     }
     // the agent's sight: the scan, pick and place skills are in the run only with a camera, and only once it is calibrated
-    var none = !C.proj.cameras.length, need = none || (!tulip.calibrated() && !C.proj.trust_mount), first = -1;
+    // a real camera's place is never taken from its mount
+    var none = !C.proj.cameras.length, need = none || (!tulip.calibrated() && (!C.proj.trust_mount || !!tulip.real)), first = -1;
     for (var k = 0; k < C.proj.cameras.length; k++) if (!calibrated(k) && first < 0) first = k;
     $('calib-need').hidden = !need || !tulip.mods().agent;
     var which = String($('camt' + Math.max(0, first)).dataset.full || $('camt' + Math.max(0, first)).textContent).toLowerCase(), picture = !!tulip.mods().scene && !tulip.mods().pick;
     $('calib-need-txt').textContent = none ? 'The agent cannot see: this project has no camera. Seeing needs one.' : picture ? 'The agent sees what is in the picture, but not where: calibrate the ' + which + ' to pick and place.' : 'The agent cannot see yet: calibrate the ' + which + ' first.';
-    $('calib-need-go').hidden = none;
+    $('calib-need-go').hidden = none || !!tulip.real;   // calibrating against the real arm is not built yet
     tulip.sight = { sees: !!tulip.mods().pick, cameras: C.proj.cameras.length, calibrated: !need, why: none ? 'This project has no camera' : need ? 'Calibrate the camera first' : '' };
     if (tulip.agentChips) tulip.agentChips();
   }

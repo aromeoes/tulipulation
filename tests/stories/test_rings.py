@@ -160,10 +160,46 @@ def test_T3_rings_turn_the_target_the_way_the_pointer_goes(page, dimos, arm):
             assert abs(math.hypot(*moved) - arrow["metres"]) < 0.15 * arrow["metres"], f"{arm}: the pointer went {arrow['metres'] * 1000:.0f} mm along the {axis} arrow and the target moved {math.hypot(*moved) * 1000:.0f} mm"
             _, turned = rotation_between(before["orientation"], after["orientation"])
             assert turned < 0.2, f"{arm}: pulling an arrow turned the target {turned:.2f} degrees"
+        # each square moves the target in its plane: nothing along the axis of its colour, no turn
+        report["planes"] = {}
+        to_current(page)
+        SQUARES = """(() => { const w = tulip.world(), G = tulip.planner.ghost(), T = THREE, rect = w.main.domElement.getBoundingClientRect(); w.scene.updateMatrixWorld(true);
+          const px = v => { const p = v.clone().project(w.cam); return [rect.left + (p.x + 1) / 2 * rect.width, rect.top + (1 - p.y) / 2 * rect.height] };
+          const out = {}; G.gizmos[0].children[0].gizmo.translate.children.forEach(c => { if (c.name.length !== 2 || !c.isMesh || !c.visible) return;
+            c.geometry.computeBoundingBox(); const mid = c.localToWorld(c.geometry.boundingBox.getCenter(new T.Vector3()));
+            const normal = {XY: 'Z', YZ: 'X', XZ: 'Y'}[c.name];
+            out[c.name] = {at: px(mid), normal: tulip.planner.axes[normal], colour: c.material.color.clone().convertLinearToSRGB().getHexString()} });
+          return out })()"""
+        squares = page.js(SQUARES)
+        assert len(squares) >= 2, f"{arm}: plane squares drawn: {list(squares)}"
+        for name, square in squares.items():
+            unit_axis = [1.0 if k == "xyz".index(square["normal"]) else 0.0 for k in range(3)]
+            assert same_colour(square["colour"], COLOURS[square["normal"]]), f"{arm}: the {name} square is #{square['colour']}"
+            to_current(page)
+            page.js("tulip.planner.setHandle(tulip.planner.handlePose())")
+            before = settled(page, dimos)
+            square = page.js(SQUARES)[name]   # where it is now, with the target back on the hand
+            page.mouse("mouseMoved", *square["at"])
+            page.pump(0.25)
+            hover = page.js(HOVER)
+            page.mouse("mousePressed", *square["at"], button="left", clickCount=1)
+            for k in range(1, 9):
+                page.mouse("mouseMoved", square["at"][0] + 28 * k / 8, square["at"][1] - 20 * k / 8, button="left", buttons=1)
+                time.sleep(0.04)
+            page.mouse("mouseReleased", square["at"][0] + 28, square["at"][1] - 20, button="left", clickCount=1)
+            page.pump(0.4)
+            after = settled(page, dimos)
+            moved = [after["position"][k] - before["position"][k] for k in range(3)]
+            along = abs(sum(m * a for m, a in zip(moved, unit_axis)))
+            _, turned = rotation_between(before["orientation"], after["orientation"])
+            report["planes"][name] = {"hover": hover, "moved_mm": [round(1000 * v, 1) for v in moved], "off_plane_mm": round(1000 * along, 2), "normal": square["normal"]}
+            assert hover == [name, None], f"{arm}: on the {name} square the pointer is on {hover}"
+            assert math.hypot(*moved) > 0.008 and along < 0.03 * math.hypot(*moved) + 1e-4 and turned < 0.2, f"{arm}: dragging the {name} square moved the target by {report['planes'][name]}"
         ghost_checked = 0
         for axis in "xyz":
             unit_axis = [1.0 if k == "xyz".index(axis) else 0.0 for k in range(3)]
             name = drawn[axis]["three"]
+            to_current(page)   # the handle back on the hand before its rings are looked for on screen
             # places on this ring where the pointer takes this ring and nothing else, inside the view
             free = []
             for degrees in range(0, 360, 10):
