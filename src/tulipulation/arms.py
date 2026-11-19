@@ -34,7 +34,7 @@ class ArmSpec:
     robot_type: str = ""
 
 
-def _b601() -> ArmSpec:
+def _b601(real: bool = False) -> ArmSpec:
     from dimos.robot.manipulators.seeed_b601_dm.config import (
         b601_dm_gripper_task,
         b601_dm_model_config,
@@ -44,6 +44,10 @@ def _b601() -> ArmSpec:
     # the hand over the base, pointing forward and down: the camera on top of it sees the whole bench, upright,
     # with its own fingers at the bottom of the picture
     view = [0.0, -0.50, -1.25, 1.50, 0.0, 0.0]
+    if real:
+        # On the real arm Home is DimOS's own home for this arm: all joints at zero, its folded rest pose (the
+        # pose to be in before the motors are switched off: the arm has no brakes).
+        view = [0.0] * 6
     vendor = b601_dm_model_config(robot="arm", home_joints=view)
     # The vendor URDF with a `tcp` frame at the fingertips whose Z is the approach axis.
     model = vendor.model_copy(
@@ -146,7 +150,15 @@ def _openyam() -> ArmSpec:
 _BUILDERS = {"b601": _b601, "xarm7": _xarm7, "openyam": _openyam}
 
 
-def spec(arm: str) -> ArmSpec:
+#: Arms the app can run on real hardware, each through DimOS's stock connection for it.
+REAL = ("b601",)
+
+
+def spec(arm: str, real: bool = False) -> ArmSpec:
     if arm not in _BUILDERS:
         raise ValueError(f"arm {arm!r} has no simulated bench yet (have: {sorted(_BUILDERS)})")
+    if real:
+        if arm not in REAL:
+            raise ValueError(f"arm {arm!r} cannot be run on real hardware by this app yet (can: {sorted(REAL)})")
+        return _BUILDERS[arm](real=True)
     return _BUILDERS[arm]()

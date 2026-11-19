@@ -316,6 +316,35 @@ def _write_key(project_id: str, key: str) -> None:
         handle.write(key)
 
 
+#: Real hardware this app can run, per arm: the USB id of what carries the arm's bus, and DimOS's connection for it.
+REAL_ARMS = {"b601": {"usb": "2e88:4603", "connection": "b601_dm", "what": "the Damiao USB-CAN bridge of the Seeed B601-DM"}}
+
+
+def real_launch(project: dict, body: dict) -> dict | None:
+    """What to write into the launch for real hardware, or None for a simulated launch.
+
+    Real hardware is asked for only by `"real": true` in this one request, which the page sends after the person
+    held the confirmation. It is stamped with the time and is good for this launch only (the blueprint ignores an
+    older stamp). `"real": "mock"` composes the same real variant on DimOS's mock connection: no bus is opened
+    (the checks use it)."""
+    asked = body.get("real")
+    if not asked:
+        return None
+    if asked == "mock":
+        return {"connection": "mock", "can_port": None, "confirmed_at": time.time()}
+    if asked is not True:
+        raise ApiError(400, "real must be true")
+    known = REAL_ARMS.get(project.get("arm"))
+    if known is None:
+        raise ApiError(400, f"This version cannot run the {project.get('arm')} on real hardware (only the Seeed B601-DM).")
+    port = hardware.serial_port_of(known["usb"])
+    if port is None:
+        raise ApiError(409, f"No real arm found: {known['what']} (USB {known['usb']}) is not plugged into this machine.")
+    if not os.access(port, os.R_OK | os.W_OK):
+        raise ApiError(409, f"The arm's port {port} cannot be used by this user (it needs read and write access: on this system the group uucp).")
+    return {"connection": known["connection"], "can_port": port, "confirmed_at": time.time()}
+
+
 def activate(project_id: str, body: dict) -> dict:
     """Write the project where the blueprint reads it; answer what to hand the Launcher."""
     with _lock:
@@ -348,6 +377,11 @@ def activate(project_id: str, body: dict) -> dict:
         "trust_mount": trust_mount(project),
         "perception": perception(project),
     }
+    real = real_launch(project, body)
+    if real is not None:
+        active["real"] = real
+        active["cameras"] = []          # the real camera comes with its own driver (not in this step)
+        active["trust_mount"] = False   # a real camera's place is never taken from its mount
     directory = state_dir()
     directory.mkdir(parents=True, exist_ok=True)
     tmp = directory / "active-project.tmp"
@@ -357,10 +391,12 @@ def activate(project_id: str, body: dict) -> dict:
         "blueprint": BLUEPRINT,
         "domain": SIM_DOMAIN,
         "config": {
-            "global": {"viewer": "none", "simulation": "mujoco", "zenoh_domain": SIM_DOMAIN},
+            # a real launch does not carry DimOS's simulation flag; its streams stay in the same domain, where the page listens
+            "global": {"viewer": "none", "zenoh_domain": SIM_DOMAIN} if real is not None else {"viewer": "none", "simulation": "mujoco", "zenoh_domain": SIM_DOMAIN},
             "modules": {},
         },
         "project": public(project),
+        "real": {"connection": real["connection"], "can_port": real["can_port"]} if real is not None else None,
     }
 
 

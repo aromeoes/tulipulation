@@ -33,8 +33,102 @@ MCP_PORT = 9995
 HEADSET_PORT = 8453
 
 
+#: A launch on real hardware is honoured only this long after the page's confirmation wrote it (the server stamps
+#: it). A project file left over from an earlier session, a relaunch by anything else, a check: all simulated.
+REAL_WINDOW_S = 180.0
+
+
+def real_request(project: dict[str, Any]) -> dict[str, Any] | None:
+    """What the person confirmed in the page for this launch: {"connection": "b601_dm" | "mock", "can_port",
+    "confirmed_at"}, or None. Never from the environment, never by default."""
+    import time
+
+    asked = project.get("real")
+    if not isinstance(asked, dict) or asked.get("connection") not in ("b601_dm", "mock"):
+        return None
+    if abs(time.time() - float(asked.get("confirmed_at") or 0.0)) > REAL_WINDOW_S:
+        print("tulipulation: the project file asks for real hardware, but not for this launch (confirmed too long ago): building the simulated bench")
+        return None
+    if asked["connection"] == "b601_dm" and not str(asked.get("can_port") or "").startswith("/dev/"):
+        return None
+    return asked
+
+
+def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
+    """The same project on the real arm: DimOS's stock connection for the arm in place of the simulator.
+
+    Everything is DimOS's own, composed as DimOS's blueprints for Damiao arms compose it
+    (dimos/robot/manipulators/seeed_b601_dm/blueprints/basic.py for the connection, the trajectory and the
+    gripper; dimos/robot/manipulators/openyam/blueprints/teleop.py for the twist coordinator over a Damiao
+    connection): DamiaoTwistCoordinator, B601DMConnection, the stock planner and its skills. No gains, limits or
+    speeds are set here: they are the robot data's and the model's (seeed_b601_dm/config.py). Nothing of ours
+    commands the arm: no start pose, no priming.
+
+    `asked["connection"] == "mock"` composes DimOS's MockJointConnection instead (what DimOS's own blueprints do
+    under --simulation): it opens no bus, and is how this variant is checked without an arm.
+    """
+    from dimos.robot.manipulators.damiao.damiao_blueprint import DamiaoTwistCoordinator, mock_initial_positions
+
+    if (project.get("arm") or "b601") != "b601":
+        raise ValueError("only the Seeed B601-DM can be run on real hardware by this app yet")
+    arm = arms.spec("b601", real=True)
+    tasks = [
+        TaskConfig(
+            name=EEF_TWIST_TASK_NAME,
+            type="eef_twist",
+            joint_names=arm.arm_joints,
+            priority=20,
+            params={"robot_model": arm.model, "target_frame": arm.tip_frame},
+        ),
+        joint_trajectory_task(arm.arm_joints, priority=10),
+        arm.gripper_task,
+        operator_hold_task(),
+    ]
+    coordinator = DamiaoTwistCoordinator.blueprint(
+        instance_name="ControlCoordinator",
+        model=arm.model.model,
+        tasks=tasks,
+        zero_stiffness_joints=[],
+    )
+    if asked["connection"] == "mock":
+        from dimos.control.connection.mock_joint_connection import MockJointConnection
+        from dimos.robot.manipulators.seeed_b601_dm.config import B601_DM
+
+        connection_class: Any = MockJointConnection
+        connection = MockJointConnection.blueprint(source="arm", model=B601_DM.model, initial_positions=mock_initial_positions(B601_DM))
+    else:
+        from dimos.robot.manipulators.seeed_b601_dm.connection import B601DMConnection
+
+        connection_class = B601DMConnection
+        connection = B601DMConnection.blueprint(source="arm", can_port=str(asked["can_port"]))
+    parts: list[Blueprint] = [
+        coordinator,
+        connection,
+        PlannerDoor.blueprint(
+            instance_name="ManipulationModule",
+            gripper_tasks={"manipulator": arm.gripper_task.name},
+            model=arm.model,
+            planning_timeout=10.0,
+            visualization={"backend": "none"},
+            world_frame="world",
+            trajectory_parametrization={"backend": "simple_trapezoid"},
+        ),
+        ManipulationSkills.blueprint(),
+    ]
+    # as DimOS's arm_remaps: the connection's command stream and the coordinator's joint state
+    remappings = [
+        (connection_class, "position_command", "arm_position_command"),
+        (DamiaoTwistCoordinator, "arm_joint_state", "joint_state"),
+    ]
+    return autoconnect(*parts).remappings(remappings).global_config(n_workers=4)
+
+
 def build(project: dict[str, Any]) -> Blueprint:
-    """The simulated bench for `project` (see tulipulation.project for its fields)."""
+    """The bench for `project` (see tulipulation.project for its fields): simulated, unless this launch was
+    confirmed for real hardware in the page (`real_request`)."""
+    asked = real_request(project)
+    if asked is not None:
+        return build_real(project, asked)
     os.environ.setdefault("MUJOCO_GL", "egl")
     bench.build_tag()
     features = {**DEFAULT_FEATURES, **(project.get("features") or {})}

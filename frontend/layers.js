@@ -61,7 +61,7 @@
   function ui() {
     var b = $('obs-toggle'); b.setAttribute('aria-pressed', String(L.on)); $('obs-sync').hidden = $('obs-clear').hidden = !L.on;
     var p = L.perception || {};
-    $('view-sub').textContent = 'MuJoCo state' + (L.on ? ' · planner: ' + L.obstacles.length + (L.obstacles.length === 1 ? ' obstacle' : ' obstacles') + (p.cached != null ? ', ' + p.cached + ' scanned' : '') : '') + (L.grasps.length ? ' · ' + L.grasps.length + ' grasp proposals' : '');
+    $('view-sub').textContent = (tulip.real === 'real' ? "the real arm's joint states" : tulip.real ? 'mock joint states' : 'MuJoCo state') + (L.on ? ' · planner: ' + L.obstacles.length + (L.obstacles.length === 1 ? ' obstacle' : ' obstacles') + (p.cached != null ? ', ' + p.cached + ' scanned' : '') : '') + (L.grasps.length ? ' · ' + L.grasps.length + ' grasp proposals' : '');
     $('obs-sync').disabled = !p.cached;
   }
   function poll() {
