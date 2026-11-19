@@ -38,6 +38,10 @@ HEADSET_PORT = 8453
 REAL_WINDOW_S = 180.0
 
 
+#: The twist task's joint speed bound on the real arm, rad/s (DimOS's parameter, the value its A1Z teleop uses).
+REAL_JOG_MAX_JOINT_VELOCITY = 2.0
+
+
 def real_request(project: dict[str, Any]) -> dict[str, Any] | None:
     """What the person confirmed in the page for this launch: {"connection": "b601_dm" | "mock", "can_port",
     "confirmed_at"}, or None. Never from the environment, never by default."""
@@ -78,7 +82,11 @@ def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
             type="eef_twist",
             joint_names=arm.arm_joints,
             priority=20,
-            params={"robot_model": arm.model, "target_frame": arm.tip_frame},
+            # `max_joint_velocity_rad_s`: the twist task's own bound on how fast it may move each joint's command
+            # (default 5.0). 2.0 is what DimOS's A1Z teleop sets (a1z/blueprints/teleop.py). The owner's choice
+            # on 2026-11-19, after one jolt near the folded pose with the manufacturer's velocity limits in the
+            # model. It bounds the jog only: planned trajectories, Home and the gripper are other tasks.
+            params={"robot_model": arm.model, "target_frame": arm.tip_frame, "max_joint_velocity_rad_s": REAL_JOG_MAX_JOINT_VELOCITY},
         ),
         joint_trajectory_task(arm.arm_joints, priority=10),
         arm.gripper_task,

@@ -30,12 +30,13 @@ variant. No gain, limit or speed is set by the app. They are DimOS's:
 | Joint acceleration limit | 0.5 rad/s2 | `B601_DM_ACCELERATION_LIMIT` |
 | Gripper | current 0.15, calibrated at enable over a 7 rad travel | `GRIPPER_CURRENT`, `GRIPPER_CALIBRATION_TRAVEL_RAD` |
 | Deadman of the connection | 0.1 s without a command: hold | `DamiaoConnectionConfig.deadman_timeout_s` |
+| Jog: joint speed bound of the twist task | 2.0 rad/s per joint (`max_joint_velocity_rad_s`; DimOS's default is 5.0, its A1Z headset teleop sets 2.0), from the connection after 2026-11-19 18:10. The owner's choice after one jolt near the folded pose. It clips each joint's command step by itself (the hand can leave its line while a joint is clipped), is a true 2.0 (it is applied after the 5 Hz filter), and acts together with the 10 degree lead bound. Jog only: not the planner, Home or the gripper | `generator.py`, `REAL_JOG_MAX_JOINT_VELOCITY` |
 | Keyboard jog speed | 0.05 m/s and 0.5 rad/s while a key is held: the defaults of DimOS's KeyboardTeleopModule. The simulated B601 bench uses 0.025 m/s and 0.3 rad/s; on the real arm the app uses DimOS's | `dimos/teleop/keyboard/keyboard_teleop_module.py` |
 
 What limits motion without the override. Planner: only the acceleration limit, 0.5 rad/s2, with the trapezoid
 profile: a joint moves 0.5 rad in 2.0 s with a peak of 0.5 rad/s, and 1.57 rad in 3.54 s with a peak of 0.89 rad/s
 (with the override: 2.9 s and 8.25 s at 0.2 rad/s). Jog: the twist task's own bounds, which are DimOS's defaults:
-each joint's command moves at most 5 rad/s, the command is never more than 10 degrees ahead of the measured joint,
+each joint's command moves at most 5 rad/s (2.0 since the second change, see the table), the command is never more than 10 degrees ahead of the measured joint,
 commands stay inside the position limits, and they are smoothed (5 Hz low-pass, three-tick average). The task has
 no check for stretched or folded-through poses (its solver's damping is 1e-8): near full extension, or with the
 wrist straight, a small hand motion can ask for a fast joint motion, up to those bounds.
