@@ -49,6 +49,8 @@ def _b601(real: bool = False) -> ArmSpec:
         # pose to be in before the motors are switched off: the arm has no brakes).
         view = [0.0] * 6
     vendor = b601_dm_model_config(robot="arm", home_joints=view)
+    if real:
+        vendor = _b601_vendor_velocity_limits(view)
     # The vendor URDF with a `tcp` frame at the fingertips whose Z is the approach axis.
     model = vendor.model_copy(
         update={
@@ -69,6 +71,37 @@ def _b601(real: bool = False) -> ArmSpec:
         grasp_aim={"pad_behind_tcp": 0.03, "fingertip_reach": 0.0, "palm_behind_tcp": 0.064},
         robot_type="seeed_b601_dm",
     )
+
+
+def _b601_vendor_velocity_limits(home_joints: list[float]):
+    """DimOS's planning config for the B601-DM with the manufacturer's joint velocity limits.
+
+    DimOS's stock model for this arm (`B601_DM_MODEL`, seeed_b601_dm/config.py) replaces the URDF's velocity limits
+    (50 rad/s on joints 1 to 3, 200 rad/s on joints 4 to 6) by 0.2 and 0.8 rad/s. With those, DimOS's twist task
+    cannot follow a keyboard jog at DimOS's own 0.05 m/s: its target runs ahead and the hand leaves the commanded
+    line (measured on the real arm on 2026-11-19, docs/real-hardware.md). The owner, who wrote that override,
+    decided on 2026-11-19 to run the real arm without it. This builds the same model with DimOS's model API, from
+    the same URDF and with everything else the stock config applies (joint 2's position limits, the 0.5 rad/s2
+    default acceleration limit, planning group, collision pair, names under "arm"), only without
+    `.with_joint_velocity_limits(...)`. The DimOS checkout is not changed.
+    """
+    from dimos.robot.assets.model import RobotModel
+    from dimos.robot.manipulators._modeling import named_for_robot
+    from dimos.robot.manipulators.seeed_b601_dm.config import (
+        B601_DM_ACCELERATION_LIMIT,
+        B601_DM_FINGER_JOINTS,
+        B601_DM_JOINT2_LIMITS,
+        B601_DM_SOURCE,
+        b601_dm_model_config,
+    )
+
+    model = (
+        RobotModel.from_file(B601_DM_SOURCE / "Rebot_Arm_description/DM/urdf/ReBot_Arm_DM.urdf")
+        .with_joint_position_limits("joint2", lower=B601_DM_JOINT2_LIMITS[0], upper=B601_DM_JOINT2_LIMITS[1])
+        .with_default_joint_acceleration_limit(B601_DM_ACCELERATION_LIMIT)
+    )
+    stock = b601_dm_model_config(home_joints=home_joints)   # DimOS's config, joints named as in the URDF
+    return named_for_robot(stock.model_copy(update={"model": model}), "arm", fingers=B601_DM_FINGER_JOINTS)
 
 
 def _xarm7() -> ArmSpec:

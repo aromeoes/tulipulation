@@ -26,13 +26,21 @@ variant. No gain, limit or speed is set by the app. They are DimOS's:
 | | Value | Where |
 |---|---|---|
 | MIT gains | kp 120, 120, 120, 18, 18, 18; kd 5, 5, 5, 2, 2, 2; gravity compensation on | `B601_DM` in `config.py` |
-| Joint velocity limits (planner and jog) | joints 1 to 3: 0.2 rad/s; joints 4 to 6: 0.8 rad/s | `B601_DM_VELOCITY_LIMITS` |
+| Joint velocity limits (planner and jog) | From the next real connection after 2026-11-19 17:50: the manufacturer's, from the arm's URDF: 50 rad/s (joints 1 to 3), 200 rad/s (joints 4 to 6). The owner's decision: DimOS's override for this arm (0.2 and 0.8 rad/s, `B601_DM_VELOCITY_LIMITS`) is not applied to the real variant (`_b601_vendor_velocity_limits` in `src/tulipulation/arms.py`, built with DimOS's model API; the DimOS checkout is unchanged). The first real session ran with 0.2 and 0.8 | `src/tulipulation/arms.py` |
 | Joint acceleration limit | 0.5 rad/s2 | `B601_DM_ACCELERATION_LIMIT` |
 | Gripper | current 0.15, calibrated at enable over a 7 rad travel | `GRIPPER_CURRENT`, `GRIPPER_CALIBRATION_TRAVEL_RAD` |
 | Deadman of the connection | 0.1 s without a command: hold | `DamiaoConnectionConfig.deadman_timeout_s` |
 | Keyboard jog speed | 0.05 m/s and 0.5 rad/s while a key is held: the defaults of DimOS's KeyboardTeleopModule. The simulated B601 bench uses 0.025 m/s and 0.3 rad/s; on the real arm the app uses DimOS's | `dimos/teleop/keyboard/keyboard_teleop_module.py` |
 
-With joints 1 to 3 limited to 0.2 rad/s the hand cannot always reach 0.05 m/s: on the mock connection a 2 s hold of
+What limits motion without the override. Planner: only the acceleration limit, 0.5 rad/s2, with the trapezoid
+profile: a joint moves 0.5 rad in 2.0 s with a peak of 0.5 rad/s, and 1.57 rad in 3.54 s with a peak of 0.89 rad/s
+(with the override: 2.9 s and 8.25 s at 0.2 rad/s). Jog: the twist task's own bounds, which are DimOS's defaults:
+each joint's command moves at most 5 rad/s, the command is never more than 10 degrees ahead of the measured joint,
+commands stay inside the position limits, and they are smoothed (5 Hz low-pass, three-tick average). The task has
+no check for stretched or folded-through poses (its solver's damping is 1e-8): near full extension, or with the
+wrist straight, a small hand motion can ask for a fast joint motion, up to those bounds.
+
+The first real session (with the override). With joints 1 to 3 limited to 0.2 rad/s the hand cannot always reach 0.05 m/s: on the mock connection a 2 s hold of
 "up" from the folded pose moved the tip 33 mm, not 100 mm. An earlier project on this arm noted that above about
 0.02 m/s the shoulder limits saturate and the hand can leave the commanded axis. Not changed: DimOS's values.
 
@@ -93,3 +101,14 @@ simulation first. Leaving and "Back to simulation" say that the arm will drop.
 | `[` and `]` open and close the mock's finger | The gripper's calibration and grip |
 | Planner: evaluate, Plan, Execute (3.4 s for 7 cm), Home (folds, opens the gripper) | The same on the arm |
 | A stamp older than 180 s builds the simulated bench | |
+
+## The first real session (2026-11-19) and the velocity limits
+
+Connect, enable, gripper calibration, E-STOP, Clear and jog worked on the real arm. With W, S, A, D, Q, E held for
+3 to 10 s the hand moved at 0.5 to 1.7 cm/s where 5 cm/s was commanded, and left the commanded line by 20 to 50
+percent (S: joints 1 and 5 turned 16 degrees each). Cause, from the stock code and the owner's log: DimOS's twist
+task integrates its target at the commanded speed whatever the arm does; its solver steps at most the model's
+velocity limit per tick and then low-passes that step (5 Hz at 100 Hz: 27 percent), so joints 1 to 3 could move at
+0.054 rad/s (measured medians 0.041 to 0.052); the target ran tens of centimetres ahead and the solver then moved
+whatever joint still had room. The same cap shows on the mock connection (33 mm in 2 s). The arm followed its
+commands: no rejection, error or deadman. The owner then decided to drop the 0.2 / 0.8 rad/s override (above).
