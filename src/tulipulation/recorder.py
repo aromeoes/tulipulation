@@ -40,8 +40,9 @@ class BenchRecorder(CollectionModule):
     body_poses: In[TFMessage]
 
 
-def bench_recorder(joints: list[str], recording: Path, *, robot_type: str, cameras: int = 1) -> Blueprint:
-    """The recorder blueprint. `recording` is a new directory; it must not exist yet."""
+def bench_recorder(joints: list[str], recording: Path, *, robot_type: str, cameras: int = 1, picture_shape: tuple[int, int, int] = (480, 640, 3)) -> Blueprint:
+    """The recorder blueprint. `recording` is a new directory; it must not exist yet.
+    `picture_shape`: (height, width, channels) of the cameras' colour pictures: the simulated cameras' by default."""
     state = FeatureSpec(
         stream="coordinator_joint_state",
         message_type=JointState,
@@ -57,7 +58,7 @@ def bench_recorder(joints: list[str], recording: Path, *, robot_type: str, camer
             message_type=Image,
             field="data",
             dtype="video",
-            shape=(480, 640, 3),
+            shape=tuple(picture_shape),
             names=["height", "width", "channels"],
         )
         for index in range(cameras)

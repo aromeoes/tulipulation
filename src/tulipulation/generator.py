@@ -123,12 +123,85 @@ def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
         ),
         ManipulationSkills.blueprint(),
     ]
+    # The wrist camera, when the launch names a real one (the server looks at what is plugged in): the OAK driver
+    # in place of the simulated camera, publishing the same streams in the same frame; where the camera sits comes
+    # from the project's mount, for the 3D view only. A real camera's place is never trusted for picking: DimOS's
+    # scene registration runs in the camera's own frame (names of what is in the picture, no positions).
+    cameras = mounts.resolve(arm.arm, list(project.get("cameras") or []))[:1]
+    if asked.get("camera") == "oak" and cameras and (cameras[0].get("mount") or {}).get("parent") == "gripper":
+        from tulipulation.camera_pose import CameraPoses
+        from tulipulation.oak_camera import OakCamera
+        from tulipulation.preview import PicturePreview
+
+        name = bench.CAMERA_NAMES[0]
+        translation, rotation = mounts.optical_in_hand(arm.arm, cameras[0]["mount"])
+        poses = [
+            {"frame": frame, "parent": arm.tip_frame, "translation_xyz": list(translation), "rotation_xyzw": list(rotation)}
+            for frame in (f"{name}_color_optical_frame", f"{name}_depth_optical_frame")
+        ]
+        parts += [
+            OakCamera.blueprint(frame_id=f"{name}_color_optical_frame"),
+            CameraPoses.blueprint(cameras=poses),
+            PicturePreview.blueprint(),
+        ]
+        features = {**DEFAULT_FEATURES, **(project.get("features") or {})}
+        if features["perception"]:
+            from dimos.perception.experimental.object_scene_registration import ObjectSceneRegistrationModule
+
+            from tulipulation.scene_facts import PictureFacts
+
+            seen_with = project.get("perception") or {}
+            parts += [
+                PictureFacts.blueprint(),
+                ObjectSceneRegistrationModule.blueprint(
+                    target_frame=f"{name}_color_optical_frame",
+                    **seeing.module_settings(seen_with),
+                    distance_threshold=0.05,
+                    detect_on_request=True,
+                    max_distance=1.5,
+                    min_detections_for_permanent=1,
+                ),
+            ]
+    features = {**DEFAULT_FEATURES, **(project.get("features") or {})}
+    has_camera = bool(asked.get("camera") == "oak" and cameras and (cameras[0].get("mount") or {}).get("parent") == "gripper")
+    # The agent, as in the simulated project: DimOS's MCP server and agent, the app's chat module. On real hardware
+    # the camera's place is never trusted, so it has the picture-only notes (it names what is in the picture
+    # through the scene registration's detect skill; pick, place and positions ask for calibration), or the
+    # no-camera notes. Its tools that move the arm move the real arm.
+    if features["agent"] and os.environ.get("OPENAI_API_KEY"):
+        from dimos.agents.agent import Agent
+        from dimos.agents.mcp.mcp_server import McpServer
+        from tulipulation.agent_chat import AgentChat
+        from tulipulation.prompts import system_prompt
+
+        picture = bool(has_camera and features["perception"])
+        parts += [
+            McpServer.blueprint(port=MCP_PORT),
+            Agent.blueprint(system_prompt=system_prompt(arm, sees=False, cameras=1 if has_camera else 0, picture=picture, look_for=seeing.prompts(project.get("perception") or {}), real=True)),
+            AgentChat.blueprint(objects={}, bin_inner=[[0.0, 0.0], [0.0, 0.0]]),
+        ]
+    # The recorder and the episode monitor, as in the simulated project: the same streams, the real camera's size.
+    if features["recorder"] and project.get("session_dir"):
+        from dimos.imitation.collection.episode_monitor import EpisodeMonitorModule
+        from tulipulation.recorder import bench_recorder
+
+        parts = [
+            bench_recorder(
+                [*arm.arm_joints, arm.gripper_joint],
+                Path(project["session_dir"]),
+                robot_type=arm.robot_type,
+                cameras=1 if has_camera else 0,
+                picture_shape=(720, 1280, 3),
+            ),
+            EpisodeMonitorModule.blueprint(instance_name="episodes", task=project.get("task") or "Task"),
+            *parts,
+        ]
     # as DimOS's arm_remaps: the connection's command stream and the coordinator's joint state
     remappings = [
         (connection_class, "position_command", "arm_position_command"),
         (DamiaoTwistCoordinator, "arm_joint_state", "joint_state"),
     ]
-    return autoconnect(*parts).remappings(remappings).global_config(n_workers=4)
+    return autoconnect(*parts).remappings(remappings).global_config(n_workers=6)
 
 
 def build(project: dict[str, Any]) -> Blueprint:

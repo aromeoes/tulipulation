@@ -450,6 +450,24 @@ body{padding:0}
 .words .chip button:hover{background:var(--raise);color:var(--ink)}
 .words .chip button svg{width:9px;height:9px;stroke:currentColor;fill:none;stroke-width:1.6}
 .words input{height:24px;width:150px;font-size:12px;border-radius:999px;padding:0 10px}
+/* the launch overlay: the launch's own console */
+.modal.lov{width:min(100%,640px)}
+.modal.lov header{align-items:baseline;gap:12px}
+.modal.lov .prog{flex:none}
+.modal.lov .logt{border:1px solid var(--line);padding:8px 10px;height:176px;max-height:none;white-space:pre-wrap;overflow-wrap:anywhere}
+.lovmode{font-family:var(--mono);font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.lovmode[data-real]{color:var(--real);font-weight:600}
+/* simulation or real hardware, when opening */
+.modes{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.mode{display:flex;flex-direction:column;gap:4px;text-align:left;padding:12px;border:1px solid var(--line);background:var(--panel);min-height:92px}
+.mode:hover{background:var(--raise)}
+.mode b{font-weight:600}
+.mode span{font-size:12px;color:var(--muted)}
+.mode.first{border-color:var(--ink)}
+#mode-real.first{border-color:var(--real)}
+#mode-real b{color:var(--real)}
+@media (max-width:520px){.modes{grid-template-columns:1fr}}
+#lov{backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px);background:rgba(242,241,238,.5)}
 details.adv{border-top:1px solid var(--line);padding-top:10px}
 details.adv > summary{cursor:pointer;font-size:12px;color:var(--muted);list-style:none;display:flex;align-items:center;gap:6px;user-select:none}
 details.adv > summary::-webkit-details-marker{display:none}
@@ -601,11 +619,8 @@ details.adv .in{display:flex;flex-direction:column;gap:14px;padding-top:12px}
       <div class="body" id="pane-open" hidden><div id="plist"><div class="prow skel" aria-hidden="true"><div><b class="skline">&nbsp;</b><div class="meta skline short">&nbsp;</div></div><span></span></div><div class="prow skel" aria-hidden="true"><div><b class="skline">&nbsp;</b><div class="meta skline short">&nbsp;</div></div><span></span></div><div class="prow skel" aria-hidden="true"><div><b class="skline">&nbsp;</b><div class="meta skline short">&nbsp;</div></div><span></span></div></div></div>
       <footer>
         <span class="bpn" id="bpn"></span>
-        <div class="prog" id="prog" hidden><div class="st"><span id="prog-st"></span><span class="mono muted" id="prog-t"></span></div><div class="bar"><i id="prog-bar"></i></div></div>
-        <button class="btn" id="launch-again" hidden>Back</button>
         <button class="btn pri" id="launch">Create project</button>
       </footer>
-      <div class="logt" id="logt" hidden></div>
     </div>
   </div>
 
@@ -658,6 +673,33 @@ details.adv .in{display:flex;flex-direction:column;gap:14px;padding-top:12px}
   </div>
 
   <!-- leave the project -->
+  <!-- every launch and relaunch: the workbench stays behind, blurred; the launch's own output runs on top until
+       the run is up, then this clears by itself. A failure stays, with its reason, the log and a way back. -->
+  <div class="scrim" id="lov" hidden>
+    <div class="modal lov" role="status" aria-live="polite" aria-labelledby="lov-h">
+      <header><h2 id="lov-h">Starting</h2><span class="lovmode" id="lov-mode"></span></header>
+      <div class="body">
+        <div class="prog" id="prog" hidden><div class="st"><span id="prog-st"></span><span class="mono muted" id="prog-t"></span></div><div class="bar"><i id="prog-bar"></i></div></div>
+        <div class="logt" id="logt" hidden></div>
+        <span class="muted" id="lov-note" hidden style="font-size:12px"></span>
+      </div>
+      <footer id="lov-foot" hidden><button class="btn" id="lov-sim" hidden>Start in simulation instead</button><span class="sp"></span><button class="btn" id="launch-again">Back to projects</button><button class="btn pri" id="lov-again">Try again</button></footer>
+    </div>
+  </div>
+
+  <!-- opening a project whose arm is plugged in: simulation or real hardware -->
+  <div class="scrim" id="modeask" hidden>
+    <div class="modal sm" role="dialog" aria-labelledby="modeask-h">
+      <header><h2 id="modeask-h">Open project</h2><button class="ib" id="modeask-x" aria-label="Close"><svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></svg></button></header>
+      <div class="body">
+        <div class="modes" role="radiogroup" aria-label="Where the project runs">
+          <button class="mode" id="mode-sim" type="button"><b>Simulation</b><span>The bench in MuJoCo. Nothing on your desk moves.</span></button>
+          <button class="mode" id="mode-real" type="button"><b>Real hardware</b><span id="mode-real-say"></span></button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- project settings -->
   <div class="scrim" id="pset" hidden>
     <div class="modal sm" role="dialog" aria-labelledby="pset-h">

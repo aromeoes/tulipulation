@@ -379,9 +379,20 @@ def activate(project_id: str, body: dict) -> dict:
     }
     real = real_launch(project, body)
     if real is not None:
+        # of the project's cameras, the real run has the wrist camera when it is an OAK and one is plugged in
+        # (its driver is the app's OakCamera module); the others are simulated cameras and stay out
+        wrist = [c for c in active["cameras"][:1] if c.get("type") == "oak" and (c.get("mount") or {}).get("parent") == "gripper"]
+        found = hardware.scan()["cameras"].get("oak", {}).get("found") if real["connection"] != "mock" or body.get("camera") else False
+        active["cameras"] = wrist if (wrist and found) else []
+        real["camera"] = "oak" if active["cameras"] else None
         active["real"] = real
-        active["cameras"] = []          # the real camera comes with its own driver (not in this step)
         active["trust_mount"] = False   # a real camera's place is never taken from its mount
+    # the mode the project last ran in: offered first the next time it is opened (the mock connection is a check's)
+    if not (real is not None and real["connection"] == "mock"):
+        with _lock:
+            stored = load_project(project_id)
+            stored["last_mode"] = "real" if real is not None else "sim"
+            save_project(stored)
     directory = state_dir()
     directory.mkdir(parents=True, exist_ok=True)
     tmp = directory / "active-project.tmp"
@@ -396,7 +407,7 @@ def activate(project_id: str, body: dict) -> dict:
             "modules": {},
         },
         "project": public(project),
-        "real": {"connection": real["connection"], "can_port": real["can_port"]} if real is not None else None,
+        "real": {"connection": real["connection"], "can_port": real["can_port"], "camera": real.get("camera")} if real is not None else None,
     }
 
 
@@ -435,6 +446,16 @@ def _recordings() -> Path:
         return ep.recordings_dir(CONFIG.desktop_url)
     except Exception as error:
         raise ApiError(502, f"the dimos gateway did not say where recordings go ({error})") from None
+
+
+def _run_mode() -> str:
+    """"sim", "real" or "mock": what the active launch was confirmed as."""
+    try:
+        active = json.loads((state_dir() / "active-project.json").read_text())
+    except (OSError, ValueError):
+        return "sim"
+    real = active.get("real") or {}
+    return {"b601_dm": "real", "mock": "mock"}.get(real.get("connection"), "sim")
 
 
 def episode_view(project: dict, item: dict, root: Path | None = None) -> dict:
@@ -493,6 +514,8 @@ def create_episode(project_id: str, body: dict) -> dict:
             "file": file, "start": start, "end": end, "duration": end - start, "created": ep.now(),
             "streams": [{k: s[k] for k in ("name", "type", "count", "rate", "bytes")} for s in info["streams"]],
             "warnings": ep.warnings_of({**info, "duration": end - start}),
+            # where it was recorded: the simulated bench, the real arm, or the real variant on DimOS's mock connection
+            "mode": _run_mode(),
         }
         items.append(item)
         save_episodes(project_id, items)

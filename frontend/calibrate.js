@@ -50,6 +50,8 @@
     if (!C.proj) return;
     for (var i = 0; i < 4; i++) {
       var b = $('calb' + i); if (!b) continue; var c = cam(i); b.hidden = !c; if (!c) continue;
+      if (tulip.real) { b.textContent = 'Not calibrated'; b.classList.remove('pri'); b.disabled = true; b.title = 'A real camera is never placed by its mount. Calibrating it against the real arm comes in a later step: until then the agent names what is in the picture, without positions'; continue; }
+      b.disabled = false;
       var mount = !calibrated(i) && !!C.proj.trust_mount; b.textContent = calibrated(i) ? 'Calibrated' : mount ? 'Pose from mount (simulation)' : 'Not calibrated'; b.classList.toggle('pri', !calibrated(i) && !mount); if (mount) b.dataset.mount = '1'; else delete b.dataset.mount;
       b.title = calibrated(i) ? 'Calibrated ' + new Date(c.calibration.date * 1000).toLocaleString() + ', error ' + c.calibration.error_mm + ' mm. Press to calibrate again' : (mount ? 'In simulation the camera is where its mount says: the agent sees with that pose. Press to calibrate against the arm instead; the result then replaces it' : 'This camera is not calibrated against the arm yet. Until it is, the agent can say what is in the picture but not where it is, and cannot pick or place. Press to calibrate');
     }

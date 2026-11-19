@@ -5,6 +5,11 @@ description = "Tulipulation: arm manipulation projects on DimOS (bench scene, ar
 requires-python = ">=3.10"
 dependencies = []
 
+[project.optional-dependencies]
+# Real hardware: the Luxonis OAK wrist camera (src/tulipulation/oak_camera.py). Not needed for the simulated bench
+# or on a server: install with `uv pip install -e ".[real]"` into the DimOS environment the app runs in.
+real = ["depthai>=3.0"]
+
 # DimOS discovers these (dimos.robot.external_blueprints); Desktop's Launcher lists them as tulipulation.<name>.
 [project.entry-points."dimos.blueprints"]
 project = "tulipulation.blueprints:project"

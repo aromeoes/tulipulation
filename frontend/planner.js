@@ -42,9 +42,16 @@
      the invisible grab shapes are clearly wider than what is drawn, the rings sit outside the arrows, and the only
      colours are red, green and blue for x, y and z. three.js's own code still does the picking, the highlight of the
      handle under the pointer (it brightens) and the dimming of the others while one is dragged. */
-  // Sizes are in the handle's own units; on screen one unit of the arrows is about 38 px and one of the rings about
-  // 60 px at any zoom. The rings are small enough not to cover the arm and the arrows end inside them.
-  var SIZE = { translate: 0.66, rotate: 0.87 }, SHAFT = 0.061, HEAD = [0.144, 0.30], RING = 0.047, GRAB = { shaft: 0.24, ring: 0.19 };
+  // The handle has a size in the scene, like everything else in it: a ring's radius is RING_M metres, about the
+  // gripper's size, so it grows and shrinks with the zoom. Two bounds on its size on screen: never smaller than
+  // MIN_PX (it stays easy to take from far away) and never larger than MAX_SHARE of the view's height.
+  // The other numbers are in the handle's own units (a ring's radius is 1 for the rings; the arrows' unit is
+  // ARROWS of that, so they end inside the rings). Lines are about 3 px wide at the default view; the invisible
+  // grab shapes are several times wider.
+  var RING_M = 0.10, MIN_PX = 44, MAX_SHARE = 0.26, ARROWS = 0.76;
+  var SIZE = { translate: 0.66, rotate: 0.87 }, SHAFT = 0.030, HEAD = [0.085, 0.24], RING = 0.024, GRAB = { shaft: 0.24, ring: 0.19 };
+  // the squares that move the target in a plane: where they sit along both axes of the plane, and how large
+  var PLANE = { at: 0.36, side: 0.24, grab: 0.30 };
   // Colours follow DimOS's axes, in which the view is drawn with z up: x red, y green, z blue. three.js's own frame has
   // y up, so its Y handle is DimOS's z (blue) and its Z handle is DimOS's y the other way round (green): the green
   // arrow is turned to point along DimOS's +y. Every arrow points along the plus direction of its axis, always.
@@ -87,7 +94,20 @@
         add(grab, baked(new T.TorusGeometry(1, GRAB.ring, 6, 36), about), unseen);
       }
     });
-    if (mode === 'translate') see.children.forEach(function (c) { if (c.name === 'XYZ') { c.material = solid(0xFFFFFF); c.material.opacity = 0.85; c.renderOrder = 20; c.scale.setScalar(1.5); } });
+    if (mode === 'translate') {
+      // the centre moves the target freely, in the plane of the screen
+      see.children.forEach(function (c) { if (c.name === 'XYZ') { c.material = solid(0xFFFFFF); c.material.opacity = 0.85; c.renderOrder = 20; c.scale.setScalar(1.1); } });
+      // a square in each plane moves the target in that plane; its colour is that of the axis it does not move along.
+      // three.js puts each square in the quadrant that faces the eye and hides one seen edge-on.
+      [['XY', 'Z', null], ['YZ', 'X', [0, Math.PI / 2, 0]], ['XZ', 'Y', [-Math.PI / 2, 0, 0]]].forEach(function (pl3) {
+        var name = pl3[0], color = AXES[pl3[1]][0], where = name === 'XY' ? [PLANE.at, PLANE.at, 0] : name === 'YZ' ? [0, PLANE.at, PLANE.at] : [PLANE.at, 0, PLANE.at];
+        var fill = solid(color); fill.opacity = 0.22;
+        var face = new T.Mesh(baked(new T.PlaneGeometry(PLANE.side, PLANE.side), pl3[2], where), fill); face.name = name; face.renderOrder = 19; see.add(face);
+        var edge = new T.LineSegments(new T.EdgesGeometry(baked(new T.PlaneGeometry(PLANE.side, PLANE.side), pl3[2], where)), new T.LineBasicMaterial({ color: new T.Color(color).convertSRGBToLinear(), depthTest: false, depthWrite: false, transparent: true, opacity: 0.9, fog: false, toneMapped: false }));
+        edge.name = name; edge.renderOrder = 20; see.add(edge);
+        var take = new T.Mesh(baked(new T.PlaneGeometry(PLANE.grab, PLANE.grab), pl3[2], where), unseen); take.name = name; grab.add(take);
+      });
+    }
     else [see, grab].forEach(function (group) { group.children.slice().forEach(function (c) { if (c.name === 'XYZ') group.remove(c); }); });
     if (mode === 'rotate') turnAlongTheRing(g);
   }
@@ -160,6 +180,12 @@
     var px = function (v) { var p = v.clone().project(W.cam); return [(p.x + 1) / 2 * rect.width, (1 - p.y) / 2 * rect.height]; };
     var at = [(pointer.x + 1) / 2 * rect.width, (1 - pointer.y) / 2 * rect.height], mesh = g.children[0].gizmo[g.mode].children[0], size = mesh ? mesh.getWorldScale(new T.Vector3()).x : 1;
     var toSegment = function (p, q) { var dx = q[0] - p[0], dy = q[1] - p[1], l = dx * dx + dy * dy, t = l ? Math.max(0, Math.min(1, ((at[0] - p[0]) * dx + (at[1] - p[1]) * dy) / l)) : 0; return Math.hypot(at[0] - p[0] - t * dx, at[1] - p[1] - t * dy); };
+    if (axis.length === 2) {   // a plane's square: how far outside it the pointer is (0 inside)
+      var face = null; g.children[0].gizmo[g.mode].children.forEach(function (c) { if (c.name === axis && c.isMesh) face = c; });
+      if (!face) return Infinity;
+      face.geometry.computeBoundingBox(); var bb = face.geometry.boundingBox, mid = px(face.localToWorld(bb.getCenter(new T.Vector3()))), half = px(face.localToWorld(bb.max.clone()));
+      return Math.max(0, Math.hypot(at[0] - mid[0], at[1] - mid[1]) - Math.hypot(half[0] - mid[0], half[1] - mid[1]) * 0.7);
+    }
     if (axis.length !== 1) { var c = px(centre); return Math.hypot(at[0] - c[0], at[1] - c[1]); }   // the ball in the middle
     var n = axis === 'X' ? new T.Vector3(1, 0, 0) : axis === 'Y' ? new T.Vector3(0, 1, 0) : new T.Vector3(0, 0, 1);
     if (g.mode === 'translate') { if (axis === 'Z') n.negate(); return toSegment(px(centre.clone().add(n.clone().multiplyScalar(0.18 * size))), px(centre.clone().add(n.clone().multiplyScalar(1.1 * size)))); }
@@ -251,6 +277,18 @@
     var worst = 0; for (var i = 0; i < G.names.length; i++) { var k = d.name.indexOf(G.names[i]); if (k >= 0) worst = Math.max(worst, Math.abs(d.position[k] - G.q[i])); }
     return worst;
   }
+  /* The handle's size for this frame: RING_M metres in the scene, within the two bounds on screen. three.js sizes
+     its controls for a constant size on screen (its factor); the size given here cancels that. */
+  var sizeAt = new T.Vector3();
+  function sizeHandle() {
+    var h = W.main.domElement.clientHeight || 1, tanHalf = Math.tan(Math.PI * W.cam.fov / 360);
+    var d = G.handle.getWorldPosition(sizeAt).distanceTo(W.cam.position) || 1;
+    var pxPerM = h / (2 * d * tanHalf) * (W.cam.zoom || 1);
+    var px = Math.max(MIN_PX, Math.min(MAX_SHARE * h, RING_M * pxPerM));
+    var rot = 7 * (px / pxPerM) / (d * Math.min(1.9 * tanHalf / (W.cam.zoom || 1), 7));
+    if (Math.abs(rot - SIZE.rotate) > 1e-4 * rot) { SIZE.rotate = rot; SIZE.translate = rot * ARROWS; G.gizmos[0].setSize(SIZE.translate); G.gizmos[1].setSize(SIZE.rotate); }
+    pl.handle = { ring_px: px, ring_m: px / pxPerM, bound: px <= MIN_PX + 0.01 ? 'smallest' : px >= MAX_SHARE * h - 0.01 ? 'largest' : '' };
+  }
   function tick() {
     if (!G) return;
     if (!pl.on) { if (G.ghost.root.visible) G.ghost.root.visible = false; return; }
@@ -261,6 +299,7 @@
       if (d) { var q = G.names.map(function (n, i) { var k = d.name.indexOf(n); return k >= 0 ? d.position[k] : G.q[i]; }); ghostJoints(G.names, q); }
       W.arm.root.updateMatrixWorld(true); W.tcp.getWorldPosition(G.handle.position); W.tcp.getWorldQuaternion(G.handle.quaternion);
     }
+    sizeHandle();
     // the ghost is drawn only where it is somewhere else than the arm
     G.ghost.root.visible = apart() > 0.012;
     pl.ghostShown = G.ghost.root.visible;

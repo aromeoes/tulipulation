@@ -68,11 +68,10 @@ PICTURE_NOTES = """
 Ignore any mention of another arm above.
 - You can see what is in the camera's picture, but not where it is: the camera is not calibrated against the arm \
 yet. The tools scan_objects, pick_object, place_at and object_positions do not exist in this run.{watching}
-- When asked what you see, or whether a thing is there: call go_home (from the home pose the camera sees the whole \
-bench), then call detect once with this whole list: "{scan_list}", then call seen_things and report what it \
+- When asked what you see, or whether a thing is there: {before_look}call detect once with this whole list: \
+"{scan_list}", then call seen_things and report what it \
 says is in the picture, in plain words. (detect also returns what is not a thing on the table: the arm's own \
-gripper, a tag, the table as a whole. seen_things leaves those out.) Never mention object ids. \
-The bin is an open dark box: it comes back as "black box".
+gripper, a tag, the table as a whole. seen_things leaves those out.) Never mention object ids.{bench_words}
 - Asked about a thing that is not in that list (a screwdriver, a pen): call detect with the list plus that thing's \
 plain name, then seen_things, and say whether it is there.
 - The first look after a start can come back empty (the camera's pictures are not buffered yet): if detect returns \
@@ -82,6 +81,14 @@ no objects, or seen_things says nothing was seen, call detect once more and then
 "{answer}" You may first say what you see. Do not try other tools to work around it.
 - Moving the arm and the gripper by themselves still works: do that when asked.
 - Positions are metres in the world frame: x forward from the arm's base, y left, z up, table top at z = 0.
+"""
+
+#: On real hardware.
+REAL_NOTE = """
+- This is the real arm on the person's desk, not a simulation. Every tool that moves the arm or the gripper moves \
+it for real. Do exactly the movement that was asked for, one tool call, and nothing more: never move the arm to \
+look, to tidy up or to get ready. go_home opens the gripper and folds the arm to its rest pose: call it only when \
+asked to go home.
 """
 
 #: When the pick skills are not in the run (scan_objects, detect, select, pick_object, place_at are absent).
@@ -104,7 +111,7 @@ in words, without positions. Asked for one of them by name, or to watch out for 
 it answered: that is not a request to scan, and the one-sentence answer below is not for it."""
 
 
-def system_prompt(arm: arms.ArmSpec, sees: bool = True, cameras: int = 1, watch: bool = False, picture: bool = False, look_for: list[str] | None = None) -> str:
+def system_prompt(arm: arms.ArmSpec, sees: bool = True, cameras: int = 1, watch: bool = False, picture: bool = False, look_for: list[str] | None = None, real: bool = False) -> str:
     """The prompt for a run. `sees`: the pick skills (scan, pick, place) are in the blueprint. `picture`: they are
     not, but the scene registration's detect skill is (a camera that is not calibrated). `look_for`: the project's
     list of things to look for."""
@@ -114,7 +121,11 @@ def system_prompt(arm: arms.ArmSpec, sees: bool = True, cameras: int = 1, watch:
     scan_list = ", ".join(look_for or seeing.DEFAULT_PROMPTS)
     if not sees and picture and cameras:
         answer = "I can see it in the picture, but not where it is: calibrate the camera first, with the Calibrate button on the camera panel."
-        return MANIPULATION_AGENT_SYSTEM_PROMPT + PICTURE_NOTES.format(arm_name=name, dof=len(arm.arm_joints), scan_list=scan_list, answer=answer, watching=WATCHING if watch else "") + TOOLS_NOTE
+        before_look = "" if real else "call go_home (from the home pose the camera sees the whole bench), then "
+        bench_words = "" if real else ' \
+The bin is an open dark box: it comes back as "black box".'
+        return (MANIPULATION_AGENT_SYSTEM_PROMPT + PICTURE_NOTES.format(arm_name=name, dof=len(arm.arm_joints), scan_list=scan_list, answer=answer, watching=WATCHING if watch else "", before_look=before_look, bench_words=bench_words)
+                + (REAL_NOTE if real else "") + TOOLS_NOTE)
     if not sees:
         if cameras:
             why = "the camera is not calibrated against the arm yet"
@@ -122,6 +133,6 @@ def system_prompt(arm: arms.ArmSpec, sees: bool = True, cameras: int = 1, watch:
         else:
             why = "this project has no camera"
             answer = "I cannot see: this project has no camera."
-        return MANIPULATION_AGENT_SYSTEM_PROMPT + BLIND_NOTES.format(arm_name=name, dof=len(arm.arm_joints), why=why, answer=answer, watching=WATCHING if watch else "") + TOOLS_NOTE
+        return MANIPULATION_AGENT_SYSTEM_PROMPT + BLIND_NOTES.format(arm_name=name, dof=len(arm.arm_joints), why=why, answer=answer, watching=WATCHING if watch else "") + (REAL_NOTE if real else "") + TOOLS_NOTE
     home = ", ".join(f"{value:g}" for value in arm.view_joints)
     return MANIPULATION_AGENT_SYSTEM_PROMPT + BENCH_NOTES.format(arm_name=name, dof=len(arm.arm_joints), bin_x=bench.BIN_CENTRE[0], bin_y=bench.BIN_CENTRE[1], scan_list=scan_list, home_joints=home) + TOOLS_NOTE
