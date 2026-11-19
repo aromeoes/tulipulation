@@ -20,6 +20,28 @@ from dimos.core.stream import In
 from dimos.perception.experimental.object import Object as DetObject
 
 
+#: A scan also returns what is not a thing on the table: the camera on the wrist sees the arm's own gripper, the
+#: detector takes a mark on the table or the table as a whole for one of the words. These are told from the object's
+#: own measurements (never from the simulator), and set apart in what the agent is told.
+TOO_LARGE_CM = 30.0   # no thing on this bench is wider; the bin is 20 cm
+FLAT_CM = 1.0         # a tag or a mark has no height
+ARM_HEIGHT_M = 0.15   # the centre of something this high above the table is a part of the arm
+
+
+def doubt(size_cm: list[float], position: list[float], frame: str = "world") -> str | None:
+    """Why a scanned object is not a thing on the table, or None. `frame`: "world" (z up from the table top) or
+    "camera" (the camera's own frame, where only sizes and the distance from the camera mean something)."""
+    if max(size_cm) > TOO_LARGE_CM:
+        return "too large to be one thing: the detector boxed a part of the whole picture"
+    if min(size_cm) < FLAT_CM and (frame != "world" or position[2] < 0.02):
+        return "flat: a mark or a tag on the table"
+    if frame == "world" and position[2] > ARM_HEIGHT_M:
+        return "up in the air: a part of the arm, seen by its own camera"
+    if frame != "world" and sum(v * v for v in position) ** 0.5 < 0.2:
+        return "right in front of the camera: a part of the arm"
+    return None
+
+
 class SceneFacts(Module):
     objects: In[list[DetObject]]
 
@@ -70,9 +92,65 @@ class SceneFacts(Module):
             latest = list(self._latest)
         if not latest:
             return "No scanned objects. Call scan_objects first."
-        lines = [
-            f"- {o['name']} (object_id {o['object_id']}): x {o['position'][0]:.2f}, y {o['position'][1]:.2f}, z {o['position'][2]:.2f}; "
-            f"size {o['size_cm'][0]:.0f} x {o['size_cm'][1]:.0f} x {o['size_cm'][2]:.0f} cm"
-            for o in latest
-        ]
-        return f"{len(latest)} scanned object(s):\n" + "\n".join(lines)
+
+        def line(o: dict[str, Any]) -> str:
+            return (f"- {o['name']} (object_id {o['object_id']}): x {o['position'][0]:.2f}, y {o['position'][1]:.2f}, z {o['position'][2]:.2f}; "
+                    f"size {o['size_cm'][0]:.0f} x {o['size_cm'][1]:.0f} x {o['size_cm'][2]:.0f} cm")
+
+        things = [o for o in latest if doubt(o["size_cm"], o["position"]) is None]
+        others = [o for o in latest if doubt(o["size_cm"], o["position"]) is not None]
+        text = f"{len(things)} thing(s) on the table:\n" + "\n".join(line(o) for o in things)
+        if others:
+            text += (f"\nAlso scanned, {len(others)} that are not things on the table (leave them out of answers, never pick them):\n"
+                     + "\n".join(f"{line(o)}; {doubt(o['size_cm'], o['position'])}" for o in others))
+        return text
+
+
+class PictureFacts(Module):
+    """For a camera whose place on the arm is not known: what the latest look found, by name, without positions.
+
+    DimOS's scene registration then works in the camera's own frame. Its `detect` skill lists every detection;
+    this skill counts them by name and leaves out what is not a thing on the table (same rules as above, from the
+    sizes and the distance from the camera)."""
+
+    objects: In[list[DetObject]]
+
+    def __init__(self, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self._lock = threading.Lock()
+        self._latest: list[dict[str, Any]] = []
+
+    @rpc
+    def start(self) -> None:
+        super().start()
+        self.register_disposable(Disposable(self.objects.subscribe(self._on_objects)))
+
+    _on_objects = SceneFacts._on_objects
+
+    @rpc
+    def picture_facts(self) -> list[dict[str, Any]]:
+        with self._lock:
+            return [{**o, "doubt": doubt(o["size_cm"], o["position"], "camera")} for o in self._latest]
+
+    @skill
+    def seen_things(self) -> str:
+        """What the latest detect call found in the camera picture, counted by name.
+
+        Call detect first. This leaves out what is not a thing on the table (the arm's own gripper in the picture,
+        a tag or a mark, the table taken as a whole) and says how many of each name remain. It knows no positions.
+        """
+        with self._lock:
+            latest = list(self._latest)
+        if not latest:
+            return "Nothing seen yet: the first look after a start can come back empty. Call detect again with the same list, then seen_things again."
+        counts: dict[str, int] = {}
+        left_out = 0
+        for o in latest:
+            if doubt(o["size_cm"], o["position"], "camera") is None:
+                counts[o["name"]] = counts.get(o["name"], 0) + 1
+            else:
+                left_out += 1
+        if not counts:
+            return f"No things on the table in the picture ({left_out} detection(s) left out: the arm itself, a mark, or the whole table)."
+        seen = ", ".join(f"{n} {name}" for name, n in counts.items())
+        return f"In the picture: {seen}." + (f" Left out: {left_out} detection(s) that are the arm itself, a mark, or the whole table." if left_out else "")

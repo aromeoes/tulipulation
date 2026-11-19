@@ -14,7 +14,7 @@ import time
 
 import pytest
 
-from conftest import OUT, SCREENS, point, quat_mul, rotation_between, wait_until
+from conftest import OUT, SCREENS, point, quat_mul, rotation_between, story, wait_until
 from test_scene_quiet import NAMES, to_current
 from test_slice4 import ensure
 
@@ -112,6 +112,8 @@ def test_T3_rings_turn_the_target_the_way_the_pointer_goes(page, dimos, arm):
     page.js("document.activeElement && document.activeElement.blur()")
     page.click('[data-tab="gz"]')
     report: dict = {"arm": arm, "arc_deg": ARC, "rings": {}}
+    if arm == "b601":
+        story("T3")   # the video shows this arm; the other two are checked the same way
     try:
         page.wait_js("tulip.planner.ghost() && tulip.planner.state.door && tulip.planner.ghost().names && tulip.planner.state.feasible !== null", 30, "the planner tab")
         page.click("#view-reset")
@@ -227,3 +229,4 @@ def test_T3_rings_turn_the_target_the_way_the_pointer_goes(page, dimos, arm):
         (OUT / f"rings_{arm}.json").write_text(json.dumps(report, indent=1))
         page.js("document.activeElement && document.activeElement.blur()")
         page.click('[data-tab="kb"]')
+        story()

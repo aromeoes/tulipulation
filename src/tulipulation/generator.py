@@ -207,6 +207,10 @@ def build(project: dict[str, Any]) -> Blueprint:
             ObjectSceneRegistrationModule,
         )
 
+        from tulipulation.scene_facts import PictureFacts
+
+        # what the look found, counted by name, without what is not a thing on the table (scene_facts.py)
+        parts.append(PictureFacts.blueprint())
         parts.append(
             ObjectSceneRegistrationModule.blueprint(
                 target_frame=f"{bench.CAMERA_NAMES[0]}_color_optical_frame",

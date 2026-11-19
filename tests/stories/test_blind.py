@@ -9,7 +9,7 @@ import time
 
 import pytest
 
-from conftest import OUT, SCREENS, api, calibrate_through_page, call, open_project, point, story
+from conftest import OUT, SCREENS, api, calibrate_through_page, call, open_project, point, rescan_skills, story
 from test_slice3 import chat, keyring_key
 
 SEEING = ["What do you see?", "Pick up the blue cube", "Put it in the bin"]
@@ -36,9 +36,9 @@ def test_A7_uncalibrated_project_sees_the_picture_only(page, dimos):
     story("A7")
     open_project(page, dimos, project)
     page.wait_js("tulip.mods().agent && !document.getElementById('chat').hidden", 90, "the agent")
-    skills = {s["name"] for s in call("GET", "gateways/dimos/active/skills")["skills"]}
+    skills = {s["name"] for s in rescan_skills("seen_things")}
     # DimOS's scene registration is in the run with its own detect skill; the skills that need a place are not
-    assert "detect" in skills and not {"scan_objects", "pick_object", "place_at", "object_positions"} & skills, sorted(skills)
+    assert {"detect", "seen_things"} <= skills and not {"scan_objects", "pick_object", "place_at", "object_positions"} & skills, sorted(skills)
     assert not page.js("tulip.mods().pick")
     # the notice, with the one action
     notice = page.js("!document.getElementById('calib-need').hidden && document.getElementById('calib-need-txt').textContent")
@@ -57,11 +57,14 @@ def test_A7_uncalibrated_project_sees_the_picture_only(page, dimos):
     point(page, "#sugg", 3.0, "what needs a place is off")
     # "What do you see?": names from the detector, through DimOS's detect skill
     reply = chat(page, dimos, "What do you see?", seconds=240)
-    assert "detect" in reply["calls"] and not ACTING & set(reply["calls"]), reply["calls"]
+    assert "detect" in reply["calls"] and "seen_things" in reply["calls"] and not ACTING & set(reply["calls"]), reply["calls"]
     answer = reply["answer"].lower()
     named = [word for word in ("cube", "box", "can") if word in answer]
     assert len(named) >= 2, reply["answer"]
     assert "object_id" not in answer and "id=" not in answer, reply["answer"]
+    import re
+
+    assert not re.search(r"\b(2|two|3|three|4|four|5|five)\b[^.\n]{0,14}\b(blue cubes?|cubes|black box(es)?)", answer), f"things counted that are not on the table: {reply['answer']}"
     point(page, "#chat .msg.ai >>last", 3.5, "it names what is in the picture")
     # picking and positions: one sentence that says to calibrate, and the arm does not go for anything
     before = dimos.bodies()["block35"]
@@ -87,7 +90,7 @@ def test_A7_uncalibrated_project_sees_the_picture_only(page, dimos):
     assert page.js("document.getElementById('calb0').textContent") == "Calibrated"
     after = chips(page)
     assert all(not after[text]["disabled"] for text in SEEING) and set(after) == set(SEEING), after
-    assert "scan_objects" in {s["name"] for s in call("GET", "gateways/dimos/active/skills")["skills"]}
+    assert "scan_objects" in {s["name"] for s in rescan_skills("scan_objects")}
     page.shot(SCREENS / "agent-can-see.png")
     point(page, "#sugg", 3.0, "calibrated: back to normal")
     sees = chat(page, dimos, "What do you see?", seconds=240)
