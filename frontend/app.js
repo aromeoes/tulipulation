@@ -71,11 +71,31 @@
   var busReady = new Promise(function (res) { if (window.tulipBus) res(window.tulipBus); else window.addEventListener('tulip-bus', function () { res(window.tulipBus); }); }).then(function (b) { bus = b; return b; });
 
   /* ───────── data ───────── */
+  var SIMINFO = null;   // how this server simulates: {gpu, camera_hz}
+  var DETECTORS = [], LOOK_FOR = [];   // DimOS's detectors as a project setting, and what a new project looks for
   var ARMS = [], CAMCAT = [], PROJECTS = [], SCENE = { tag: { position: [0.17, -0.21, 0.001] } }, WRIST = {}, TABLEM = [];
   var MOUNTS = ['Wrist', 'Front', 'Side', 'Top'];
   // where a camera sits: on the gripper (centimetres from the fingertips, tilt relative to looking along the gripper)
   // or fixed (centimetres from the arm's base; pan 0 looks the way the arm faces)
   function defMount(i, arm) { var m = i === 0 ? WRIST[arm || (proj && proj.arm) || 'b601'] : TABLEM[Math.min(i, 3)]; return Object.assign({}, m || { parent: 'table', fwd: 95, left: 0, up: 42, tilt: 30, pan: 180, roll: 0 }); }
+  /* A camera panel's header in the room it has: "Wrist camera  OAK-D S2 (simulated)", then without the bracket, then
+     without the camera's name, then "Wrist" alone; never a name cut to "OA…". The whole text stays in the header's
+     tooltip, and the whole title in the title's data-full (other code reads the title from there). */
+  function camHead(i, name, how) {
+    var sub = $('camsub' + i), title = $('camt' + i), head = sub.parentNode, full = title.dataset.full = camTitle(i);
+    sub._says = [[full, name + ' (' + how + ')'], [full, name], [full, ''], [full.replace(/ camera$/, ''), '']]; head.title = full + ' · ' + name + ' (' + how + ')';
+    if (!head._fits && window.ResizeObserver) { head._fits = new ResizeObserver(function () { fitHead(sub, title); }); head._fits.observe(head); }
+    fitHead(sub, title);
+  }
+  function fitHead(sub, title) {
+    var says = sub._says || [], head = sub.parentNode, fits = function () { return title.scrollWidth <= title.clientWidth + 0.5 && (sub.hidden || sub.scrollWidth <= sub.clientWidth + 0.5); };
+    head.classList.remove('tight');
+    for (var k = 0; k < says.length; k++) {
+      title.textContent = says[k][0]; sub.textContent = says[k][1]; sub.hidden = !says[k][1];
+      if (fits()) return;
+    }
+    head.classList.add('tight');   // the narrowest a column gets (200 px): the header's parts move closer together
+  }
   function camTitle(i) { var m = proj && proj.cameras[i] && proj.cameras[i].mount; return (m ? (m.parent === 'gripper' ? 'Wrist' : i === 0 ? 'Fixed' : MOUNTS[i]) : MOUNTS[i]) + ' camera'; }
   var draft = { arm: 'b601', cams: ['oak'] };
   var proj = null, tasks = [], cur = 0;
@@ -83,7 +103,7 @@
   function armOf(id) { return ARMS.find(function (a) { return a.id === id; }) || { id: id, name: id }; }
   function loadCatalog() {
     return api.get('state').then(function (s) {
-      ARMS = s.arms; CAMCAT = s.cameras; PROJECTS = s.projects; SCENE = s.scene; tulip.scene = s.scene; WRIST = s.wrist_mount; TABLEM = s.table_mounts; if (bus) bus.setDomain(s.domain); else busReady.then(function (b) { b.setDomain(s.domain); });
+      ARMS = s.arms; CAMCAT = s.cameras; PROJECTS = s.projects; SCENE = s.scene; SIMINFO = s.sim || null; tulip.sim = SIMINFO; DETECTORS = s.detectors || []; LOOK_FOR = s.look_for || []; if (!npSeeing && DETECTORS.length) newSeeing(); tulip.scene = s.scene; WRIST = s.wrist_mount; TABLEM = s.table_mounts; if (bus) bus.setDomain(s.domain); else busReady.then(function (b) { b.setDomain(s.domain); });
       tulip.blueprint = s.blueprint; return s;
     });
   }
@@ -327,21 +347,75 @@
       return stopped().then(function () { return http('POST', '../../apps/@launcher/launch', { blueprint: a.blueprint, config: a.config }); }).then(function (l) { launchPid = l && l.pid; });
     }).then(function () { setTimeout(follow, 300); }).catch(function (e) { clearInterval(tick); launchFail(run, e.message); });
   }
+  /* How a project sees: the detector (the ones DimOS's scene module ships, with what each costs) and the list of
+     things it looks for. The same two fields are in the New project form ("Advanced") and in Project settings. */
+  function seeingForm(host, value, changed) {
+    var cur = { detector: value.detector, prompts: (value.prompts || LOOK_FOR).slice() };
+    host.textContent = '';
+    var f1 = el('div', 'fl'), lab1 = el('span', 'lab'); lab1.appendChild(el('span', '', 'Detector')); lab1.appendChild(el('span', '', 'finds things in the camera picture')); f1.appendChild(lab1);
+    var list = el('div', 'dtcs'); list.setAttribute('role', 'radiogroup'); list.setAttribute('aria-label', 'Detector'); f1.appendChild(list);
+    DETECTORS.forEach(function (d) {
+      var b = el('button', 'dtc'); b.type = 'button'; b.setAttribute('role', 'radio'); b.dataset.detector = d.id;
+      b.appendChild(el('span', 'dot')); var n = el('span', 'n', d.name); if (d.default) n.appendChild(el('small', '', 'DimOS default')); b.appendChild(n);
+      b.appendChild(el('span', 'w', d.what)); b.appendChild(el('span', 'c', d.cost));
+      b.addEventListener('click', function () { cur.detector = d.id; mark(); changed(); });
+      list.appendChild(b);
+    });
+    function mark() { Array.prototype.forEach.call(list.children, function (b) { b.setAttribute('aria-checked', String(b.dataset.detector === cur.detector)); }); }
+    var f2 = el('div', 'fl'), lab2 = el('span', 'lab'); lab2.appendChild(el('span', '', 'Things to look for')); lab2.appendChild(el('span', '', 'the words the detector is asked for')); f2.appendChild(lab2);
+    var words = el('div', 'words'); f2.appendChild(words);
+    function draw() {
+      words.textContent = '';
+      cur.prompts.forEach(function (w, i) {
+        var c = el('span', 'chip', w), x = el('button', ''); x.type = 'button'; x.setAttribute('aria-label', 'Remove ' + w); x.innerHTML = '<svg viewBox="0 0 10 10"><path d="M2 2l6 6M8 2l-6 6"/></svg>';
+        x.disabled = cur.prompts.length < 2; x.addEventListener('click', function () { cur.prompts.splice(i, 1); draw(); changed(); }); c.appendChild(x); words.appendChild(c);
+      });
+      var add = document.createElement('input'); add.type = 'text'; add.placeholder = 'Add a thing, then Enter'; add.maxLength = 40; add.setAttribute('aria-label', 'Add a thing to look for'); add.autocomplete = 'off';
+      function take() { var w = add.value.replace(/\s+/g, ' ').trim(); if (!w || cur.prompts.length >= 12) return; if (cur.prompts.map(function (p) { return p.toLowerCase(); }).indexOf(w.toLowerCase()) < 0) { cur.prompts.push(w); changed(); } draw(); words.querySelector('input').focus(); }
+      add.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); take(); } }); add.addEventListener('blur', function () { if (add.value.trim()) take(); });
+      words.appendChild(add);
+    }
+    host.appendChild(f1); host.appendChild(f2); mark(); draw();
+    return { value: function () { return { detector: cur.detector, prompts: cur.prompts.slice() }; } };
+  }
+  function sameSeeing(a, b) { return a.detector === b.detector && a.prompts.join('|') === b.prompts.join('|'); }
+  function defaultSeeing() { var d = DETECTORS.filter(function (x) { return x.default; })[0] || DETECTORS[0] || { id: '' }; return { detector: d.id, prompts: LOOK_FOR.slice() }; }
+  var npSeeing = null;
+  function newSeeing() { npSeeing = seeingForm($('np-seeing'), defaultSeeing(), function () {}); }
+  var psetForm = null;
+  function openSettings() {
+    if (!proj) return; var was = { detector: proj.perception.detector, prompts: proj.perception.prompts.slice() };
+    $('pset-note').textContent = '';
+    psetForm = seeingForm($('pset-seeing'), was, function () {
+      var now = psetForm.value(), same = sameSeeing(now, was); $('pset-yes').disabled = same;
+      var d = DETECTORS.filter(function (x) { return x.id === now.detector; })[0];
+      $('pset-note').textContent = same ? '' : now.detector !== was.detector && d && /Watch/.test(d.cost) && proj.watch ? 'Watch is on in this project: the two do not fit on 8 GB.' : 'The project restarts to take this.';
+    });
+    $('pset-yes').disabled = true; psetForm.was = was; $('pset').hidden = false;
+  }
+  $('pset-btn').addEventListener('click', openSettings);
+  $('pset-no').addEventListener('click', function () { $('pset').hidden = true; }); $('pset-x').addEventListener('click', function () { $('pset').hidden = true; });
+  $('pset-yes').addEventListener('click', function () {
+    var now = psetForm.value(); $('pset').hidden = true;
+    saveProject({ perception: now }).then(function (p) { if (p && p.perception) proj.perception = p.perception; else proj.perception = now; tulip.relaunch(); });
+  });
+
   $('launch').addEventListener('click', function () {
     var body = { name: $('pname').value.trim() || $('pname').placeholder, task: $('goal').value.trim() || $('goal').placeholder, arm: draft.arm, cameras: draft.cams.map(function (t) { return { type: t }; }), api_key: $('pkey').value.trim() };
+    if (npSeeing && !sameSeeing(npSeeing.value(), defaultSeeing())) body.perception = npSeeing.value();
     $('pkey').value = ''; $('launch').disabled = true;
-    api.post('projects', body).then(function (p) { $('launch').disabled = false; PROJECTS.unshift(p); startLaunch(p); }).catch(function (e) { $('launch').disabled = false; showProgress(); launchFail(++launchRun, e.message); });
+    api.post('projects', body).then(function (p) { $('launch').disabled = false; PROJECTS.unshift(p); newSeeing(); $('np-adv').open = false; startLaunch(p); }).catch(function (e) { $('launch').disabled = false; showProgress(); launchFail(++launchRun, e.message); });
   });
   $('launch-again').addEventListener('click', function () { resetSetupFooter(); });
   function resetSetupFooter() { launchRun++; tulip.launching = null; $('prog').hidden = true; $('logt').hidden = true; $('launch-again').hidden = true; $('prog-bar').style.width = '0'; tab($('tab-open').getAttribute('aria-selected') === 'true' ? 'open' : 'new'); }
   function openProject(p) {
     proj = p; tasks = p.tasks; cur = Math.min(p.task || 0, tasks.length - 1);
-    p.cameras.forEach(function (c, i) { c.mount = c.mount || defMount(i, p.arm); }); p.poses = p.poses || [];
+    p.cameras.forEach(function (c, i) { c.mount = c.mount || defMount(i, p.arm); }); p.poses = p.poses || []; if (!p.perception || !p.perception.prompts) p.perception = defaultSeeing();
     var a = armOf(p.arm);
     $('setup-name').textContent = p.name;
     $('band-hw-txt').textContent = a.found ? a.name + ' connected' : 'No real ' + a.name + ' connected'; $('band-hw').classList.toggle('none', !a.found); $('to-real').disabled = true;
     $('to-real').title = 'Real hardware is not part of this version';
-    for (var i = 0; i < 4; i++) { var on = i < p.cameras.length; removePanel('cam' + i); if (on) { $('camt' + i).textContent = camTitle(i); $('camsub' + i).textContent = camOf(p.cameras[i].type).name + ' (simulated)'; P['cam' + i].dataset.title = camTitle(i); } }
+    for (var i = 0; i < 4; i++) { var on = i < p.cameras.length; removePanel('cam' + i); if (on) { camHead(i, camOf(p.cameras[i].type).name, 'simulated'); P['cam' + i].dataset.title = camTitle(i); } }
     if (!layout.length) layout.push({ w: null, items: [] });
     p.cameras.forEach(function (c, i) { layout[0].items.splice(i, 0, { id: 'cam' + i, f: 0.8 }); });
     layout.forEach(function (c) { var sum = c.items.reduce(function (x, y) { return x + y.f; }, 0) || 1; c.items.forEach(function (it) { it.f = it.f / sum; }); });
@@ -934,7 +1008,7 @@
     if (replay) { $('band-what').textContent = 'REPLAY'; $('band-say').textContent = replay.name + ' · ' + replay.task; }
     else if (estop) { $('band-what').textContent = 'E-STOP'; $('band-say').textContent = 'Everything is stopped and the arm is held. Clear E-STOP to continue.'; }
     else if (rec) { $('band-what').textContent = 'RECORDING'; $('band-say').textContent = recording.name + ' · ' + (tasks[cur] ? tasks[cur].name : ''); }
-    else { $('band-what').textContent = 'SIMULATION'; $('band-say').textContent = 'MuJoCo'; }
+    else { $('band-what').textContent = 'SIMULATION'; $('band-say').textContent = SIMINFO && SIMINFO.gpu === false ? 'MuJoCo · No GPU on this server: camera pictures are slower' : 'MuJoCo'; }
     $('rp').hidden = !replay; $('rcb').hidden = !rec || estop; $('band-sp').hidden = !!replay || (rec && !estop); $('band-mode').hidden = !busy;   // the band names the mode at all times: as its label, or as this tag beside another state
      $('band-hw').hidden = busy; $('to-real').hidden = busy; $('to-sim').hidden = true;
     for (var ti = 0; ti < 4; ti++) $('camtag' + ti).hidden = !replay;
@@ -945,7 +1019,7 @@
   function renderRecs() { if (tulip.renderRecs) tulip.renderRecs(); }
 
   /* ───────── boot ───────── */
-  var tulip = window.tulip = { ready: false, live: live, rpc: rpc, api: api, http: http, GW: GW, mods: function () { return mods; }, state: function () { return { project: proj && proj.id, launched: launched, estop: estop, replay: !!replay, recording: !!recording, task: tasks[cur] && tasks[cur].name, layout: layout, max: maxId }; }, world: function () { return world3; },
+  var tulip = window.tulip = { ready: false, live: live, rpc: rpc, api: api, seeing: function () { return proj ? proj.perception : null; }, band: function () { band(); }, http: http, GW: GW, mods: function () { return mods; }, state: function () { return { project: proj && proj.id, launched: launched, estop: estop, replay: !!replay, recording: !!recording, task: tasks[cur] && tasks[cur].name, layout: layout, max: maxId }; }, world: function () { return world3; },
     ctx: { $: $, el: el, fmt: fmt, slug: slug, mb: mb, wait: wait, ICON: ICON, openMenu: openMenu, closeMenu: closeMenu, item: item, notify: notify, band: band, blocked: blocked, saveProject: saveProject, busReady: busReady, renderTask: renderTask,
       get proj() { return proj; }, get tasks() { return tasks; }, get cur() { return cur; }, get estop() { return estop; }, get launched() { return launched; },
       get replay() { return replay; }, set replay(v) { replay = v; }, get recording() { return recording; }, set recording(v) { recording = v; }, get agentBusy() { return agentBusy; }, set agentBusy(v) { agentBusy = v; if (v) releaseAll(); } } };

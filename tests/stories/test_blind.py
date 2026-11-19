@@ -1,5 +1,6 @@
-"""A7: in a project whose camera is not calibrated yet (and that may not use the mount pose), the app says the agent
-cannot see and takes me to calibration. A8: a brand-new simulated project sees at once, from the mount pose."""
+"""A7: in a project whose camera is not calibrated yet (and that may not use the mount pose), the agent says what is
+in the picture and that picking and placing need the calibration, and the app takes me there. A8: a brand-new
+simulated project sees at once, from the mount pose."""
 
 from __future__ import annotations
 
@@ -11,14 +12,17 @@ import pytest
 from conftest import OUT, SCREENS, api, calibrate_through_page, call, open_project, point, story
 from test_slice3 import chat, keyring_key
 
-SEEING = ["What do you see?", "Pick up the block", "Put it in the bin"]
+SEEING = ["What do you see?", "Pick up the blue cube", "Put it in the bin"]
+#: of those, what needs to know where things are
+PLACED = SEEING[1:]
+ACTING = {"pick_object", "place_at", "scan_objects", "object_positions", "move_to_pose", "move_to_joints", "close_gripper"}
 
 
 def chips(page) -> dict[str, dict]:
     return page.js("Object.fromEntries([...document.querySelectorAll('#sugg .chip')].map(c => [c.textContent, {disabled: c.disabled, title: c.title}]))")
 
 
-def test_A7_uncalibrated_project_says_the_agent_cannot_see(page, dimos):
+def test_A7_uncalibrated_project_sees_the_picture_only(page, dimos):
     key = keyring_key()
     if not key:
         pytest.skip("no OpenAI key in the keyring (it may be locked)")
@@ -26,36 +30,51 @@ def test_A7_uncalibrated_project_says_the_agent_cannot_see(page, dimos):
     project = api("POST", "projects", {"name": f"Fresh bench {int(time.time()) % 100000}", "arm": "b601", "cameras": [{"type": "oak"}]})
     assert not (api("GET", f"projects/{project['id']}")["cameras"][0].get("calibration") or {}).get("ok")
     # a simulated project sees from its mount pose by default; this is the case where it must not (the setting
-    # switched off, as on real hardware): nothing is seen until the camera is calibrated
+    # switched off, as on real hardware): where the camera is on the arm is not known until it is calibrated
     api("PUT", f"projects/{project['id']}", {"trust_mount": False})
     api("POST", f"projects/{project['id']}/key", {"api_key": key})
     story("A7")
     open_project(page, dimos, project)
-    page.wait_js("tulip.mods().agent && !document.getElementById('chat').hidden", 60, "the agent")
+    page.wait_js("tulip.mods().agent && !document.getElementById('chat').hidden", 90, "the agent")
     skills = {s["name"] for s in call("GET", "gateways/dimos/active/skills")["skills"]}
-    assert not page.js("tulip.mods().pick") and "scan_objects" not in skills and "pick_object" not in skills
+    # DimOS's scene registration is in the run with its own detect skill; the skills that need a place are not
+    assert "detect" in skills and not {"scan_objects", "pick_object", "place_at", "object_positions"} & skills, sorted(skills)
+    assert not page.js("tulip.mods().pick")
     # the notice, with the one action
     notice = page.js("!document.getElementById('calib-need').hidden && document.getElementById('calib-need-txt').textContent")
-    assert notice == "The agent cannot see yet: calibrate the wrist camera first.", notice
+    assert notice == "The agent sees what is in the picture, but not where: calibrate the wrist camera to pick and place.", notice
     assert page.js("!document.getElementById('calib-need-go').hidden && document.getElementById('calib-need-go').textContent") == "Calibrate"
     assert page.js("document.getElementById('calb0').textContent") == "Not calibrated"
-    page.shot(SCREENS / "agent-cannot-see.png")
-    point(page, "#calib-need", 3.5, "the agent cannot see yet")
+    page.shot(SCREENS / "agent-sees-picture-only.png")
+    point(page, "#calib-need", 3.5, "it sees the picture, not where things are")
     point(page, "#calb0", 2.5, "Not calibrated")
-    # the suggestions that need sight are off, with the reason; the others work
+    # asking what it sees is on; what needs a place is off, with the reason
     shown = chips(page)
-    for text in SEEING:
+    assert set(shown) >= set(SEEING), shown
+    assert not shown[SEEING[0]]["disabled"], shown[SEEING[0]]
+    for text in PLACED:
         assert shown[text]["disabled"] and "Calibrate the camera first" in shown[text]["title"], shown[text]
-    assert any(not c["disabled"] for t, c in shown.items() if t not in SEEING)
-    point(page, "#sugg", 3.0, "what needs sight is off")
-    # asked anyway, the agent says so in one sentence and calls nothing
-    reply = chat(page, dimos, "What do you see?", seconds=120)
-    (OUT / "A7_blind_answer.json").write_text(json.dumps(reply, indent=1))
-    assert reply["calls"] == [], f"the agent tried tools: {reply['calls']}"
-    answer = reply["answer"].strip()
-    assert "calibrat" in answer.lower() and "Calibrate" in answer, answer
-    assert len(answer) < 260 and answer.count(". ") == 0, f"not one sentence: {answer}"
-    point(page, "#chat .msg.ai >>last", 3.5, "one sentence, no tools")
+    point(page, "#sugg", 3.0, "what needs a place is off")
+    # "What do you see?": names from the detector, through DimOS's detect skill
+    reply = chat(page, dimos, "What do you see?", seconds=240)
+    assert "detect" in reply["calls"] and not ACTING & set(reply["calls"]), reply["calls"]
+    answer = reply["answer"].lower()
+    named = [word for word in ("cube", "box", "can") if word in answer]
+    assert len(named) >= 2, reply["answer"]
+    assert "object_id" not in answer and "id=" not in answer, reply["answer"]
+    point(page, "#chat .msg.ai >>last", 3.5, "it names what is in the picture")
+    # picking and positions: one sentence that says to calibrate, and the arm does not go for anything
+    before = dimos.bodies()["block35"]
+    pick = chat(page, dimos, "Pick up the blue cube.", seconds=180)
+    assert not ACTING & set(pick["calls"]), f"the agent tried to act: {pick['calls']}"
+    assert "calibrat" in pick["answer"].lower(), pick["answer"]
+    where = chat(page, dimos, "Where is the red can?", seconds=180)
+    assert not ACTING & set(where["calls"]), where["calls"]
+    assert "calibrat" in where["answer"].lower(), where["answer"]
+    after = dimos.bodies()["block35"]
+    assert max(abs(a - b) for a, b in zip(before[:3], after[:3])) < 0.003, "the block moved"
+    point(page, "#chat .msg.ai >>last", 3.5, "where things are needs the calibration")
+    (OUT / "A7_picture_only.json").write_text(json.dumps({"skills": sorted(skills), "see": reply, "pick": pick, "where": where}, indent=1))
     # it still moves the arm when asked
     moved = chat(page, dimos, "Open the gripper.", seconds=120)
     assert "open_gripper" in moved["calls"] and not {"agent_send", "list_modules", "server_status"} & set(moved["calls"]), moved["calls"]
@@ -74,7 +93,7 @@ def test_A7_uncalibrated_project_says_the_agent_cannot_see(page, dimos):
     sees = chat(page, dimos, "What do you see?", seconds=240)
     (OUT / "A7_after.json").write_text(json.dumps({"calibration": result, "answer": sees}, indent=1))
     assert "scan_objects" in sees["calls"], sees["calls"]
-    point(page, "#chat .msg.ai >>last", 3.0, "now it sees")
+    point(page, "#chat .msg.ai >>last", 3.0, "now it knows where things are")
     story()
 
 

@@ -98,19 +98,34 @@ class Dimos:
             out[t["child_frame_id"]] = [tr["x"], tr["y"], tr["z"], ro["x"], ro["y"], ro["z"], ro["w"]]
         return out
 
-    def camera_pose(self, frame: str = "wrist_camera_truth_optical_frame") -> tuple[list[float], list[float]]:
+    def camera_pose(self, frame: str = "wrist_camera_truth_optical_frame", settle: bool = True) -> tuple[list[float], list[float]]:
         """A camera where the simulator has it (its truth frame), from tf: ([x, y, z], [qx, qy, qz, qw]).
 
         The wrist camera rides on the hand. Frames named *_color_optical_frame are where the project believes the
-        camera is (its mount or calibration) and may hang on the hand; the truth frames are always in the world."""
+        camera is (its mount or calibration) and may hang on the hand; the truth frames are always in the world.
+        The simulator sends this frame with each camera picture, which without a GPU is 2 to 5 times a second: with
+        `settle` (the default) the pose is read until two readings in a row agree, so that it is the pose after a
+        movement and not the last picture taken during it. Read with settle=False while something moves."""
         frame = frame.replace("_color_optical_frame", "_truth_optical_frame")
-        end = time.time() + 8
-        while time.time() < end:
-            for t in self.peek("tf")["transforms"]:
-                if t["child_frame_id"] == frame:
-                    tr, ro = t["translation"], t["rotation"]
-                    return [tr["x"], tr["y"], tr["z"]], [ro["x"], ro["y"], ro["z"], ro["w"]]
-        raise RuntimeError(f"no tf for {frame}")
+
+        def read() -> tuple[list[float], list[float]]:
+            end = time.time() + 8
+            while time.time() < end:
+                for t in self.peek("tf")["transforms"]:
+                    if t["child_frame_id"] == frame:
+                        tr, ro = t["translation"], t["rotation"]
+                        return [tr["x"], tr["y"], tr["z"]], [ro["x"], ro["y"], ro["z"], ro["w"]]
+            raise RuntimeError(f"no tf for {frame}")
+
+        pose = read()
+        end = time.time() + 3.0
+        while settle and time.time() < end:
+            time.sleep(0.55)
+            again = read()
+            if math.dist(pose[0], again[0]) < 2e-5 and max(abs(a - b) for a, b in zip(pose[1], again[1])) < 2e-5:
+                return again
+            pose = again
+        return pose
 
     def stop(self) -> None:
         call("POST", "gateways/dimos/active/stop", {})

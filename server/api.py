@@ -84,7 +84,8 @@ SCENE = {
     "pick_target": {"body": "block35", "say": "block"},
 }
 WRIST_MOUNT = {
-    "b601": {"parent": "gripper", "fwd": -10.5, "left": -7.5, "up": 0.0, "tilt": 0.0, "pan": 20.0, "roll": 0.0},
+    # above the gripper, the lens row across the hand, as on the real bench (the simulated arm's stock camera)
+    "b601": {"parent": "gripper", "fwd": -10.5, "left": 0.0, "up": 7.5, "tilt": 20.0, "pan": 0.0, "roll": 0.0},
     "xarm7": {"parent": "gripper", "fwd": -17.2, "left": 0.0, "up": 5.0, "tilt": 0.0, "pan": 0.0, "roll": 0.0},
     "openyam": {"parent": "gripper", "fwd": -7.0, "left": 0.0, "up": 7.0, "tilt": 15.0, "pan": 0.0, "roll": 0.0},
 }
@@ -121,10 +122,26 @@ def _project_file(project_id: str) -> Path:
     return CONFIG.data_dir / "projects" / project_id / "project.json"
 
 
+#: The B601's default wrist mount until 2026-11-19: the same place on the hand in the numbers of the frame used
+#: then, with the picture a quarter turn from the real camera's. A project that still has it gets today's default.
+_B601_WRIST_BEFORE = {"fwd": -10.5, "left": -7.5, "up": 0.0, "tilt": 0.0, "pan": 20.0, "roll": 0.0}
+
+
+def _current(project: dict) -> dict:
+    """A stored project in today's terms."""
+    if project.get("arm") == "b601":
+        for camera in project.get("cameras") or []:
+            mount = camera.get("mount") or {}
+            if mount.get("parent") == "gripper" and all(abs(float(mount.get(k, 0.0)) - v) < 0.06 for k, v in _B601_WRIST_BEFORE.items()):
+                camera["mount"] = dict(WRIST_MOUNT["b601"])
+                camera["calibration"] = None   # it was made with the picture turned
+    return project
+
+
 def load_project(project_id: str) -> dict:
     path = _project_file(project_id)
     try:
-        return json.loads(path.read_text())
+        return _current(json.loads(path.read_text()))
     except (OSError, ValueError):
         raise ApiError(404, f"no project {project_id}") from None
 
@@ -136,6 +153,48 @@ def save_project(project: dict) -> dict:
     tmp.write_text(json.dumps(project, indent=1))
     tmp.replace(path)
     return project
+
+
+#: The detectors DimOS's scene registration module ships, as a project setting. The settings behind each id are
+#: src/tulipulation/seeing.py's (a check keeps the two lists and DimOS's own in step). The numbers are measured on
+#: this bench on an 8 GB GPU (docs/perception-report-2026-11-18.md): seconds for one look, GPU memory of the run.
+DEFAULT_DETECTOR = "owlv2"
+DETECTORS = [
+    {
+        "id": "owlv2", "name": "OWLv2", "default": True,
+        "what": "DimOS's own setting for a simulated bench. Quick. It takes some things for others: from the xArm7 it never finds the red can.",
+        "cost": "0.6 GB to download · 0.8 s a look · 3.1 GB of GPU memory",
+    },
+    {
+        "id": "moondream", "name": "Moondream",
+        "what": "Found every thing on this bench in every look, with nothing made up. Slower and larger.",
+        "cost": "3.6 GB to download · 2.1 s a look · 5.2 GB of GPU memory · does not fit together with Watch on 8 GB",
+    },
+    {
+        "id": "yoloe", "name": "YOLO-E",
+        "what": "The model the scene module starts with when nothing is set. Quickest and smallest. On this bench it found only the block.",
+        "cost": "0.07 GB to download · 0.1 s a look · 1.0 GB of GPU memory",
+    },
+]
+#: What a new project looks for (src/tulipulation/seeing.py holds the same list).
+DEFAULT_PROMPTS = ["blue cube", "brown box", "red can", "black box"]
+
+
+def perception(project: dict, given: dict | None = None) -> dict:
+    """A project's seeing settings, cleaned: the detector (one DimOS ships) and the things to look for."""
+    out = dict(project.get("perception") or {}) if given is None else dict(given)
+    if out.get("detector") not in {d["id"] for d in DETECTORS}:
+        if given is not None and out.get("detector"):
+            raise ApiError(400, f"unknown detector {out.get('detector')}")
+        out["detector"] = DEFAULT_DETECTOR
+    words: list[str] = []
+    listed = out.get("prompts")
+    for word in listed if isinstance(listed, list) else DEFAULT_PROMPTS:
+        word = " ".join(str(word).split())[:40]
+        if word and word.lower() not in [w.lower() for w in words]:
+            words.append(word)
+    out["prompts"] = words[:12] or list(DEFAULT_PROMPTS)
+    return out
 
 
 def trust_mount(project: dict) -> bool:
@@ -153,6 +212,7 @@ def public(project: dict) -> dict:
     out = {key: value for key, value in project.items() if key != "api_key"}
     out["has_key"] = bool(_read_key(project["id"]))
     out["trust_mount"] = trust_mount(project)
+    out["perception"] = perception(project)
     out["episodes"] = len(load_episodes(project["id"]))
     return out
 
@@ -161,7 +221,7 @@ def list_projects() -> list[dict]:
     out = []
     for path in sorted((CONFIG.data_dir / "projects").glob("*/project.json")):
         try:
-            out.append(public(json.loads(path.read_text())))
+            out.append(public(_current(json.loads(path.read_text()))))
         except (OSError, ValueError):
             continue
     out.sort(key=lambda p: p.get("opened_at") or p.get("created_at") or 0, reverse=True)
@@ -199,6 +259,8 @@ def create_project(body: dict) -> dict:
             "created_at": time.time(),
             "opened_at": time.time(),
         }
+        if isinstance(body.get("perception"), dict):   # the form's "Advanced": detector and things to look for
+            project["perception"] = perception(project, body["perception"])
         save_project(project)
     if str(body.get("api_key") or "").strip():
         _write_key(project_id, str(body["api_key"]).strip())
@@ -208,9 +270,12 @@ def create_project(body: dict) -> dict:
 def update_project(project_id: str, body: dict) -> dict:
     with _lock:
         project = load_project(project_id)
-        for key in ("name", "cameras", "tasks", "task", "poses", "layout", "calibration", "headset", "watch", "trust_mount", "perception"):
+        for key in ("name", "cameras", "tasks", "task", "poses", "layout", "calibration", "headset", "watch", "trust_mount", "perception", "software_sim"):
             if key in body:
                 project[key] = body[key]
+        if isinstance(body.get("perception"), dict):
+            # the settings the page does not send (a measurement's single overrides) stay
+            project["perception"] = perception(project, {**(load_project(project_id).get("perception") or {}), **body["perception"]})
         save_project(project)
     return public(project)
 
@@ -275,11 +340,13 @@ def activate(project_id: str, body: dict) -> dict:
         "arm": project["arm"],
         "cameras": [{**c, "mount": c.get("mount") or default_mount(project["arm"], i)} for i, c in enumerate(project["cameras"])],
         "task": task["name"],
-        "features": {"headset": bool(project.get("headset")), "watch": bool(project.get("watch")), **(body.get("features") or {})},
+        # `software_sim`: a project can be run as on a server without a GPU (fewer pictures, no shadows, the
+        # simulation makes up the time each picture takes); the checks use it, the page has no switch for it
+        "features": {"headset": bool(project.get("headset")), "watch": bool(project.get("watch")), **({"software_sim": project["software_sim"]} if project.get("software_sim") else {}), **(body.get("features") or {})},
         # see with the mount's numbers before any calibration (the default in simulation), and which detector and
         # segmenter DimOS's scene registration uses (a project setting)
         "trust_mount": trust_mount(project),
-        "perception": project.get("perception") or {},
+        "perception": perception(project),
     }
     directory = state_dir()
     directory.mkdir(parents=True, exist_ok=True)
@@ -583,7 +650,7 @@ def route(method: str, path: str, query: dict, body: dict):
         found = hardware.scan()
         arms = [{**arm, "found": bool(found["arms"].get(arm["id"], {}).get("found")), "found_how": found["arms"].get(arm["id"], {}).get("how", "")} for arm in ARMS]
         cameras = [{**camera, "found": bool(found["cameras"].get(camera["id"], {}).get("found")), "found_how": found["cameras"].get(camera["id"], {}).get("how", "")} for camera in CAMERAS]
-        return {"arms": arms, "cameras": cameras, "projects": list_projects(), "blueprint": BLUEPRINT, "domain": SIM_DOMAIN, "scene": SCENE, "wrist_mount": WRIST_MOUNT, "table_mounts": TABLE_MOUNTS,
+        return {"arms": arms, "cameras": cameras, "projects": list_projects(), "blueprint": BLUEPRINT, "domain": SIM_DOMAIN, "scene": SCENE, "detectors": DETECTORS, "look_for": DEFAULT_PROMPTS, "wrist_mount": WRIST_MOUNT, "table_mounts": TABLE_MOUNTS,
                 "sim": {"gpu": os.environ.get("TULIP_SIM_MODE") != "software", "camera_hz": float(os.environ.get("TULIP_SIM_CAMERA_HZ") or 30)}}
     if parts == ["host"] and method == "GET":
         return host_names()

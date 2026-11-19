@@ -68,7 +68,7 @@ would save about 3 GB. Not tried.
 | `OPENAI_API_KEY` or `OPENAI_API_KEY_FILE` | empty | The agent's key for every project. Empty: a project can carry its own (pasted in the page, kept in the data volume, mode 0600). The blueprint reads the key from the file: Desktop does not pass `OPENAI_API_KEY` itself to what it launches, so a plain variable is put into a file in `/dev/shm` by the entrypoint (the `_FILE` form was checked on AWS, the plain form was not) |
 | `TULIP_MUJOCO_GL` | `auto` | `egl`, `osmesa`, or `auto`: EGL if a context can be made, else OSMesa |
 | `TULIP_RENDER_THREADS` | half the cores, 2 to 4 | Threads of the software renderer when no GPU is visible |
-| `TULIP_SIM_CAMERA_HZ` | with a GPU: unset (the blueprint's 30). Without: `2` | Camera pictures a second, shared between a project's cameras (whole numbers, at least 1 per camera) |
+| `TULIP_SIM_CAMERA_HZ` | with a GPU: unset (the blueprint's 30). Without: `5` | Camera pictures a second, shared between a project's cameras (whole numbers, at least 1 per camera) |
 | `TULIP_SIM_SHADOWS` | with a GPU: unset (shadows). Without: `0` | `0`: the bench's lights cast no shadows in the camera pictures. See "Without a GPU" |
 | `TULIP_ICE_SERVERS` | empty | JSON list of STUN / TURN servers in the browser's `RTCIceServer` shape, for example `[{"urls":["stun:stun.cloudflare.com:3478"]}]` |
 | `TULIP_ICE_RELAY_ONLY` | `0` | `1`: every connection goes through TURN |
@@ -234,10 +234,12 @@ The "watch" project setting loads a 3.9 GB moondream model on top. It was left o
 ### Without a GPU
 
 The entrypoint finds no GPU (`nvidia-smi` missing or failing), says so in its "GPU:" line, and sets the simulator
-up so that it keeps up: `TULIP_SIM_MODE=software`, `TULIP_SIM_SHADOWS=0`, `TULIP_SIM_CAMERA_HZ=2`, and half the cores
+up so that it keeps up: `TULIP_SIM_MODE=software`, `TULIP_SIM_SHADOWS=0`, `TULIP_SIM_CAMERA_HZ=5` (it was 2 until the
+simulation made up the time each picture takes, `src/tulipulation/sim_keep_time.py`, 2026-11-19), and half the cores
 for Mesa's software renderer. With a GPU none of this is set and the bench runs as the blueprint has it. The choice is
 made at every container start, so a machine that gets a GPU later needs only a restart. The app's `api/state` answers
-`"sim": {"gpu": false, "camera_hz": 2.0}`, and `BenchSim.sim_clock` (an RPC) returns simulated and wall seconds.
+`"sim": {"gpu": false, "camera_hz": 5.0}`, `BenchSim.sim_clock` (an RPC) returns simulated and wall seconds, and
+`BenchSim.sim_status` says how many physics steps were made up and the real-time factor since the start.
 
 Why these two settings. DimOS's MuJoCo engine draws every camera picture inside its physics loop and does not make up
 the time. Measured on an AWS t3.xlarge (4 vCPUs, llvmpipe), B601, one wrist camera:

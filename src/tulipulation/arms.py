@@ -41,7 +41,9 @@ def _b601() -> ArmSpec:
     )
     from dimos.robot.manipulators.seeed_b601_dm.joints import B601_DM_GRIPPER_JOINT
 
-    view = [0.0, -0.50, -1.25, 1.50, 0.3, 1.5708]
+    # the hand over the base, pointing forward and down: the camera on top of it sees the whole bench, upright,
+    # with its own fingers at the bottom of the picture
+    view = [0.0, -0.50, -1.25, 1.50, 0.0, 0.0]
     vendor = b601_dm_model_config(robot="arm", home_joints=view)
     # The vendor URDF with a `tcp` frame at the fingertips whose Z is the approach axis.
     model = vendor.model_copy(

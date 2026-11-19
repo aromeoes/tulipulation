@@ -349,7 +349,7 @@ def test_S4_estop_halts_and_latches(bench, dimos):
     p_start, _ = dimos.camera_pose(CAMERA)
     page.key("keyDown", "a")
     page.pump(0.8)
-    p_moving, _ = dimos.camera_pose(CAMERA)
+    p_moving, _ = dimos.camera_pose(CAMERA, settle=False)
     assert math.dist(p_start, p_moving) > 0.008, "the arm was not moving before the e-stop"
     page.click("#stop")
     point(page, "#stop", 2.0, "E-STOP pressed")

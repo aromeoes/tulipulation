@@ -13,7 +13,7 @@ BENCH_NOTES = """
 Ignore any mention of another arm above.
 - Everything you know about the scene comes from scan_objects (the wrist camera's picture). \
 Call go_home before scan_objects: the home pose is the one from which the camera sees the whole bench.
-- When asked what you see, scan for the things this bench holds: "blue cube, brown box, red can, black box", \
+- When asked what you see, scan for the things this project looks for: "{scan_list}", \
 and report only what the scan returned. The block is a small blue cube: the detector knows it as "blue cube" (the bare word "cube" also catches the can).
 - Always scan with that whole list, also when asked about one object: scanned for alone, a word gets \
 attached to other things too. Then use the object_id whose name matches.
@@ -24,7 +24,7 @@ attached to other things too. Then use the object_id whose name matches.
 for, call object_positions and take the one that fits (the block is a cube about 3.5 cm on a side, standing on the \
 table, z about 0.02; the can and the box are about 7 cm tall). Say which one you took and where it was.
 - Asked for a thing that is not in that list (a screwdriver, a pen): scan with the list plus that thing's \
-plain name ("blue cube, brown box, red can, black box, screwdriver"). If the scan returns an object of that name, \
+plain name ("{scan_list}, screwdriver"). If the scan returns an object of that name, \
 check with object_positions that it is on the table and is not one of the bench's own things under another name, \
 then go on; if not, say it was not found.
 - The first scan after a start can come back empty (the camera's transforms are not buffered yet): if a scan \
@@ -52,6 +52,30 @@ request simply try again (the person will have cleared it), and never refuse a r
 agent_send would only send a message to yourself.
 """
 
+#: A camera whose place on the arm is not known: DimOS's scene registration still runs on the picture (its own
+#: detect skill), in the camera's own frame. Names, no positions; the pick skills are not in the run.
+PICTURE_NOTES = """
+
+# This bench
+
+- The arm is a {arm_name} with a camera on its wrist ({dof} joints; give move_to_joints {dof} values). \
+Ignore any mention of another arm above.
+- You can see what is in the camera's picture, but not where it is: the camera is not calibrated against the arm \
+yet. The tools scan_objects, pick_object, place_at and object_positions do not exist in this run.{watching}
+- When asked what you see, or whether a thing is there: call go_home (from the home pose the camera sees the whole \
+bench), then call detect once with this whole list: "{scan_list}". Report the names it returned in plain words, \
+each kind once, with how many when a name comes back more than once. Never mention object ids. \
+The bin is an open dark box: it comes back as "black box".
+- Asked about a thing that is not in that list (a screwdriver, a pen): call detect with the list plus that thing's \
+plain name, and say whether it came back.
+- If detect returns no objects, call it once more before answering.
+- Never call select.
+- When asked to pick, place or move a thing, or where a thing is, call no tool for it and answer in one sentence: \
+"{answer}" You may first say what you see. Do not try other tools to work around it.
+- Moving the arm and the gripper by themselves still works: do that when asked.
+- Positions are metres in the world frame: x forward from the arm's base, y left, z up, table top at z = 0.
+"""
+
 #: When the pick skills are not in the run (scan_objects, detect, select, pick_object, place_at are absent).
 BLIND_NOTES = """
 
@@ -72,11 +96,17 @@ in words, without positions. Asked for one of them by name, or to watch out for 
 it answered: that is not a request to scan, and the one-sentence answer below is not for it."""
 
 
-def system_prompt(arm: arms.ArmSpec, sees: bool = True, cameras: int = 1, watch: bool = False) -> str:
-    """The prompt for a run. `sees`: the pick skills (scan, pick, place) are in the blueprint."""
+def system_prompt(arm: arms.ArmSpec, sees: bool = True, cameras: int = 1, watch: bool = False, picture: bool = False, look_for: list[str] | None = None) -> str:
+    """The prompt for a run. `sees`: the pick skills (scan, pick, place) are in the blueprint. `picture`: they are
+    not, but the scene registration's detect skill is (a camera that is not calibrated). `look_for`: the project's
+    list of things to look for."""
     name = arms.CATALOG.get(arm.arm, {}).get("name", arm.arm)
-    from tulipulation import bench
+    from tulipulation import bench, seeing
 
+    scan_list = ", ".join(look_for or seeing.DEFAULT_PROMPTS)
+    if not sees and picture and cameras:
+        answer = "I can see it in the picture, but not where it is: calibrate the camera first, with the Calibrate button on the camera panel."
+        return MANIPULATION_AGENT_SYSTEM_PROMPT + PICTURE_NOTES.format(arm_name=name, dof=len(arm.arm_joints), scan_list=scan_list, answer=answer, watching=WATCHING if watch else "") + TOOLS_NOTE
     if not sees:
         if cameras:
             why = "the camera is not calibrated against the arm yet"
@@ -85,4 +115,4 @@ def system_prompt(arm: arms.ArmSpec, sees: bool = True, cameras: int = 1, watch:
             why = "this project has no camera"
             answer = "I cannot see: this project has no camera."
         return MANIPULATION_AGENT_SYSTEM_PROMPT + BLIND_NOTES.format(arm_name=name, dof=len(arm.arm_joints), why=why, answer=answer, watching=WATCHING if watch else "") + TOOLS_NOTE
-    return MANIPULATION_AGENT_SYSTEM_PROMPT + BENCH_NOTES.format(arm_name=name, dof=len(arm.arm_joints), bin_x=bench.BIN_CENTRE[0], bin_y=bench.BIN_CENTRE[1]) + TOOLS_NOTE
+    return MANIPULATION_AGENT_SYSTEM_PROMPT + BENCH_NOTES.format(arm_name=name, dof=len(arm.arm_joints), bin_x=bench.BIN_CENTRE[0], bin_y=bench.BIN_CENTRE[1], scan_list=scan_list) + TOOLS_NOTE

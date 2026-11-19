@@ -51,13 +51,14 @@
     for (var i = 0; i < 4; i++) {
       var b = $('calb' + i); if (!b) continue; var c = cam(i); b.hidden = !c; if (!c) continue;
       var mount = !calibrated(i) && !!C.proj.trust_mount; b.textContent = calibrated(i) ? 'Calibrated' : mount ? 'Pose from mount (simulation)' : 'Not calibrated'; b.classList.toggle('pri', !calibrated(i) && !mount); if (mount) b.dataset.mount = '1'; else delete b.dataset.mount;
-      b.title = calibrated(i) ? 'Calibrated ' + new Date(c.calibration.date * 1000).toLocaleString() + ', error ' + c.calibration.error_mm + ' mm. Press to calibrate again' : (mount ? 'In simulation the camera is where its mount says: the agent sees with that pose. Press to calibrate against the arm instead; the result then replaces it' : 'This camera is not calibrated against the arm yet. Until it is, the agent cannot see or pick. Press to calibrate');
+      b.title = calibrated(i) ? 'Calibrated ' + new Date(c.calibration.date * 1000).toLocaleString() + ', error ' + c.calibration.error_mm + ' mm. Press to calibrate again' : (mount ? 'In simulation the camera is where its mount says: the agent sees with that pose. Press to calibrate against the arm instead; the result then replaces it' : 'This camera is not calibrated against the arm yet. Until it is, the agent can say what is in the picture but not where it is, and cannot pick or place. Press to calibrate');
     }
     // the agent's sight: the scan, pick and place skills are in the run only with a camera, and only once it is calibrated
     var none = !C.proj.cameras.length, need = none || (!tulip.calibrated() && !C.proj.trust_mount), first = -1;
     for (var k = 0; k < C.proj.cameras.length; k++) if (!calibrated(k) && first < 0) first = k;
     $('calib-need').hidden = !need || !tulip.mods().agent;
-    $('calib-need-txt').textContent = none ? 'The agent cannot see: this project has no camera. Seeing needs one.' : 'The agent cannot see yet: calibrate the ' + String($('camt' + Math.max(0, first)).textContent).toLowerCase() + ' first.';
+    var which = String($('camt' + Math.max(0, first)).dataset.full || $('camt' + Math.max(0, first)).textContent).toLowerCase(), picture = !!tulip.mods().scene && !tulip.mods().pick;
+    $('calib-need-txt').textContent = none ? 'The agent cannot see: this project has no camera. Seeing needs one.' : picture ? 'The agent sees what is in the picture, but not where: calibrate the ' + which + ' to pick and place.' : 'The agent cannot see yet: calibrate the ' + which + ' first.';
     $('calib-need-go').hidden = none;
     tulip.sight = { sees: !!tulip.mods().pick, cameras: C.proj.cameras.length, calibrated: !need, why: none ? 'This project has no camera' : need ? 'Calibrate the camera first' : '' };
     if (tulip.agentChips) tulip.agentChips();
@@ -116,7 +117,7 @@
     if (!C.proj || C.blocked() || C.agentBusy) return; var c = cam(i), grip = c.mount.parent === 'gripper';
     if (!tulip.mods().calibration) { C.notify('Calibration', 'This project runs without the calibration module.'); return; }
     state = { camera: i, samples: 0, result: null, running: false };
-    $('calib-h').textContent = 'Calibrate the ' + $('camt' + i).textContent.toLowerCase();
+    $('calib-h').textContent = 'Calibrate the ' + ($('camt' + i).dataset.full || $('camt' + i).textContent).toLowerCase();
     $('calib-say').textContent = grip ? 'The tag on the bench stays where it is. The arm looks at it from up to ten sides; from them DimOS solves where the camera sits on the gripper. Keep the bench clear: the arm moves.' : 'The camera looks at the tag on the bench, whose place is known, and its pose in the room is solved from that.';
     $('calib-log').innerHTML = ''; $('calib-result').hidden = true; $('calib-use').hidden = true; $('calib-go').disabled = false; $('calib-go').textContent = 'Start'; $('calib').hidden = false; $('calib').dataset.camera = i;
   }

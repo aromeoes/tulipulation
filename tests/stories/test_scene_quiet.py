@@ -176,10 +176,14 @@ def test_planner_ghost_is_quiet_and_the_handle_is_easy_to_take(page, dimos, arm)
             tangent = unit(points[best - 1], points[(best + 1) % len(points)])
             outward = unit(geometry["centre"], points[best])
             offset = report["handle_px"]["ring"] / 2 + 6
-            start = [points[best][0] + outward[0] * offset, points[best][1] + outward[1] * offset]
+            # beside the ring on its free side (outside it, or inside where another handle is nearer outside): where two
+            # handles are within reach the app gives the pointer to the one whose line is nearer
+            sides = [[points[best][0] + outward[0] * offset * sign, points[best][1] + outward[1] * offset * sign] for sign in (1, -1)]
+            start = max(sides, key=lambda q: min(math.dist(q, p) for name, p in flat if name != axis))
             page.mouse("mouseMoved", start[0], start[1])
             page.pump(0.3)
             hover = page.js("[tulip.planner.ghost().gizmos[0].axis, tulip.planner.ghost().gizmos[1].axis, getComputedStyle(tulip.world().main.domElement).cursor]")
+            lines = page.js(f"(() => {{ const r = tulip.world().main.domElement.getBoundingClientRect(), p = {{x: ({start[0]} - r.left) / r.width * 2 - 1, y: -(({start[1]} - r.top) / r.height * 2 - 1)}}; return Object.fromEntries(['X', 'Y', 'Z'].map(a => [a, +tulip.planner.awayPx(1, a, p).toFixed(1)])) }})()")
             q0 = page.js("tulip.planner.ghost().handle.quaternion.toArray()")
             p0 = page.js("tulip.planner.ghost().handle.position.toArray()")
             press_drag(page, start, [start[0] + tangent[0] * 40, start[1] + tangent[1] * 40])
@@ -189,7 +193,8 @@ def test_planner_ghost_is_quiet_and_the_handle_is_easy_to_take(page, dimos, arm)
 
             about, angle = rotation_between(q0, q1)
             taken["ring " + axis] = {"hover": hover, "turned_deg": round(angle, 1), "about_axis": round(abs(about["XYZ".index(axis)]), 3), "clear_of_other_handles_px": round(clear)}
-            assert hover[1] == axis and hover[0] is None and hover[2] == "grab", f"{arm}: 6 px outside the {axis} ring the pointer is on {hover}"
+            report["taken_6px_beside"] = taken
+            assert hover[1] == axis and hover[0] is None and hover[2] == "grab", f"{arm}: 6 px beside the {axis} ring the pointer is on {hover}; px from each ring's line there: {lines}; clear of other handles {clear:.0f} px; at {start}"
             assert angle > 5 and abs(about["XYZ".index(axis)]) > 0.97 and math.dist(p0, p1) < 1e-4, f"{arm}: dragging beside the {axis} ring turned the target {angle:.1f} degrees about {about}"
             to_current(page)
         report["taken_6px_beside"] = taken

@@ -103,7 +103,7 @@ else
     # shadow maps of the bench's two lights, 65 ms without; 30 pictures a second asked for. So here:
     # no shadows and 2 pictures a second, which leaves the simulation at about 0.7 of real time.
     export TULIP_SIM_MODE=software
-    export TULIP_SIM_CAMERA_HZ="${TULIP_SIM_CAMERA_HZ:-2}"
+    export TULIP_SIM_CAMERA_HZ="${TULIP_SIM_CAMERA_HZ:-5}"   # 5 with the simulation making up the time each picture takes (sim_keep_time.py); it was 2 before that
     export TULIP_SIM_SHADOWS="${TULIP_SIM_SHADOWS:-0}"
     # Mesa's software renderer starts one thread per core. Half the cores (2 to 4) draw a picture
     # about as fast and leave the rest for DimOS.
