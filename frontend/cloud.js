@@ -8,6 +8,8 @@
   var cloud = { account: null, uploads: [], byPath: {}, timer: 0, error: '' };
   tulip.cloud = cloud;
   function signedIn() { return !!(cloud.account && cloud.account.loggedIn); }
+  /** The account's address as shown. Recordings of the screen made by the checks set window.__tulipMaskEmail, so that nobody's address ends up in a video or a screenshot. */
+  function who(a) { return a && a.email ? (window.__tulipMaskEmail ? 'you@example.com' : a.email) : ''; }
   /* The login's states, as DimOS's gateway reports them: idle, starting, pending (a code to enter), then approved,
      denied, expired or failed. "approved" arrives a moment before the gateway's cached account says loggedIn (it
      caches the account for 20 s), so an approved login that is not signed in yet is still in progress: the account
@@ -38,7 +40,7 @@
   function popupKey() { var a = cloud.account || {}, l = a.login || {}; return [signedIn(), a.email, l.state, l.code, l.error, cloud.error].join('|'); }
   function ui() {
     var a = cloud.account, on = signedIn();
-    $('cloud-btn').textContent = on ? 'Dimensional Cloud: ' + (a.email || 'signed in') : inProgress() ? 'Signing in to Dimensional Cloud…' : 'Sign in to Dimensional Cloud';
+    $('cloud-btn').textContent = on ? 'Dimensional Cloud: ' + (who(a) || 'signed in') : inProgress() ? 'Signing in to Dimensional Cloud…' : 'Sign in to Dimensional Cloud';
     $('cloud-btn').dataset.state = on ? 'in' : 'out';
     $('save-up').disabled = !on; $('save-up').title = on ? '' : 'Sign in to Dimensional Cloud to upload';
     if (tulip.renderRecs) tulip.renderRecs();
@@ -75,7 +77,7 @@
       m.dataset.state = signedIn() ? 'in' : st;
       if (signedIn()) {
         m.appendChild(el('span', 'hd', 'Signed in to Dimensional Cloud'));
-        line(m, 'Signed in as ' + (a.email || 'this machine\'s account') + '.').id = 'cloud-who';
+        line(m, 'Signed in as ' + (who(a) || 'this machine\'s account') + '.').id = 'cloud-who';
         line(m, 'Recordings can be uploaded from their row or from the save dialog.', 'muted');
         var acts = el('div', 'acts'), out = el('button', 'btn quiet', 'Sign out of this machine…'); out.type = 'button'; out.dataset.act = 'signout';
         out.addEventListener('click', function () {

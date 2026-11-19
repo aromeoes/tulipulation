@@ -78,7 +78,7 @@ class Screencast:
     def _run(self) -> None:
         pages = json.load(urllib.request.urlopen(f"http://127.0.0.1:{self.port}/json"))
         target = next(p for p in pages if p["type"] == "page")
-        ws = connect(target["webSocketDebuggerUrl"], max_size=50_000_000)
+        ws = connect(target["webSocketDebuggerUrl"], max_size=50_000_000, ping_interval=None)
         ws.send(json.dumps({"id": 1, "method": "Page.enable"}))
         ws.send(json.dumps({"id": 2, "method": "Page.startScreencast", "params": {"format": "jpeg", "quality": 70, "maxWidth": 1440, "maxHeight": 900, "everyNthFrame": 1}}))
         ident = 10

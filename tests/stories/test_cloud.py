@@ -29,7 +29,7 @@ def test_C1_sign_in_state_and_code_flow(page, dimos):
     # the button says what the dimos gateway says about this machine's login
     text = page.js("document.getElementById('cloud-btn').textContent")
     if account["loggedIn"]:
-        assert text.startswith("Dimensional Cloud:") and (account.get("email") or "signed in") in text
+        assert text == ("Dimensional Cloud: you@example.com" if account.get("email") else "Dimensional Cloud: signed in")   # the address itself is masked in recorded pages
     else:
         assert text == "Sign in to Dimensional Cloud"
     point(page, "#cloud-btn", 3.0, "who is signed in")
@@ -78,8 +78,8 @@ def test_C1_sign_in_state_and_code_flow(page, dimos):
         page.wait_js("!!document.querySelector('#cloud-code .digits')", 10, "the one-time code in the popup")
         assert page.js("document.getElementById('cloud-btn').textContent") == "Signing in to Dimensional Cloud…"
         point(page, "#cloud-code", 2.5, "the code, with a Copy button")
-        page.wait_js("document.getElementById('cloud-btn').textContent === 'Dimensional Cloud: owner@example.invalid'", 20, "the page to notice the sign-in by itself")
-        assert page.js("!!document.getElementById('cloud-pop') && document.getElementById('cloud-who').textContent") == "Signed in as owner@example.invalid."
+        page.wait_js("document.getElementById('cloud-btn').textContent === 'Dimensional Cloud: you@example.com'", 20, "the page to notice the sign-in by itself")
+        assert page.js("!!document.getElementById('cloud-pop') && document.getElementById('cloud-who').textContent") == "Signed in as you@example.com."
         assert not page.js("document.getElementById('save-up').disabled")
         state = page.js("window.__cloud")
         assert state["posts"] == 1 and state["fresh"] >= 1, state
@@ -92,7 +92,7 @@ def test_C1_sign_in_state_and_code_flow(page, dimos):
         page.js("tulip.cloud.account = %s; tulip.cloud.refresh()" % json.dumps({**out, "login": pending}))
         page.wait_js("document.getElementById('cloud-btn').textContent === 'Signing in to Dimensional Cloud…'", 10)
         assert not page.js("!!document.getElementById('cloud-pop')")
-        page.wait_js("document.getElementById('cloud-btn').textContent === 'Dimensional Cloud: owner@example.invalid'", 20, "the page to notice the sign-in with the popup closed")
+        page.wait_js("document.getElementById('cloud-btn').textContent === 'Dimensional Cloud: you@example.com'", 20, "the page to notice the sign-in with the popup closed")
         # (c) a code that ran out says so
         page.js(install % (json.dumps([{**out, "login": {**idle, "state": "expired"}}] * 3), json.dumps({**out, "login": {**idle, "state": "expired"}}), json.dumps(signed), "null"))
         page.js("tulip.cloud.account = %s; tulip.cloud.refresh()" % json.dumps({**out, "login": pending}))

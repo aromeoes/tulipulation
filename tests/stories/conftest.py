@@ -184,7 +184,10 @@ def page(browser) -> Page:
     SCREENS.mkdir(parents=True, exist_ok=True)
     width, height = (1440, 900) if os.environ.get("TULIP_RECORD") else (1500, 950)
     instance = browser.open(APP, width, height)
-    instance.wait_js("!!window.tulip", 30, "the app page")
+    # the account's address is not to be in any video or screenshot
+    instance.call("Page.addScriptToEvaluateOnNewDocument", {"source": "window.__tulipMaskEmail = true"})
+    instance.goto(APP)
+    instance.wait_js("!!window.tulip && window.__tulipMaskEmail === true", 30, "the app page")
     if os.environ.get("TULIP_RECORD"):
         global RECORDER
         sys.path.insert(0, str(REPO / "tests" / "record"))
@@ -196,6 +199,42 @@ def page(browser) -> Page:
         RECORDER.stop()
         return
     yield instance
+
+
+@pytest.hookimpl(hookwrapper=True, tryfirst=True)
+def pytest_runtest_makereport(item, call):
+    outcome = yield
+    report = outcome.get_result()
+    if report.when == "call":
+        item.passed_call = report.passed
+
+
+@pytest.fixture(autouse=True)
+def _tidy_projects(request):
+    """A check that makes itself a project (named with a number from the clock) takes it away again when it has
+    passed; after a failure the project stays, to be looked at."""
+    import cleanup
+
+    try:
+        before = {p["id"] for p in api("GET", "projects")["projects"]}
+    except Exception:
+        before = None
+    yield
+    if before is None or not getattr(request.node, "passed_call", False):
+        return
+    try:
+        made = [p for p in api("GET", "projects")["projects"] if p["id"] not in before and cleanup.DISPOSABLE.match(p["name"])]
+        if not made:
+            return
+        active = call("GET", "gateways/dimos/active")
+        running = api("GET", "active").get("id") if active.get("running") or (active.get("launch") or {}).get("phase") == "starting" else None
+        if running in {p["id"] for p in made}:
+            call("POST", "gateways/dimos/active/stop", {})
+            wait_until(lambda: not call("GET", "gateways/dimos/active").get("running"), 60, "the check's own project to stop")
+        for project in made:
+            cleanup.remove_project(project["id"])
+    except Exception as error:   # tidying must never fail a check
+        print(f"could not tidy the check's projects: {error}")
 
 
 @pytest.fixture(autouse=True)

@@ -201,9 +201,11 @@ def main() -> int:
     with Browser.launch() as browser:
         page = browser.open(APP, 1440, 900)
         page.wait_js("!!window.tulip", 30)
+        made: list[str] = []
         for arm in args.arms.split(","):
             name = f"Perception {arm}" + (f" {args.tag}" if args.tag != "default" else "")
             project = project_named(name) or api("POST", "projects", {"name": name, "arm": arm, "cameras": [{"type": "oak"}]})
+            made.append(project["id"])
             seeing = {k: v for k, v in (("detector", args.detector), ("segmenter", args.segmenter), ("detector_confidence", args.confidence), ("prompt_mode", args.prompt_mode)) if v}
             report["arms"][arm] = {}
             for mode in args.modes.split(","):
@@ -233,6 +235,10 @@ def main() -> int:
                 out_file.write_text(json.dumps(report, indent=1))
                 print(arm, mode, json.dumps({"scans": entry["scans"], "picks": entry.get("picks")})[:1500], flush=True)
         dimos.stop()
+        import cleanup
+        wait_until(lambda: not dimos.active().get("running"), 60, "the last project to stop")
+        for project_id in made:
+            cleanup.remove_project(project_id)
     return 0
 
 

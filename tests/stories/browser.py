@@ -28,7 +28,7 @@ PACE = 0.7 if os.environ.get("TULIP_RECORD") else 0.0
 
 class Page:
     def __init__(self, ws_url: str) -> None:
-        self.ws = connect(ws_url, max_size=200_000_000)
+        self.ws = connect(ws_url, max_size=200_000_000, ping_interval=None)   # a busy browser answers pings late; the checks have their own time limits
         self.n = 0
         self.console: list[str] = []
         self.call("Runtime.enable")

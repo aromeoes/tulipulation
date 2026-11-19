@@ -17,7 +17,7 @@
   --sim:#1B3AFF; --real:#A26C21; --replay:#5E5E5E; --rec:#1B3AFF; --stop:#F52C54; --ok:#22903A; --view:#070707; --frustum:#7E9AFF; --on-accent:#FFFFFF;
   --display:"Integral CF","Archivo Black","Arial Black",system-ui,sans-serif;
   --sans:"Switzer","Inter",-apple-system,"Segoe UI",Roboto,sans-serif; --mono:"Switzer","Inter",-apple-system,"Segoe UI",Roboto,sans-serif;
-  --r:0px; --h:28px;
+  --r:0px; --h:28px; --h-sm:24px;   /* --h-sm: the small control (selectors, quiet status buttons) */
 }
 
 *{box-sizing:border-box}
@@ -193,7 +193,16 @@ button.chip:hover{color:var(--ink);border-color:var(--faint)}
 
 /* recordings */
 .rtools{display:flex;gap:8px;align-items:center;padding:8px 10px;border-bottom:1px solid var(--line);flex-wrap:wrap}
-.rtools select{height:24px;font-size:12px;padding:0 6px}
+.rtools select{height:var(--h-sm);font-size:12px;padding:0 6px}
+/* Recordings header: the two actions are one size, the two selectors and the cloud status the small size; one centre line */
+.panel[data-id="recs"] .rtools{row-gap:6px;min-height:45px;align-items:center}
+.panel[data-id="recs"] .rtools .recb,.panel[data-id="recs"] .rtools #lr-btn{height:var(--h);padding:0 12px;font-size:13px;font-weight:600;line-height:1;gap:8px;box-shadow:none;flex:none}
+.panel[data-id="recs"] .rtools .recb:hover,.panel[data-id="recs"] .rtools .recb:active{transform:none}
+.panel[data-id="recs"] .rtools .recb i{width:10px;height:10px;box-shadow:0 0 0 2px rgba(255,255,255,.28)}
+.panel[data-id="recs"] .rtools select,.panel[data-id="recs"] .rtools #cloud-btn{height:var(--h-sm);font-size:12px;line-height:1;color:var(--muted);flex:none}
+.panel[data-id="recs"] .rtools #cloud-btn{padding:0 8px;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:inline-block}
+.panel[data-id="recs"] .rtools #r-path{flex:1 1 100%;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:16px}   /* always its own line: nothing in the row moves when a text changes */
+.panel[data-id="recs"] .rtools .sp{display:none}
 .rsec{padding:6px 10px 2px;font-size:11.5px;color:var(--faint)}
 .rrow{display:grid;grid-template-columns:72px minmax(0,1fr) auto;gap:10px;align-items:center;padding:6px 10px;border-bottom:1px solid var(--line)}
 .rrow:hover{background:var(--raise)}
@@ -234,6 +243,22 @@ button.chip:hover{color:var(--ink);border-color:var(--faint)}
 .seg2 button{height:26px;padding:0 12px;border-radius:5px;font-weight:500;color:var(--muted)}
 .seg2 button[aria-selected="true"]{background:var(--raise);color:var(--ink)}
 .two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr);gap:12px}
+/* skeletons: the form is laid out in full from the first frame; each model slot is a flat block with a slow shimmer
+   until that model is drawn, text not known yet is a block of its own line's height */
+.skbox,.pvw .sk{background:#E4E2DC}
+.skbox{width:100%;aspect-ratio:5/4;display:block}
+.pvw .sk{position:absolute;inset:0;opacity:1;transition:opacity .25s ease;pointer-events:none}
+.pvw.ready .sk{opacity:0}
+.pvw canvas{opacity:0;transition:opacity .25s ease}
+.pvw.ready canvas{opacity:1}
+.skline{display:block;color:transparent !important;background:#E4E2DC;width:62%;user-select:none}
+.skline.short{width:38%}
+.prow.skel{pointer-events:none}
+.prow.skel .skline{width:34%;margin-bottom:5px}
+.prow.skel .skline.short{width:68%;margin-bottom:0}
+.skbox,.pvw .sk,.skline{background-image:linear-gradient(100deg,rgba(255,255,255,0) 30%,rgba(255,255,255,.55) 50%,rgba(255,255,255,0) 70%);background-size:220% 100%;background-repeat:no-repeat;animation:skel 1.8s ease-in-out infinite}
+@keyframes skel{0%{background-position:120% 0}100%{background-position:-120% 0}}
+@media (prefers-reduced-motion: reduce){.skbox,.pvw .sk,.skline{animation:none;background-image:none}.pvw .sk,.pvw canvas{transition:none}}
 .arm.camc{position:relative}
 .arm .rm{position:absolute;right:3px;bottom:5px;color:var(--muted)}
 .arm.add{align-items:center;justify-content:center;color:var(--muted);border-style:dashed;min-height:120px;text-align:center}
@@ -518,8 +543,8 @@ body{padding:0}
         <button class="btn" id="lr-btn">Export to LeRobot</button>
         <select id="r-task" aria-label="Show recordings of"><option value="cur">This task</option><option value="all">All tasks</option></select>
         <select id="r-sort" aria-label="Sort by"><option value="date">Date</option><option value="size">Size</option><option value="duration">Duration</option><option value="name">Name</option></select>
-        <button class="btn quiet" id="cloud-btn" style="height:24px;font-size:12px"></button>
-        <span class="sp"></span><span class="mono muted" id="r-path" style="font-size:11px;overflow-wrap:anywhere"></span>
+        <button class="btn quiet" id="cloud-btn"></button>
+        <span class="sp"></span><span class="mono muted" id="r-path" style="font-size:11px"></span>
       </div>
       <div class="pb" id="rlist"></div>
     </section>
@@ -538,10 +563,10 @@ body{padding:0}
           <div class="fl"><label for="goal">What task are you trying to accomplish?</label><input type="text" id="goal" placeholder="Put the block in the bin" autocomplete="off"></div>
         </div>
         <div class="fl"><label for="pkey">Agent API key <span>optional</span></label><input type="password" id="pkey" placeholder="Paste a key to use the agent, or add it later" autocomplete="off"></div>
-        <div class="fl"><span class="lab"><span>Arm</span></span><div class="arms" id="arms" role="radiogroup" aria-label="Arm"></div></div>
-        <div class="fl"><span class="lab"><span>Cameras</span><span id="cam-hint"></span></span><div class="arms" id="cams"></div></div>
+        <div class="fl"><span class="lab"><span>Arm</span></span><div class="arms" id="arms" role="radiogroup" aria-label="Arm"><div class="arm skel" aria-hidden="true"><div class="pvw"><div class="skbox"></div></div><div class="i"><span class="n skline">&nbsp;</span><span class="d skline short">&nbsp;</span></div></div><div class="arm skel" aria-hidden="true"><div class="pvw"><div class="skbox"></div></div><div class="i"><span class="n skline">&nbsp;</span><span class="d skline short">&nbsp;</span></div></div><div class="arm skel" aria-hidden="true"><div class="pvw"><div class="skbox"></div></div><div class="i"><span class="n skline">&nbsp;</span><span class="d skline short">&nbsp;</span></div></div></div></div>
+        <div class="fl"><span class="lab"><span>Cameras</span><span id="cam-hint"></span></span><div class="arms" id="cams"><div class="arm skel" aria-hidden="true"><div class="pvw"><div class="skbox"></div></div><div class="i"><span class="n skline">&nbsp;</span><span class="d skline short">&nbsp;</span></div></div><div class="arm add skel" aria-hidden="true"></div></div></div>
       </div>
-      <div class="body" id="pane-open" hidden><div id="plist"></div></div>
+      <div class="body" id="pane-open" hidden><div id="plist"><div class="prow skel" aria-hidden="true"><div><b class="skline">&nbsp;</b><div class="meta skline short">&nbsp;</div></div><span></span></div><div class="prow skel" aria-hidden="true"><div><b class="skline">&nbsp;</b><div class="meta skline short">&nbsp;</div></div><span></span></div><div class="prow skel" aria-hidden="true"><div><b class="skline">&nbsp;</b><div class="meta skline short">&nbsp;</div></div><span></span></div></div></div>
       <footer>
         <span class="bpn" id="bpn"></span>
         <div class="prog" id="prog" hidden><div class="st"><span id="prog-st"></span><span class="mono muted" id="prog-t"></span></div><div class="bar"><i id="prog-bar"></i></div></div>

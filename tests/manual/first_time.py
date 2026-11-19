@@ -27,6 +27,7 @@ def main() -> int:
     with Browser.launch() as browser:
         page = browser.open(APP, 1440, 900)
         page.wait_js("!!window.tulip && tulip.booted", 60)
+        made: list[str] = []
         for arm in sys.argv[1:] or ["b601", "xarm7", "openyam"]:
             log: dict = {"arm": arm, "steps": [], "problems": []}
 
@@ -71,12 +72,13 @@ def main() -> int:
                 page.pump(2.0)
                 page.shot(SHOTS / f"{arm}-03-bench.png")
                 return page.js("({project: tulip.state().project, framed: tulip.world().framed().inside, band: document.getElementById('band-what').textContent, hw: document.getElementById('band-hw-txt').textContent, notice: document.getElementById('calib-need').hidden ? null : document.getElementById('calib-need-txt').textContent, agent: document.getElementById('keyask').hidden ? 'on' : document.getElementById('key-why').textContent})")
-            made = step("make the project in the form", make)
+            made_now = step("make the project in the form", make)
             log["script_errors_after_start"] = errors()
-            if not made:
+            if not made_now:
                 (OUT / f"first_time_{arm}.json").write_text(json.dumps(log, indent=1))
                 continue
-            project = made["project"]
+            project = made_now["project"]
+            made.append(project)
 
             def jog():
                 before = page.js("tulip.world().tcpPose()")
@@ -215,6 +217,10 @@ def main() -> int:
             (OUT / f"first_time_{arm}.json").write_text(json.dumps(log, indent=1))
             print(arm, "problems:", log["problems"], "| script errors:", log["script_errors"][:3], flush=True)
         dimos.stop()
+        import cleanup
+        wait_until(lambda: not dimos.active().get("running"), 60, "the last project to stop")
+        for project_id in made:
+            cleanup.remove_project(project_id)
     return 0
 
 

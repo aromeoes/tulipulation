@@ -4,7 +4,8 @@ Not part of the suite: it sends a file to the account this machine is signed in 
 in the project "Cloud check", presses Save and upload in the save dialog, follows the row until the upload ends,
 reloads the page and looks again. It never signs in or out. Run:
     <venv python> tests/manual/cloud_real_upload.py
-Result: tests/out/cloud_real_upload.json (what was uploaded: name, size, upload id, link).
+Result: tests/out/cloud_real_upload.json (what was uploaded: name, size, upload id, link). The project "Cloud check"
+and its episode stay on disk until removed by hand (tests/stories/cleanup.py: remove_project("cloud-check")).
 """
 
 from __future__ import annotations

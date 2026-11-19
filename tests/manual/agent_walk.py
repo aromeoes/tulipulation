@@ -40,9 +40,11 @@ def main() -> int:
     with Browser.launch() as browser:
         page = browser.open(APP, 1440, 900)
         page.wait_js("!!window.tulip", 30)
+        made: list[str] = []
         for arm in sys.argv[1:] or ["b601", "xarm7", "openyam"]:
             log: dict = {"arm": arm, "turns": []}
             project = api("POST", "projects", {"name": f"Walk {arm} {int(time.time()) % 100000}", "arm": arm, "cameras": [{"type": "oak"}]})
+            made.append(project["id"])
             api("POST", f"projects/{project['id']}/key", {"api_key": key})
             page.goto(APP)
             open_project(page, dimos, project)
@@ -84,6 +86,12 @@ def main() -> int:
             page.shot(SCREENS / f"agent-walk-{arm}.png")
             print(arm, "done", flush=True)
         dimos.stop()
+        # take the walk's own projects away again (their answers are in tests/out)
+        import cleanup
+        from conftest import wait_until
+        wait_until(lambda: not dimos.active().get("running"), 60, "the last project to stop")
+        for project_id in made:
+            cleanup.remove_project(project_id)
     return 0
 
 

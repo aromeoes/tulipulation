@@ -232,3 +232,58 @@ def test_planner_ghost_is_quiet_and_the_handle_is_easy_to_take(page, dimos, arm)
         (OUT / f"planner_handle_{arm}.json").write_text(json.dumps(report, indent=1))
     finally:
         page.click('[data-tab="kb"]')
+
+
+SLOW_MODELS = """(() => { const real = window.fetch; window.fetch = (url, init) => /assets\\/[^?]*\\.json|api\\/state/.test(String(url)) ? new Promise(r => setTimeout(r, 1500)).then(() => real(url, init)) : real(url, init) })()"""
+BOXES = """(() => { const out = {}; const add = (name, e) => { if (!e) return; const r = e.getBoundingClientRect(); out[name] = [r.left, r.top, r.width, r.height].map(v => Math.round(v * 2) / 2) };
+  ['pname', 'goal', 'pkey', 'arms', 'cams', 'launch'].forEach(id => add(id, document.getElementById(id)));
+  add('footer', document.querySelector('#setup .modal footer')); add('modal', document.querySelector('#setup .modal'));
+  [...document.querySelectorAll('#arms > *')].forEach((e, i) => { add('arm card ' + i, e); add('arm slot ' + i, e.querySelector('.pvw')); add('arm text ' + i, e.querySelector('.i')) });
+  [...document.querySelectorAll('#cams > *')].forEach((e, i) => add('camera card ' + i, e));
+  return out })()"""
+SLOTS = """[...document.querySelectorAll('#arms .pvw, #cams .pvw')].map(p => { const canvas = p.querySelector('canvas'), sk = p.querySelector('.sk, .skbox');
+  return {ready: p.classList.contains('ready'), skeleton: sk ? +getComputedStyle(sk).opacity : 0, skeleton_size: sk ? [sk.getBoundingClientRect().width > 20, sk.getBoundingClientRect().height > 20] : null, canvas: canvas ? +getComputedStyle(canvas).opacity : null} })"""
+
+
+def test_new_project_form_is_laid_out_before_its_models_arrive(page, dimos):
+    """The New project form has its final layout from the first frame: every arm and camera card is there at its
+    size with a skeleton where the model will be, and nothing moves when a model arrives."""
+    if dimos.active().get("running"):
+        dimos.stop()
+        wait_until(lambda: not dimos.active().get("running"), 60, "the running project to stop")
+    installed = page.call("Page.addScriptToEvaluateOnNewDocument", {"source": SLOW_MODELS})["result"]["identifier"]
+    try:
+        page.goto(APP)
+        # first paint: the catalog has not even answered, the form is there in full
+        page.wait_js("document.readyState !== 'loading' && !!document.getElementById('arms')", 20)
+        first = page.js(BOXES)
+        first_slots = page.js(SLOTS)
+        assert page.js("!window.tulip || !tulip.booted"), "the page was already done loading: the first state was not seen"
+        assert len([k for k in first if k.startswith("arm card")]) == 3 and len([k for k in first if k.startswith("camera card")]) == 2, first
+        assert len(first_slots) == 4 and all(s["skeleton"] == 1 and all(s["skeleton_size"]) for s in first_slots), first_slots
+        assert page.js("document.querySelectorAll('#plist .prow.skel').length") == 3
+        page.shot(SCREENS / "new-project-skeleton.png")
+        # the catalog is in, the models are not yet: the real cards, each with its skeleton
+        page.wait_js("!!window.tulip && tulip.booted", 30)
+        page.click("#tab-new")
+        waiting = page.js(BOXES)
+        slots = page.js(SLOTS)
+        assert slots and all(not s["ready"] and s["skeleton"] > 0.9 and s["canvas"] < 0.1 for s in slots), slots
+        assert page.js("[...document.querySelectorAll('#arms .arm .d')].every(d => d.classList.contains('skline'))"), "the text that is not known yet is not a skeleton line"
+        # every model drawn: each skeleton gone, and not one box has moved or changed size
+        page.wait_js("[...document.querySelectorAll('#arms .pvw, #cams .pvw')].every(p => p.classList.contains('ready')) && [...document.querySelectorAll('#arms .arm .d')].every(d => /DOF/.test(d.textContent))", 60, "the models")
+        page.pump(0.8)
+        done = page.js(BOXES)
+        final = page.js(SLOTS)
+        assert all(s["skeleton"] < 0.05 and s["canvas"] > 0.95 for s in final), final
+        moved = {k: (waiting[k], done[k]) for k in done if k in waiting and waiting[k] != done[k]}
+        assert not moved, f"the form's boxes changed when the models arrived: {moved}"
+        moved = {k: (first[k], done[k]) for k in done if k in first and first[k] != done[k]}
+        assert not moved, f"the form's boxes differ between the first frame and the loaded form: {moved}"
+        assert page.js("document.querySelectorAll('#cams .camc').length") == 1
+        (OUT / "form_layout.json").write_text(json.dumps({"boxes_first_frame": first, "boxes_loaded": done}, indent=1))
+        page.shot(SCREENS / "new-project.png")
+    finally:
+        page.call("Page.removeScriptToEvaluateOnNewDocument", {"identifier": installed})
+        page.goto(APP)
+        page.wait_js("!!window.tulip && tulip.booted", 60)

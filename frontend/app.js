@@ -169,6 +169,7 @@
         pv.r.setClearColor(0x000000, 0); pv.r.render(k.scene, k.cam);
         var ctx = k.canvas.getContext('2d'); ctx.clearRect(0, 0, k.canvas.width, k.canvas.height); ctx.drawImage(pv.c, 0, 0, k.canvas.width, k.canvas.height);
         k.drawn = true; k.moved = k.moved || live;
+        if (!k.shown) { k.shown = true; k.canvas.parentNode.classList.add('ready'); }
       }
     })();
   }
@@ -188,14 +189,16 @@
       disc.scale.setScalar(sph.radius * 1.5);
       k.arm = arm; k.scene = s; k.cam = cam; k.up = up; k.drawn = false;
       var a = ARMS.find(function (x) { return x.model === model; }), dof = (a && a.dof) || d.meta.dof; if (!a || !/^arm:/.test(id)) return; a.reach = d.meta.reach;
-      var dd = canvas.closest('.arm').querySelector('.d'); if (dd) dd.textContent = dof + ' DOF · ' + Math.round(d.meta.reach * 100) * 10 + ' mm';
-    }).catch(function () { var dd = canvas.closest('.arm').querySelector('.d'); if (dd) dd.textContent = 'model not available'; });
+      var dd = canvas.closest('.arm').querySelector('.d'); if (dd) { dd.textContent = dof + ' DOF · ' + Math.round(d.meta.reach * 100) * 10 + ' mm'; dd.classList.remove('skline', 'short'); }
+    }).catch(function () { var dd = canvas.closest('.arm').querySelector('.d'); if (dd && /^arm:/.test(id)) { dd.textContent = 'model not available'; dd.classList.remove('skline', 'short'); } });
   }
   function preview(key, model, found) {
     var cv = document.createElement('canvas'); cv.width = 300; cv.height = 240;
-    var pw = el('div', 'pvw'); pw.appendChild(cv); var tg = el('div', 'tags'); tg.appendChild(el('span', 'tagm', 'SIM'));
+    var pw = el('div', 'pvw'); pw.appendChild(cv); pw.appendChild(el('span', 'sk'));   // the skeleton over the slot until this model is drawn
+    var tg = el('div', 'tags'); tg.appendChild(el('span', 'tagm', 'SIM'));
     if (found) { var rt = el('span', 'tagm real', 'REAL'); rt.title = 'Detected on this machine'; tg.appendChild(rt); }
-    pw.appendChild(tg); if (pv) cardScene(key, model, cv); return pw;
+    pw.appendChild(tg); if (pv) cardScene(key, model, cv); else pw.classList.add('ready');   // no 3D here: no model will come
+    return pw;
   }
   function hover(node, key) {
     ['pointerenter', 'focus'].forEach(function (e) { node.addEventListener(e, function () { if (pv) pv.hover = key; }); });
@@ -207,7 +210,7 @@
     ARMS.forEach(function (a) {
       var b = el('button', 'arm'); b.type = 'button'; b.dataset.arm = a.id; b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(a.id === draft.arm));
       b.appendChild(preview('arm:' + a.id, a.model, a.found));
-      var i = el('div', 'i'); i.appendChild(el('span', 'n', a.name)); i.appendChild(el('span', 'd', a.dof && a.reach ? a.dof + ' DOF · ' + Math.round(a.reach * 100) * 10 + ' mm' : ' ')); b.appendChild(i);
+      var i = el('div', 'i'); i.appendChild(el('span', 'n', a.name)); i.appendChild(el('span', 'd' + (a.dof && a.reach ? '' : ' skline short'), a.dof && a.reach ? a.dof + ' DOF · ' + Math.round(a.reach * 100) * 10 + ' mm' : '\u00a0')); b.appendChild(i);
       b.addEventListener('click', function () { draft.arm = a.id; document.querySelectorAll('#arms .arm').forEach(function (x) { x.setAttribute('aria-checked', String(x === b)); }); summary(); });
       hover(b, 'arm:' + a.id); $('arms').appendChild(b);
     });

@@ -87,7 +87,7 @@
     var by = $('r-sort').value;
     rows.sort(function (a, b) { return by === 'size' ? b.size - a.size : by === 'duration' ? b.duration - a.duration : by === 'name' ? a.name.localeCompare(b.name, undefined, { numeric: true }) : b.created - a.created; });
     $('recs-sub').textContent = rows.length + (rows.length === 1 ? ' episode' : ' episodes');
-    $('r-path').textContent = dir ? dir + '/' : '';
+    $('r-path').textContent = dir ? dir + '/' : ''; $('r-path').title = dir ? 'This project\'s recordings are in ' + dir + '/' : '';
     list.innerHTML = '';
     if (!rows.length) { list.appendChild(el('div', 'empty', 'No episodes for this task yet. Press Record episode, do the task once, then Finish.')); return; }
     var lastDay = null;
