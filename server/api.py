@@ -583,7 +583,8 @@ def route(method: str, path: str, query: dict, body: dict):
         found = hardware.scan()
         arms = [{**arm, "found": bool(found["arms"].get(arm["id"], {}).get("found")), "found_how": found["arms"].get(arm["id"], {}).get("how", "")} for arm in ARMS]
         cameras = [{**camera, "found": bool(found["cameras"].get(camera["id"], {}).get("found")), "found_how": found["cameras"].get(camera["id"], {}).get("how", "")} for camera in CAMERAS]
-        return {"arms": arms, "cameras": cameras, "projects": list_projects(), "blueprint": BLUEPRINT, "domain": SIM_DOMAIN, "scene": SCENE, "wrist_mount": WRIST_MOUNT, "table_mounts": TABLE_MOUNTS}
+        return {"arms": arms, "cameras": cameras, "projects": list_projects(), "blueprint": BLUEPRINT, "domain": SIM_DOMAIN, "scene": SCENE, "wrist_mount": WRIST_MOUNT, "table_mounts": TABLE_MOUNTS,
+                "sim": {"gpu": os.environ.get("TULIP_SIM_MODE") != "software", "camera_hz": float(os.environ.get("TULIP_SIM_CAMERA_HZ") or 30)}}
     if parts == ["host"] and method == "GET":
         return host_names()
     if parts == ["scene"] and method == "GET":

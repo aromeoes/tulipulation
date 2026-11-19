@@ -1,0 +1,82 @@
+# Tulipulation on omarchy, behind the sign-in gate (https://tulipulation.dimensional.garden).
+# Lives on the host as ~/tulipulation-deploy/docker-compose.yml. README.md beside it has the commands.
+#
+# Nothing is published on the host. The only way in is the Cloudflare tunnel, and the only thing
+# in front of the tunnel is the gate (Worker `garden-gate`), which lets signed-in members through.
+# So there is no TULIP_PASSWORD here: the gate is the door.
+name: tulipulation-prod
+
+services:
+  tulipulation:
+    image: tulipulation:latest            # built from the repository: see README.md, "Update"
+    restart: unless-stopped
+    init: false                           # the image's entrypoint already runs under tini
+    environment:
+      TULIP_PORT: "5575"
+      # live topics and video for browsers outside this host (docs/docker.md, "Networking")
+      TULIP_ICE_SERVERS: '[{"urls":["stun:stun.cloudflare.com:3478"]}]'
+      # the agent's key, from the secret below; never in this file
+      OPENAI_API_KEY_FILE: /run/secrets/openai_api_key
+    secrets:
+      - openai_api_key
+    devices:
+      - nvidia.com/gpu=all                # CDI: /etc/cdi/nvidia.yaml on the host
+    volumes:
+      - tulipulation-data-prod:/data
+      - tulipulation-cache:/cache
+    networks:
+      - wall
+    dns: [1.1.1.1, 1.0.0.1]               # the wall closes the host's resolver
+    shm_size: 2gb
+    mem_limit: 24g
+    memswap_limit: 24g
+    pids_limit: 4096
+    ulimits:
+      memlock: -1
+      nofile: 65536
+    stop_grace_period: 60s
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/tulip-healthcheck"]
+      interval: 30s
+      timeout: 10s
+      start_period: 120s
+      retries: 3
+
+  cloudflared:
+    image: cloudflare/cloudflared:2026.11.0@sha256:b94b96edf2c9c4360f8879c8580cfaa99077f19c849ec595ca2f711b27d4f344
+    restart: unless-stopped
+    command: tunnel --no-autoupdate --config /etc/cloudflared/config.yml run
+    volumes:
+      # cert.pem, <tunnel id>.json (owned by uid 65532, the image's user) and config.yml
+      - ${TULIP_CLOUDFLARED_DIR:-/home/tule/tulipulation-cloudflared}:/etc/cloudflared:ro
+    networks:
+      - wall
+    dns: [1.1.1.1, 1.0.0.1]
+    mem_limit: 512m
+    pids_limit: 256
+    depends_on:
+      - tulipulation
+
+secrets:
+  openai_api_key:
+    file: ./secrets/openai_api_key        # mode 600, owner uid 1000: the uid the container runs as
+
+volumes:
+  tulipulation-data-prod:
+    name: tulipulation-data-prod
+  tulipulation-cache:
+    name: tulipulation-cache
+    external: true                        # the warm cache from the tests (20 GB of models and assets)
+
+networks:
+  # The bridge the host's firewall walls in: it must be named br-tulip and use 10.79.0.0/24.
+  # Containers on it reach the internet and each other, nothing else.
+  wall:
+    name: tulipulation-wall
+    enable_ipv6: false
+    driver_opts:
+      com.docker.network.bridge.name: br-tulip
+    ipam:
+      config:
+        - subnet: 10.79.0.0/24
+          gateway: 10.79.0.1

@@ -1,0 +1,69 @@
+# Tulipulation in simulation. `docker compose up -d --build`, then http://127.0.0.1:5575/?app=tulipulation
+# Coolify: use this file with the Docker Compose build pack (docs/docker.md).
+name: tulipulation
+
+services:
+  tulipulation:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: tulipulation:latest
+    restart: unless-stopped
+    init: false            # the image's entrypoint already runs under tini
+    environment:
+      TULIP_PORT: "5575"
+      # Desktop's own login for other machines, 12+ characters. Empty: no login at all, so keep
+      # the port on 127.0.0.1 or behind something that authenticates (Desktop's page has a terminal).
+      TULIP_PASSWORD: ${TULIP_PASSWORD:-}
+      # The agent's OpenAI key. Empty: each project can carry its own (pasted in the page).
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      # WebRTC (live topics and camera video). JSON list in the browser's RTCIceServer shape,
+      # e.g. [{"urls":["stun:stun.cloudflare.com:3478"]}]. See docs/docker.md, "Networking".
+      TULIP_ICE_SERVERS: ${TULIP_ICE_SERVERS:-}
+      TULIP_ICE_RELAY_ONLY: ${TULIP_ICE_RELAY_ONLY:-0}
+      TULIP_CF_TURN_KEY_ID: ${TULIP_CF_TURN_KEY_ID:-}
+      TULIP_CF_TURN_TOKEN_FILE: ${TULIP_CF_TURN_TOKEN_FILE:-}
+      TULIP_MUJOCO_GL: ${TULIP_MUJOCO_GL:-auto}
+      # Without a GPU the entrypoint chooses these itself (docs/docker.md, "Without a GPU"); empty = its choice
+      TULIP_RENDER_THREADS: ${TULIP_RENDER_THREADS:-}
+      TULIP_SIM_CAMERA_HZ: ${TULIP_SIM_CAMERA_HZ:-}
+      TULIP_SIM_SHADOWS: ${TULIP_SIM_SHADOWS:-}
+      NVIDIA_VISIBLE_DEVICES: all
+      NVIDIA_DRIVER_CAPABILITIES: all
+    ports:
+      # The page, the gateways and the WebRTC signalling: one TCP port. Loopback by default;
+      # set TULIP_PUBLISH to another address of the host (a Tailscale address, say) to widen it.
+      - "${TULIP_PUBLISH:-127.0.0.1}:${TULIP_HOST_PORT:-5575}:5575/tcp"
+    volumes:
+      - tulipulation-data:/data      # projects, episodes, recordings, datasets, Desktop's config and state
+      - tulipulation-cache:/cache    # perception models, robot assets (several GB, downloaded once)
+    networks:
+      - tulipulation
+    shm_size: 2gb                    # zenoh keeps a 16 MiB shared-memory pool per DimOS process
+    ulimits:
+      memlock: -1                    # DimOS's start check: zenoh locks that pool in memory
+      nofile: 65536
+    stop_grace_period: 60s
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/tulip-healthcheck"]
+      interval: 30s
+      timeout: 10s
+      start_period: 120s
+      retries: 3
+    # The GPU (perception, fast rendering), as a CDI device: needs nvidia-container-toolkit and a CDI
+    # spec on the host (/etc/cdi/nvidia.yaml), no change to Docker's configuration. Without a GPU, add
+    # docker-compose.cpu.yml, which takes this line out. docs/docker.md, "GPU", has the other form.
+    devices:
+      - nvidia.com/gpu=all
+
+volumes:
+  tulipulation-data:
+    name: tulipulation-data
+  tulipulation-cache:
+    name: tulipulation-cache
+
+networks:
+  # A bridge of its own: the container has its own network namespace, so no other DimOS on the host
+  # (zenoh scouting, LCM multicast) can see it, and it sees none.
+  tulipulation:
+    name: tulipulation-net

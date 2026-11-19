@@ -1,0 +1,67 @@
+# Tulipulation on the AWS server behind the sign-in gate (https://tulipulation.dimensional.garden).
+# Deployed by Coolify (Docker Compose build pack, "raw compose": the file is used as it is).
+# Notes and commands: the owner's dimensional-garden/aws/README.md. Server side: /etc/garden, /opt/garden.
+#
+# Nothing is published on the host. The only way in is the gate (oauth2-proxy at 10.79.0.3), which
+# passes signed-in people through; so there is no TULIP_PASSWORD here.
+# Any signed-in user has a shell in this container (Desktop's terminal). The network "garden-wall"
+# is fenced by the host's firewall (garden-wall): the internet yes; the host, the cloud's metadata
+# service, other networks and other containers no.
+name: tulipulation
+
+services:
+  tulipulation:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: tulipulation:latest
+    container_name: tulipulation
+    restart: unless-stopped
+    init: false                           # the image's entrypoint already runs under tini
+    environment:
+      TULIP_PORT: "5575"
+      # Live topics and video are WebRTC over UDP. STUN tells the gateway the server's public
+      # address; the ports it then uses come from the range below, which the host hands to this
+      # container and the security group opens. So a browser behind any NAT reaches it directly.
+      TULIP_ICE_SERVERS: '[{"urls":["stun:stun.cloudflare.com:3478","stun:stun.l.google.com:19302"]}]'
+      # The agent's key: a file on the server, empty until one is added (then restart the container).
+      OPENAI_API_KEY_FILE: /run/secrets/openai_api_key
+    sysctls:
+      net.ipv4.ip_local_port_range: "50000 51999"   # the UDP ports the WebRTC gateway gets from the kernel
+    devices:
+      - nvidia.com/gpu=all                # CDI: /etc/cdi/nvidia.yaml, written at boot (a stub on an instance without a GPU)
+    volumes:
+      - tulipulation-data:/data
+      - tulipulation-cache:/cache
+      - /etc/garden/tulipulation/openai_api_key:/run/secrets/openai_api_key:ro   # mode 600, owner uid 1000
+    networks:
+      wall:
+        ipv4_address: 10.79.0.2
+    dns: [1.1.1.1, 1.0.0.1]               # the wall closes the host's resolver
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    shm_size: 2gb
+    mem_limit: 12g                        # the server has 16 GB
+    memswap_limit: 16g
+    pids_limit: 4096
+    ulimits:
+      memlock: -1
+      nofile: 65536
+    stop_grace_period: 60s
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/tulip-healthcheck"]
+      interval: 30s
+      timeout: 10s
+      start_period: 120s
+      retries: 3
+
+volumes:
+  tulipulation-data:
+    name: tulipulation-data
+  tulipulation-cache:
+    name: tulipulation-cache
+
+networks:
+  wall:
+    name: garden-wall
+    external: true                        # made once on the server: bridge br-tulip, 10.79.0.0/24
