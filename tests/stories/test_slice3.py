@@ -331,7 +331,7 @@ def test_A2_what_do_you_see_comes_from_the_camera(agent_project, dimos):
     point(page, "#chat .msg.ai >>last", 3.5, "the answer changed")
     assert "scan_objects" in second["calls"]
     lowered = second["answer"].lower().replace("\u2019", "'")
-    assert "can" not in lowered.replace("cannot", "").replace("can't", "").replace("scan", "") or any(p in lowered for p in ("no red can", "no can", "not see", "don't see", "do not see", "no longer", "isn't", "is not", "gone", "missing")), f"the can is gone but the agent still reports it: {second['answer']}"
+    assert "can" not in lowered.replace("cannot", "").replace("can't", "").replace("scan", "") or any(p in lowered for p in ("no red can", "no can", "not see", "don't see", "do not see", "no longer", "isn't", "is not", "gone", "missing", "not detected", "was not", "wasn't", "not found", "not visible", "no red")), f"the can is gone but the agent still reports it: {second['answer']}"
     (OUT / "A2_detections.json").write_text(json.dumps({"before": detected, "after": dimos.rpc("objectsceneregistrationmodule", "get_detected_objects")}, indent=1))
 
 

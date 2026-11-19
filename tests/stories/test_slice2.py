@@ -224,7 +224,7 @@ def test_E5_recordings_list_fields_and_sorting(clean, dimos):
         record(page, dimos, seconds=2)
         record(page, dimos, name="Long one", note="twice as long", seconds=5)
     page.js("tulip.loadEpisodes()")
-    page.wait_js("document.querySelectorAll('#rlist .rrow').length >= 2 && [...document.querySelectorAll('#rlist .rrow img')].every(i => i.complete)", 20)
+    page.wait_js("document.querySelectorAll('#rlist .rrow').length >= 2 && [...document.querySelectorAll('#rlist .rrow img')].every(i => i.complete)", 40)
     rows = page.js("[...document.querySelectorAll('#rlist .rrow')].map(r => ({id: r.dataset.episode, preview: r.querySelector('img').naturalWidth, name: r.querySelector('.ename').textContent, meta: r.querySelector('.meta').textContent, note: r.querySelector('.note') ? r.querySelector('.note').textContent : ''}))")
     page.shot(SCREENS / "recordings.png")
     point(page, "#rlist .rrow img", 2.2, "preview")

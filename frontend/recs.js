@@ -94,7 +94,7 @@
     rows.forEach(function (e) {
       if (by === 'date' && day(e.created) !== lastDay) { lastDay = day(e.created); list.appendChild(el('div', 'rsec', lastDay)); }
       var playing = C.replay && C.replay.id === e.id, row = el('div', 'rrow' + (playing ? ' playing' : '')); row.dataset.episode = e.id;
-      var im = document.createElement('img'); im.alt = ''; im.loading = 'lazy'; if (e.exists) im.src = 'api/projects/' + C.proj.id + '/episodes/' + e.id + '/thumb'; row.appendChild(im);
+      var im = document.createElement('img'); im.alt = ''; if (e.exists) im.src = 'api/projects/' + C.proj.id + '/episodes/' + e.id + '/thumb'; row.appendChild(im);
       var mid = el('div', ''); mid.style.minWidth = '0';
       var nm = el('div', 'nm'); nm.appendChild(el('span', 'ename', e.name)); if (all) nm.appendChild(el('span', 'tg', e.task)); if (!e.exists) nm.appendChild(el('span', 'tg', 'file missing')); mid.appendChild(nm);
       var w = (e.warnings || []).length, meta = el('div', 'meta', new Date(e.created * 1000).toTimeString().slice(0, 5) + ' · ' + e.duration.toFixed(1) + ' s · ' + C.mb(e.size) + ' · ' + e.streams.length + ' streams · ' + w + (w === 1 ? ' warning' : ' warnings'));

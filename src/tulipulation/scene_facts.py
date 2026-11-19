@@ -40,12 +40,15 @@ class SceneFacts(Module):
         for obj in objects:
             try:
                 latest.append({
-                    "object_id": str(obj.object_id), "name": str(obj.name),
+                    "object_id": str(obj.object_id), "name": str(obj.name), "seen": float(getattr(obj, "last_seen_ts", 0.0) or getattr(obj, "ts", 0.0) or 0.0),
                     "position": [round(float(obj.center.x), 3), round(float(obj.center.y), 3), round(float(obj.center.z), 3)],
                     "size_cm": [round(float(obj.size.x) * 100, 1), round(float(obj.size.y) * 100, 1), round(float(obj.size.z) * 100, 1)],
                 })
             except (AttributeError, TypeError, ValueError):
                 continue
+        # the stream carries every object the scene registration remembers; keep those seen in its newest scan
+        newest = max((o["seen"] for o in latest), default=0.0)
+        latest = [o for o in latest if newest - o["seen"] < 1.0]
         with self._lock:
             self._latest = latest
 
