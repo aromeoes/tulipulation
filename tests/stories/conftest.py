@@ -128,6 +128,7 @@ class Dimos:
         return pose
 
     def stop(self) -> None:
+        refuse_if_real()
         call("POST", "gateways/dimos/active/stop", {})
 
     def clear_estop(self) -> None:
@@ -178,13 +179,87 @@ def story_project() -> dict:
     return api("POST", "projects", {"name": PROJECT_NAME, "task": "Put the block in the bin", "arm": "b601", "cameras": [{"type": "oak"}]})
 
 
+#: DimOS's connection modules that drive real hardware. A run with one of them is a person's, at the arm.
+REAL_CONNECTIONS = {"B601DMConnection"}
+
+
+def real_run() -> str | None:
+    """The class of a real-hardware connection in the running project, if there is one."""
+    try:
+        modules = call("GET", "gateways/dimos/active/modules").get("modules", [])
+    except Exception:
+        return None
+    return next((m["class"] for m in modules if m.get("class") in REAL_CONNECTIONS), None)
+
+
+def serial_ports_held() -> list[tuple[int, str]]:
+    """Serial device nodes the running project's processes have open (read from /proc: nothing is opened)."""
+    import subprocess
+
+    try:
+        root = call("GET", "gateways/dimos/active").get("pid")
+    except Exception:
+        return []
+    if not root:
+        return []
+    listing = subprocess.run(["ps", "-eo", "pid,ppid"], capture_output=True, text=True).stdout.split("\n")[1:]
+    parents = {int(a): int(b) for a, b in (line.split() for line in listing if line.strip())}
+
+    def under(pid: int) -> bool:
+        seen = set()
+        while pid in parents and pid not in seen:
+            if pid == root:
+                return True
+            seen.add(pid)
+            pid = parents[pid]
+        return pid == root
+
+    held = []
+    for pid in [p for p in parents if under(p)]:
+        try:
+            for fd in os.listdir(f"/proc/{pid}/fd"):
+                try:
+                    target = os.readlink(f"/proc/{pid}/fd/{fd}")
+                except OSError:
+                    continue
+                if "/ttyACM" in target or "/ttyUSB" in target or "/dev/serial" in target:
+                    held.append((pid, target))
+        except OSError:
+            continue
+    return held
+
+
+def refuse_if_real() -> None:
+    """The checks never stop, restart or command a run that has a real arm: stopping it switches the motors off
+    and the arm drops. They end at once instead."""
+    found = real_run()
+    if found:
+        pytest.exit(f"The running project is connected to a real arm ({found}). The checks do not touch it: nothing was stopped or started.", returncode=3)
+
+
 @pytest.fixture(scope="session")
 def dimos() -> Dimos:
     try:
         call("GET", "healthz", timeout=5)
     except Exception as error:  # pragma: no cover
         pytest.exit(f"Tulipulation's Desktop is not running on {DESKTOP} (desktop/run.sh start): {error}")
+    refuse_if_real()
     return Dimos()
+
+
+@pytest.fixture(autouse=True)
+def _simulated_runs_only(request):
+    """Before a check: no real arm in the run (else the whole session ends without touching it). After a check:
+    whatever it launched is simulated: no real connection module, and no process of the run has a serial port open."""
+    if "dimos" not in request.fixturenames:
+        yield
+        return
+    refuse_if_real()
+    yield
+    found = real_run()
+    assert found is None, f"a check left a run with a real-hardware connection ({found})"
+    held = serial_ports_held()
+    assert not held, f"the simulated run has a serial port open: {held}"
 
 
 @pytest.fixture(scope="session")
@@ -244,6 +319,7 @@ def _tidy_projects(request):
         active = call("GET", "gateways/dimos/active")
         running = api("GET", "active").get("id") if active.get("running") or (active.get("launch") or {}).get("phase") == "starting" else None
         if running in {p["id"] for p in made}:
+            refuse_if_real()
             call("POST", "gateways/dimos/active/stop", {})
             wait_until(lambda: not call("GET", "gateways/dimos/active").get("running"), 60, "the check's own project to stop")
         for project in made:
