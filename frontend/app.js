@@ -302,7 +302,7 @@
     tulip.launching = null;
     $('prog-st').textContent = ''; $('prog-st').appendChild(el('b', '', 'Could not start: ')); $('prog-st').appendChild(document.createTextNode(what));
     $('prog').dataset.failed = '1'; $('prog-bar').style.width = '0';
-    var real = !!(lastLaunch && lastLaunch.opts && lastLaunch.opts.real);
+    var real = !!(lastLaunch && lastLaunch.opts && lastLaunch.opts.real === true);
     $('lov').hidden = false; $('lov-cancel').hidden = true; $('launch-again').hidden = false; $('launch-again').textContent = 'Back to projects';
     // a real connection is never tried again without the held confirmation: the way on is simulation, or back
     $('lov-again').hidden = !lastLaunch || real; $('lov-sim').hidden = !real;
@@ -316,8 +316,8 @@
     $('launch-again').hidden = true; $('lov-again').hidden = true; $('lov-sim').hidden = true; $('lov-cancel').hidden = !p || !!opts.attach; $('lov-cancel').disabled = false;
     $('lov-arm').textContent = p ? armOf(p.arm).name : '';
     if (lastLaunch) lastLaunch.state = 'asking';
-    $('lov-h').textContent = !p ? 'Starting' : opts.attach ? 'Joining ' + p.name : opts.real ? 'Connecting ' + p.name : 'Starting ' + p.name;
-    $('lov-mode').textContent = !p ? '' : opts.attach ? 'running' : opts.real ? 'real hardware' : 'simulation'; if (opts.real) $('lov-mode').dataset.real = '1'; else delete $('lov-mode').dataset.real;
+    $('lov-h').textContent = !p ? 'Starting' : opts.attach ? 'Joining ' + p.name : opts.real === true ? 'Connecting ' + p.name : 'Starting ' + p.name;
+    $('lov-mode').textContent = !p ? '' : opts.attach ? 'running' : opts.real === true ? 'real hardware' : opts.real === 'camera' ? 'camera only: no arm is driven' : 'simulation'; if (opts.real === true) $('lov-mode').dataset.real = '1'; else delete $('lov-mode').dataset.real;
     $('lov-note').hidden = !opts.note; $('lov-note').textContent = opts.note || '';
     $('prog').hidden = false; delete $('prog').dataset.failed; $('logt').hidden = false; $('logt').textContent = ''; $('prog-bar').style.width = '2%'; $('prog-t').textContent = '';
   }
@@ -328,7 +328,7 @@
      says what state the arm is in. */
   function cancelLaunch() {
     var L = lastLaunch; if (!L || $('lov-cancel').disabled) return;
-    var state = L.state, real = !!L.opts.real; launchRun++; tulip.launching = null; $('lov-cancel').disabled = true; leaving = true;
+    var state = L.state, real = L.opts.real === true; launchRun++; tulip.launching = null; $('lov-cancel').disabled = true; leaving = true;
     $('prog-st').textContent = 'Cancelling'; $('prog-bar').style.width = '0';
     var stop = state === 'launching' ? http('POST', GW + 'active/stop', {}).catch(function () {}).then(function gone(n) {
       n = typeof n === 'number' ? n : 0;
@@ -389,8 +389,9 @@
         });
       });
     }
-    // real hardware is asked for in this one request only, after the person held the confirmation (opts.real)
-    api.post('projects/' + p.id + '/activate', opts.real ? { real: true } : {}).then(function (a) {
+    // real hardware is asked for in this one request only, after the person held the confirmation (opts.real === true);
+    // 'camera' is Camera only: the real camera on DimOS's mock connection, nothing can move, no confirmation
+    api.post('projects/' + p.id + '/activate', opts.real === true ? { real: true } : opts.real === 'camera' ? { real: 'camera' } : {}).then(function (a) {
       if (run !== launchRun) return;
       tulip.realPort = a.real && a.real.can_port || null;
       if (lastLaunch) lastLaunch.state = 'stopping';
@@ -459,7 +460,7 @@
   // the overlay's ways on after a failure
   $('launch-again').addEventListener('click', function () { var then = cancelLaunch.then; cancelLaunch.then = null; if (then) { then(); return; } resetSetupFooter(); if (proj) dropProject(); renderSetup(); $('setup').hidden = false; tab('open'); });
   $('lov-cancel').addEventListener('click', cancelLaunch);
-  $('lov-again').addEventListener('click', function () { if (lastLaunch && !lastLaunch.opts.real) startLaunch(lastLaunch.p, lastLaunch.opts.attach ? {} : lastLaunch.opts); });
+  $('lov-again').addEventListener('click', function () { if (lastLaunch && lastLaunch.opts.real !== true) startLaunch(lastLaunch.p, lastLaunch.opts.attach ? {} : lastLaunch.opts); });
   $('lov-sim').addEventListener('click', function () { if (lastLaunch) startLaunch(lastLaunch.p, {}); });
   function resetSetupFooter() { launchRun++; tulip.launching = null; hideProgress(); $('launch-again').hidden = true; $('bpn').hidden = false; tab($('tab-open').getAttribute('aria-selected') === 'true' ? 'open' : 'new'); }
 
@@ -467,15 +468,24 @@
      project asks where to run, the mode it last ran in first. Real hardware then asks for the held confirmation
      and connects directly. Otherwise it opens simulated, and the overlay says why real is not offered. */
   function realFor(p) { var a = armOf(p.arm); return p.arm !== 'b601' ? 'This version runs only the Seeed B601-DM on real hardware.' : a.found ? '' : 'Real hardware is not offered: no ' + a.name + ' is plugged in.'; }
+  /* Camera only: the project's real camera with no arm driven (DimOS's mock connection stands in for the arm).
+     Offered when the project's wrist camera is plugged in, whether or not the arm is. Nothing can move, so it
+     starts without the held confirmation. */
+  function camFor(p) { var c = (p.cameras || [])[0], m = c && (c.mount || defMount(0, p.arm)); return p.arm === 'b601' && !!c && c.type === 'oak' && m.parent === 'gripper' && !!camOf('oak').found; }
   function openChoice(p) {
-    var why = realFor(p);
-    if (why) { startLaunch(p, { note: p.arm === 'b601' ? why : '' }); return; }
-    var a = armOf(p.arm), last = p.last_mode === 'real' ? 'real' : 'sim';
+    var why = realFor(p), cam = camFor(p);
+    if (why && !cam) { startLaunch(p, { note: p.arm === 'b601' ? why : '' }); return; }
+    var a = armOf(p.arm), last = p.last_mode === 'real' && !why ? 'real' : p.last_mode === 'camera' && cam ? 'cam' : 'sim';
     $('modeask-h').textContent = 'Open ' + p.name; $('mode-real-say').textContent = 'The ' + a.name + ' on your desk (' + (a.found_how || 'detected') + '). It asks once more before it connects.';
-    $('mode-sim').classList.toggle('first', last === 'sim'); $('mode-real').classList.toggle('first', last === 'real');
-    var box = $('mode-sim').parentNode; box.insertBefore(last === 'real' ? $('mode-real') : $('mode-sim'), box.firstChild);
-    openChoice.p = p; $('setup').hidden = true; $('modeask').hidden = false; (last === 'real' ? $('mode-real') : $('mode-sim')).focus();
+    $('mode-cam-say').textContent = 'The real ' + camOf('oak').name + ' on your desk. No arm is driven: the drawn arm is a stand-in and nothing can move.';
+    $('mode-real').hidden = !!why; $('mode-cam').hidden = !cam;
+    $('modeask-note').hidden = !why; $('modeask-note').textContent = why;
+    ['sim', 'real', 'cam'].forEach(function (m) { $('mode-' + m).classList.toggle('first', last === m); });
+    var box = $('mode-sim').parentNode; box.classList.toggle('three', !why && cam);
+    ['cam', 'real', 'sim'].forEach(function (m) { box.insertBefore($('mode-' + m), box.firstChild); }); box.insertBefore($('mode-' + last), box.firstChild);
+    openChoice.p = p; $('setup').hidden = true; $('modeask').hidden = false; $('mode-' + last).focus();
   }
+  $('mode-cam').addEventListener('click', function () { $('modeask').hidden = true; startLaunch(openChoice.p, { real: 'camera' }); });
   $('mode-sim').addEventListener('click', function () { $('modeask').hidden = true; startLaunch(openChoice.p, {}); });
   $('mode-real').addEventListener('click', function () { $('modeask').hidden = true; askReal(openChoice.p); });
   $('modeask-x').addEventListener('click', function () { $('modeask').hidden = true; if (!launched) { $('setup').hidden = false; tab('open'); } });
@@ -483,6 +493,7 @@
     // On real hardware (told by the running modules) this step shows the arm only: no simulated cameras, table or
     // objects. The project itself is the same one: `whole` is it as stored.
     var mode = realMode(), whole = p.whole || p; tulip.real = mode; app.dataset.mode = mode ? 'real' : 'sim';
+    tulip.cameraOnly = mode === 'mock' && !!mods.oak; $('tele-note').hidden = !tulip.cameraOnly;
     // of its cameras, a real run has the wrist camera when its driver is in the run (the OAK)
     p = mode ? Object.assign({}, whole, { cameras: mods.oak ? whole.cameras.slice(0, 1) : [], whole: whole }) : whole;
     proj = p; tasks = p.tasks; cur = Math.min(p.task || 0, tasks.length - 1);
@@ -516,6 +527,8 @@
     var asked = null;
     askReal = function (p) { asked = p; reset(); $('stay').textContent = launched ? 'Stay in simulation' : 'Not now'; $('sheet').hidden = false; $('stay').focus(); };
     $('to-real').addEventListener('click', function () { if (!proj || $('to-real').disabled) return; askReal(proj.whole || proj); });
+    // from simulation to camera only: the simulated project is stopped by the launch itself; nothing real can move
+    $('to-cam').addEventListener('click', function () { if (!proj || tulip.real) return; var p = proj.whole || proj; launched = false; stopLive(); tulip.ready = false; smooth.reset('Starting ' + p.name + ' with the real camera…'); startLaunch(p, { real: 'camera' }); });
     $('hold').addEventListener('pointerdown', function (e) { e.preventDefault(); t0 = performance.now(); raf = requestAnimationFrame(step); });
     ['pointerup', 'pointerleave', 'pointercancel'].forEach(function (n) { $('hold').addEventListener(n, reset); });
     $('stay').addEventListener('click', function () { reset(); $('sheet').hidden = true; if (!launched && !proj) { $('setup').hidden = false; tab('open'); } });
@@ -524,7 +537,7 @@
     // back to simulation stops the real run: the same warning as leaving
     $('to-sim').addEventListener('click', function () {
       if (!proj) return;
-      $('leave-h').textContent = 'Back to simulation?'; $('leave-say').textContent = tulip.real === 'real' ? 'The real arm is connected. Going back stops it: DimOS switches the motors off and the arm DROPS from where it is (it has no brakes). Bring it to rest first: Home folds it.' : 'The mock connection stops and the simulated bench starts.';
+      $('leave-h').textContent = 'Back to simulation?'; $('leave-say').textContent = tulip.real === 'real' ? 'The real arm is connected. Going back stops it: DimOS switches the motors off and the arm DROPS from where it is (it has no brakes). Bring it to rest first: Home folds it.' : tulip.cameraOnly ? 'The real camera stops and the simulated bench starts.' : 'The mock connection stops and the simulated bench starts.';
       $('leave-yes').textContent = 'Stop and simulate'; $('leave').dataset.then = 'sim'; $('leave').hidden = false; $('leave-no').focus();
     });
   })();
@@ -537,7 +550,7 @@
   $('leave-no').addEventListener('click', function () { $('leave').hidden = true; delete $('leave').dataset.then; $('leave-yes').textContent = 'Leave project'; });
   $('leave-yes').addEventListener('click', function () {
     $('leave').hidden = true; var then = $('leave').dataset.then; delete $('leave').dataset.then; $('leave-yes').textContent = 'Leave project';
-    if (then === 'sim') { var p = proj.whole || proj; launched = false; stopLive(); tulip.ready = false; smooth.reset('Starting ' + p.name + '…'); tulip.real = ''; startLaunch(p); return; }
+    if (then === 'sim') { var p = proj.whole || proj; launched = false; stopLive(); tulip.ready = false; smooth.reset('Starting ' + p.name + '…'); tulip.real = ''; tulip.cameraOnly = false; startLaunch(p); return; }
     leaveProject();
   });
   $('setup-x').addEventListener('click', function () { resetSetupFooter(); $('setup').hidden = true; });
@@ -1113,13 +1126,16 @@
     if (replay) { $('band-what').textContent = 'REPLAY'; $('band-say').textContent = replay.name + ' · ' + replay.task; }
     else if (estop) { $('band-what').textContent = 'E-STOP'; $('band-say').textContent = 'Everything is stopped and the arm is held. Clear E-STOP to continue.'; }
     else if (rec) { $('band-what').textContent = 'RECORDING'; $('band-say').textContent = recording.name + ' · ' + (tasks[cur] ? tasks[cur].name : ''); }
+    else if (tulip.cameraOnly) { $('band-what').textContent = 'CAMERA ONLY'; $('band-say').textContent = 'Real ' + camOf('oak').name + ' · no arm is connected: the drawn arm is a stand-in and nothing on your desk moves'; }
     else if (tulip.real) { $('band-what').textContent = 'REAL'; $('band-say').textContent = tulip.real === 'mock' ? 'Mock connection: no arm is driven' : armOf(proj.arm).name + (tulip.realPort ? ' on ' + tulip.realPort : '') + ' · motors on: stopping or leaving the project switches them off and the arm drops'; }
     else { $('band-what').textContent = 'SIMULATION'; $('band-say').textContent = SIMINFO && SIMINFO.gpu === false ? 'MuJoCo · No GPU on this server: camera pictures are slower' : 'MuJoCo'; }
-    $('band-mode').textContent = tulip.real ? 'REAL' : 'SIMULATION';
+    $('band-mode').textContent = tulip.cameraOnly ? 'CAMERA ONLY' : tulip.real ? 'REAL' : 'SIMULATION';
     $('rp').hidden = !replay; $('rcb').hidden = !rec || estop; $('band-sp').hidden = !!replay || (rec && !estop); $('band-mode').hidden = !busy;   // the band names the mode at all times: as its label, or as this tag beside another state
-     $('band-hw').hidden = busy || !!tulip.real; $('to-real').hidden = busy || !!tulip.real; $('to-sim').hidden = busy || !tulip.real;
+     var noArm = !tulip.real || tulip.cameraOnly;   // simulation or camera only: the way to the real arm is offered
+     $('band-hw').hidden = busy || !noArm; $('to-real').hidden = busy || !noArm; $('to-sim').hidden = busy || !tulip.real;
+     $('to-cam').hidden = busy || !!tulip.real || !proj || !camFor(proj.whole || proj);
     for (var ti = 0; ti < 4; ti++) $('camtag' + ti).hidden = !replay;
-    $('view-sub').textContent = replay ? 'recorded joint states' : tulip.real === 'real' ? "the real arm's joint states" : tulip.real ? 'mock joint states' : 'MuJoCo state';
+    $('view-sub').textContent = replay ? 'recorded joint states' : tulip.real === 'real' ? "the real arm's joint states" : tulip.cameraOnly ? 'stand-in arm: no real arm is connected' : tulip.real ? 'mock joint states' : 'MuJoCo state';
     // this step of the real variant has no recorder in the run
     $('rec').disabled = !!tulip.real && !mods.episodes; $('rec').title = $('rec').disabled ? 'Recording on the real arm comes in the next step' : '';
   }
@@ -1135,7 +1151,7 @@
   tulip.relaunch = function () {
     // a restart switches a real arm's motors off for a moment: never done by the app on its own
     if (tulip.real === 'real') { notify('Tulipulation', 'Not while the real arm is connected: a restart would switch its motors off and the arm would drop. Go back to simulation first.'); return; }
-    if (!proj) return; var p = proj.whole || proj; launched = false; stopLive(); tulip.ready = false; smooth.reset('Starting ' + p.name + '…'); startLaunch(p); };
+    if (!proj) return; var p = proj.whole || proj; launched = false; stopLive(); tulip.ready = false; smooth.reset('Starting ' + p.name + '…'); startLaunch(p, tulip.cameraOnly ? { real: 'camera' } : {}); };
   /* ───────── follow the project that is running: another page, or a restart from one, may have changed it ───────── */
   var shownRun = null, gone = 0, strangers = 0, followBusy = false, leaving = false;
   function dropProject() {   // stop showing a project without stopping anything in DimOS

@@ -467,6 +467,10 @@ body{padding:0}
 .mode.first{border-color:var(--ink)}
 #mode-real.first{border-color:var(--real)}
 #mode-real b{color:var(--real)}
+.modes.three{grid-template-columns:1fr}
+.modes.three .mode{min-height:0}
+.modenote{margin:10px 0 0;font-size:12px;color:var(--muted)}
+.telenote{margin:0;padding:8px 10px 0;font-size:12px;color:var(--muted)}
 @media (max-width:520px){.modes{grid-template-columns:1fr}}
 #lov{backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px);background:rgba(242,241,238,.5)}
 details.adv{border-top:1px solid var(--line);padding-top:10px}
@@ -506,6 +510,7 @@ details.adv .in{display:flex;flex-direction:column;gap:14px;padding-top:12px}
     <span class="sp" id="band-sp"></span>
     <span class="bmode" id="band-mode" title="Where this project runs">SIMULATION</span>
     <span class="bhw" id="band-hw"><i></i><span id="band-hw-txt">Seeed B601-DM connected</span></span>
+    <button class="btn" id="to-cam" hidden title="The real camera of this project, no arm is driven">Camera only</button>
     <button class="btn" id="to-real">Run on real hardware…</button>
     <button class="btn" id="to-sim" hidden>Back to simulation</button>
   </div>
@@ -526,6 +531,7 @@ details.adv .in{display:flex;flex-direction:column;gap:14px;padding-top:12px}
       <div class="ph"><span class="t">Teleop</span><span class="sp"></span></div>
       <div class="pb">
         <div class="tabs" role="tablist"><button role="tab" aria-selected="true" data-tab="kb">Keyboard</button><button role="tab" aria-selected="false" data-tab="gz">Planner</button><button role="tab" aria-selected="false" data-tab="vr">Headset</button></div>
+        <p class="telenote" id="tele-note" hidden>Camera only: the keys and the planner move only the drawn arm. No real arm is connected.</p>
         <div class="tele" data-body="kb">
           <div class="kwrap">
             <div class="kpad" id="kpad">
@@ -696,7 +702,9 @@ details.adv .in{display:flex;flex-direction:column;gap:14px;padding-top:12px}
         <div class="modes" role="radiogroup" aria-label="Where the project runs">
           <button class="mode" id="mode-sim" type="button"><b>Simulation</b><span>The bench in MuJoCo. Nothing on your desk moves.</span></button>
           <button class="mode" id="mode-real" type="button"><b>Real hardware</b><span id="mode-real-say"></span></button>
+          <button class="mode" id="mode-cam" type="button" hidden><b>Camera only</b><span id="mode-cam-say"></span></button>
         </div>
+        <p class="modenote" id="modeask-note" hidden></p>
       </div>
     </div>
   </div>

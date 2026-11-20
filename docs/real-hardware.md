@@ -19,6 +19,23 @@ Only the held button starts a real run: the server stamps that one launch and th
 than three minutes. The checks, the tools and a leftover project file cannot start one, and they refuse to stop or
 start anything while a run has a real connection (`tests/stories/conftest.py`, `tools/gw.py`).
 
+## Camera only: the real camera with no arm
+
+For working with the camera away from the arm. Offered when the project's wrist camera (an OAK) is plugged in,
+whether or not the arm's bridge is.
+
+| | |
+|---|---|
+| Where | Opening the project: a third choice, "Camera only", beside Simulation and Real hardware (Real hardware only when the bridge is plugged in). In a running simulated project: the band's "Camera only" button. No held confirmation: nothing can move |
+| What runs | The real variant with DimOS's stock `MockJointConnection` in place of `B601DMConnection`, and the OAK driver. The launch names no port (`can_port` is empty) and the blueprint has no module that opens one. The check asserts that no process of the run has a serial device open |
+| What the page says | Band "CAMERA ONLY · Real OAK-D S2 · no arm is connected: the drawn arm is a stand-in and nothing on your desk moves". The 3D view's subtitle and one line in the Teleop panel say the same. "Run on real hardware…" and "Back to simulation" stay in the band |
+| What works | The camera panel (1280x720, real), the frustum drawn from the mount on the drawn arm, the mount editor (it restarts in the same mode), the agent's "What do you see?" with the project's list of things to look for, recording (episodes are tagged mock), jog, Planner and Home on the drawn arm |
+| What does not | Pick and place (no arm, and a real camera's place is never taken from its mount). The agent is told so and says it |
+| Limits | Only a Seeed B601-DM project with an OAK as wrist camera: the real variant exists for that arm only. `POST projects/<id>/activate {"real": "camera"}` |
+
+Check: `test_real_mode.py::test_S7_camera_only_runs_the_real_camera_with_no_arm` (with the OAK plugged in; skipped
+without one). Screens: `screens/real/camera-only-choice.png`, `screens/real/camera-only.png`.
+
 ## What a real run has
 
 | Part | What it is | State |

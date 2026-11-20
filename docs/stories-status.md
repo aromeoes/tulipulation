@@ -4,7 +4,7 @@ Checked on the Legion on 2026-11-19 (evening), in simulation (DimOS `desktop-gat
 own home on port 5575), recorded on video (`tests/record/run.py`). The real B601 was run by the owner at the arm
 (connect, E-STOP, jog, Planner); everything a check does with the real variant is on DimOS's mock connection.
 
-The suite has 83 checks. The recorded run was made in two halves (58 and 31 checks) plus reruns: 83 of 89 passed at
+The suite has 84 checks (S7, Camera only, was added and recorded on 2026-11-20 with the real OAK). The recorded run was made in two halves (58 and 31 checks) plus reruns: 83 of 89 passed at
 once. The six that did not, and what was done:
 
 | Check | Why it failed | Then |
@@ -21,7 +21,7 @@ check) and passed in the recorded run: not reliable under load. The two-page che
 "pass" means the story's checks passed in their last run and its video is from that run.
 Videos: `../stories/videos/<ID>.mp4`, summary `../stories/results.json`.
 
-Counts (54 stories in results.json): pass 45, partly 2 (C1, S3), built and waiting for the owner's hands-on test 1
+Counts (55 stories in results.json): pass 46, partly 2 (C1, S3), built and waiting for the owner's hands-on test 1
 (T4), not built 6 (K1 to K6: calibrating a real camera).
 
 | Story | Status | Check and evidence | Notes |
@@ -42,6 +42,7 @@ Counts (54 stories in results.json): pass 45, partly 2 (C1, S3), built and waiti
 | S1 | pass | `test_slice1.py::test_S1_band_says_simulation` | REAL HARDWARE cannot be reached in this version |
 | S2 | pass, with other objects | `test_slice1.py::test_S2_new_project_starts_on_the_bench` | The bench has a block, a box, a can and the bin: the set DimOS's official pick skill takes. The duck and the bottle were dropped (no arm picks them with the stock grasp) |
 | S3 | partly: built, run by the owner on the real arm for connect, E-STOP, jog and the Planner; the rest on DimOS's mock connection | `test_real_mode.py` (three checks), `docs/real-hardware.md`, `screens/real/*.png` | One project, two modes. Opening a project whose arm is plugged in asks Simulation or Real hardware; real needs a held confirmation that says what happens, then connects directly through DimOS's stock connection for the B601 (twist coordinator, planner, Home, E-STOP as in simulation). Camera (the app's OAK module), recorder and agent are in the real variant and were run with the real OAK on the mock connection, not yet on the arm. Checks never hold the confirmation to its end and never open the arm's port. Only the Seeed B601-DM |
+| S7 | pass, with the real OAK-D-S2 on the Legion | `test_real_mode.py::test_S7_camera_only_runs_the_real_camera_with_no_arm`, `tests/out/S7_camera_only.json`, `screens/real/camera-only*.png` | Camera only: the real camera's picture, the arm drawn on DimOS's mock connection, no serial port open. Only for a B601 project with an OAK as wrist camera |
 | S4 | pass | `test_slice1.py::test_S4_estop_halts_and_latches`, `screens/estop.png` | Jog and planner checked; the agent's skills go through the same coordinator hold (not checked with a running agent move) |
 | S5 | pass for the stories run per arm | `test_slice4.py::test_S5_same_bench_other_arm[b601]`, `[xarm7]`, `[openyam]`, `tests/out/S5_*.json`, `screens/bench-*.png` | One scene definition (same table, bin, block, box, can) with a placement table per arm: the OpenYAM has the objects 3 cm nearer the centre line. Per arm the check runs S1, S2, V1, V2, T1 (two axes and a rotation), T2, S4, T5 (Home through the planner), E1, E2, E7. Not run per arm: agent pick, replay, export, mounts |
 | S6 | pass, on the Legion with the mode switched on | `test_no_gpu.py::test_S6_without_a_gpu_the_bench_keeps_time`, `tests/out/S6_no_gpu.json`, `screens/no-gpu-band.png` | The project run as on a server without a GPU (5 pictures a second, each made to take 120 ms, no shadows): real-time factor 1.00 with 70 percent of the physics steps made up after the pictures; the band says "MuJoCo · No GPU on this server: camera pictures are slower" when the server's state says there is no GPU; V2 and T1 pass at that picture rate. Not run on the AWS machine by me |
