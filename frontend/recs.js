@@ -97,7 +97,7 @@
       var im = document.createElement('img'); im.alt = ''; if (e.exists) im.src = 'api/projects/' + C.proj.id + '/episodes/' + e.id + '/thumb'; row.appendChild(im);
       var mid = el('div', ''); mid.style.minWidth = '0';
       var nm = el('div', 'nm'); nm.appendChild(el('span', 'ename', e.name)); if (all) nm.appendChild(el('span', 'tg', e.task)); if (!e.exists) nm.appendChild(el('span', 'tg', 'file missing')); mid.appendChild(nm);
-      var w = (e.warnings || []).length, meta = el('div', 'meta', new Date(e.created * 1000).toTimeString().slice(0, 5) + ' · ' + e.duration.toFixed(1) + ' s · ' + C.mb(e.size) + ' · ' + e.streams.length + ' streams · ' + w + (w === 1 ? ' warning' : ' warnings'));
+      var w = (e.warnings || []).length, meta = el('div', 'meta', (e.mode === 'real' ? 'real · ' : e.mode === 'mock' ? 'mock · ' : 'simulated · ') + new Date(e.created * 1000).toTimeString().slice(0, 5) + ' · ' + e.duration.toFixed(1) + ' s · ' + C.mb(e.size) + ' · ' + e.streams.length + ' streams · ' + w + (w === 1 ? ' warning' : ' warnings'));
       meta.title = (e.warnings || []).join('\n') + '\n' + e.streams.map(function (s) { return s.name + ': ' + s.count; }).join('\n'); mid.appendChild(meta);
       if (e.note) mid.appendChild(el('div', 'note', e.note));
       row.appendChild(mid);

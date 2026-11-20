@@ -68,9 +68,14 @@
                   <joint name="joint6" type="hinge" axis="0 0 1" range="-3.14 3.14"/>
                   <inertial pos="0.0000037642 -0.0001009088 0.0253308606" mass="0.3663" diaginertia="0.00015554 0.00015554 0.00013966"/>
                   <geom type="mesh" mesh="link6_mesh" material="link_mat"/>
-                  <!-- Wrist camera, beside the gripper, looking along the approach (link6 +z) and
-                       tilted 20 deg toward the fingers. MuJoCo cameras look along their -z. -->
-                  <camera name="wrist_camera" pos="0.075 0 0.05" xyaxes="0.940 0 0.342 0 -1 0" fovy="60"/>
+                  <!-- Wrist camera, above the gripper (link6 +x is the hand's top side: up when the arm is stretched
+                       out), looking along the approach (link6 +z) and tilted 20 deg down towards the fingers. The
+                       lens row lies across the hand (the picture's right is link6 +y, the axis the jaws open along)
+                       and the fingers are at the bottom of the picture, as on the real bench's OAK-D-S2
+                       (seeed-arm-web/config/hand_eye.json). Until 2026-11-19 the picture was a quarter turn about the
+                       view direction from this (xyaxes "0.940 0 0.342 0 -1 0", copied from another simulation).
+                       MuJoCo cameras look along their -z. -->
+                  <camera name="wrist_camera" pos="0.075 0 0.05" xyaxes="0 1 0 0.940 0 0.342" fovy="60"/>
                   <body name="end_link" pos="0 0 0.15539" quat="0.0000327579 0.7071080791 -0.0000327581 0.7071054818" gravcomp="1">
                     <inertial pos="-0.0737654296 -0.0000095081 0.0000070433" mass="0.5" diaginertia="0.00037354 0.00015830 0.00045353"/>
                     <geom type="mesh" mesh="gripper_base_mesh" material="gripper_mat"/>

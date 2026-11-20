@@ -40,8 +40,13 @@ class BenchRecorder(CollectionModule):
     body_poses: In[TFMessage]
 
 
-def bench_recorder(joints: list[str], recording: Path, *, robot_type: str, cameras: int = 1) -> Blueprint:
-    """The recorder blueprint. `recording` is a new directory; it must not exist yet."""
+def bench_recorder(joints: list[str], recording: Path, *, robot_type: str, cameras: int = 1, picture_shape: tuple[int, int, int] = (480, 640, 3),
+                   action_stream: str = "coordinator_joint_command") -> Blueprint:
+    """The recorder blueprint. `recording` is a new directory; it must not exist yet.
+    `picture_shape`: (height, width, channels) of the cameras' colour pictures: the simulated cameras' by default.
+    `action_stream`: where the coordinator's intended joint positions are. With a hardware adapter (the simulated
+    bench) that is `coordinator_joint_command`; with a connection module (the real arm) the coordinator sends them
+    to the connection instead, on the stream the blueprint names `arm_position_command`."""
     state = FeatureSpec(
         stream="coordinator_joint_state",
         message_type=JointState,
@@ -57,7 +62,7 @@ def bench_recorder(joints: list[str], recording: Path, *, robot_type: str, camer
             message_type=Image,
             field="data",
             dtype="video",
-            shape=(480, 640, 3),
+            shape=tuple(picture_shape),
             names=["height", "width", "channels"],
         )
         for index in range(cameras)
@@ -69,7 +74,7 @@ def bench_recorder(joints: list[str], recording: Path, *, robot_type: str, camer
         actions={
             "action": state.model_copy(
                 update={
-                    "stream": "coordinator_joint_command",
+                    "stream": action_stream,
                     "source_kind": "joint_position_updates",
                 },
                 deep=True,

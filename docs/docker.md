@@ -68,7 +68,7 @@ would save about 3 GB. Not tried.
 | `OPENAI_API_KEY` or `OPENAI_API_KEY_FILE` | empty | The agent's key for every project. Empty: a project can carry its own (pasted in the page, kept in the data volume, mode 0600). The blueprint reads the key from the file: Desktop does not pass `OPENAI_API_KEY` itself to what it launches, so a plain variable is put into a file in `/dev/shm` by the entrypoint (the `_FILE` form was checked on AWS, the plain form was not) |
 | `TULIP_MUJOCO_GL` | `auto` | `egl`, `osmesa`, or `auto`: EGL if a context can be made, else OSMesa |
 | `TULIP_RENDER_THREADS` | half the cores, 2 to 4 | Threads of the software renderer when no GPU is visible |
-| `TULIP_SIM_CAMERA_HZ` | with a GPU: unset (the blueprint's 30). Without: `2` | Camera pictures a second, shared between a project's cameras (whole numbers, at least 1 per camera) |
+| `TULIP_SIM_CAMERA_HZ` | with a GPU: unset (the blueprint's 30). Without: `5` | Camera pictures a second, shared between a project's cameras (whole numbers, at least 1 per camera) |
 | `TULIP_SIM_SHADOWS` | with a GPU: unset (shadows). Without: `0` | `0`: the bench's lights cast no shadows in the camera pictures. See "Without a GPU" |
 | `TULIP_ICE_SERVERS` | empty | JSON list of STUN / TURN servers in the browser's `RTCIceServer` shape, for example `[{"urls":["stun:stun.cloudflare.com:3478"]}]` |
 | `TULIP_ICE_RELAY_ONLY` | `0` | `1`: every connection goes through TURN |
@@ -234,10 +234,12 @@ The "watch" project setting loads a 3.9 GB moondream model on top. It was left o
 ### Without a GPU
 
 The entrypoint finds no GPU (`nvidia-smi` missing or failing), says so in its "GPU:" line, and sets the simulator
-up so that it keeps up: `TULIP_SIM_MODE=software`, `TULIP_SIM_SHADOWS=0`, `TULIP_SIM_CAMERA_HZ=2`, and half the cores
+up so that it keeps up: `TULIP_SIM_MODE=software`, `TULIP_SIM_SHADOWS=0`, `TULIP_SIM_CAMERA_HZ=5` (it was 2 until the
+simulation made up the time each picture takes, `src/tulipulation/sim_keep_time.py`, 2026-11-19), and half the cores
 for Mesa's software renderer. With a GPU none of this is set and the bench runs as the blueprint has it. The choice is
 made at every container start, so a machine that gets a GPU later needs only a restart. The app's `api/state` answers
-`"sim": {"gpu": false, "camera_hz": 2.0}`, and `BenchSim.sim_clock` (an RPC) returns simulated and wall seconds.
+`"sim": {"gpu": false, "camera_hz": 5.0}`, `BenchSim.sim_clock` (an RPC) returns simulated and wall seconds, and
+`BenchSim.sim_status` says how many physics steps were made up and the real-time factor since the start.
 
 Why these two settings. DimOS's MuJoCo engine draws every camera picture inside its physics loop and does not make up
 the time. Measured on an AWS t3.xlarge (4 vCPUs, llvmpipe), B601, one wrist camera:
@@ -284,19 +286,67 @@ What is different without a GPU:
 
 | | |
 |---|---|
-| Camera pictures | 2 a second instead of 30 (the page drew about 10), and without shadows. 640x480 and depth are kept |
-| Several cameras | They share the 2 pictures a second, but each gets at least 1: two cameras cost the same as one, three or four mean 3 or 4 pictures a second and a simulation at about 0.55 or 0.4 (estimated from the cost per picture, not measured) |
-| Speed | About 0.7 of real time. Planned moves and the jog arrive late by that much |
+| Camera pictures | 5 a second instead of 30 (the page drew about 10), and without shadows. 640x480 and depth are kept. It was 2 a second until 2026-11-19 |
+| Several cameras | They share the 5 pictures a second, each gets at least 1. With the time made up (below) the simulation keeps real time as long as the pictures of one second take under a second to draw |
+| Speed | Real time, since 2026-11-19: the physics steps that came due while a picture was drawn are made up after it (`src/tulipulation/sim_keep_time.py`). Not yet measured on the AWS machine in the app; the scaffold of the same logic ran there at 1.0 with 5 pictures a second. On the Legion, with every picture made to take 120 ms: 1.00, with 70 percent of the steps made up. Before: about 0.7 at 2 pictures a second |
 | Recording | Episodes hold 2 pictures a second. DimOS's dataset preparation wants 30: such episodes are for looking at, not for training (export not tried) |
 | Scan (OWLv2 and the segmenter on the CPU) | 23 to 26 s a scan; the four things of the bench were found within 1 cm of the simulator's truth. Container memory 5.5 GB with perception loaded (3.0 GB without) |
-| Pick | **Did not work in the test**: six `pick_object` calls, none lifted the block (gripper closed short, "IK failed", "Pick complete" with the block on the table). The same with the simulation at real time (the catch-up option below), so speed is not the cause. The test project trusted the camera's mount instead of a calibration. Not resolved |
+| Pick | Did not work in the first test: six `pick_object` calls, none lifted the block (gripper closed short, "IK failed", "Pick complete" with the block on the table), also at real time. **Cause found and fixed on 2026-11-19, on the Legion with the models on the CPU** (see "Picking without a GPU" below). Not yet repeated on the AWS machine |
 | Calibration (H5) | Not tried without a GPU |
-| Story checks T1 and V2 | They read the simulator's camera frame from tf, which now comes 2 times a second: "no tf for wrist_camera_truth_optical_frame". T2 (gripper keys, steering to the block) passed |
+| Story checks T1 and V2 | They read the simulator's camera frame from tf, which comes with the pictures: at 2 a second they failed ("no tf for wrist_camera_truth_optical_frame"). Their pose readings now wait until two in a row agree; both pass at 5 pictures a second of 120 ms each on the Legion (`tests/stories/test_no_gpu.py`). T2 passed before |
 | CPU | 1.4 to 1.6 cores with a project and the agent running; 3.4 while a scan runs |
 
-Not done, measured as an option: let the simulation make up the physics steps that came due while a picture was drawn
-(a subclass of the engine in `bench_sim.py`, about 20 lines). With it the same machine ran at real-time factor 1.0
-with 5 pictures a second (6 when 10 were asked), same jog distances. It is new behaviour beside the stock engine, not a setting.
+Making up the time (2026-11-19). The stock engine's loop is: one physics step, the due pictures, sleep what is left of
+the step. A picture that takes 100 ms holds up 50 steps and the loop never runs them. `sim_keep_time.py` is a subclass
+of the stock engine that, after the pictures of a step, runs the steps that came due meanwhile: the same hooks,
+controls and joint-state update as a stock step, without pictures and without sleeping. It never makes up more than
+half a second (after a longer stall simulated time moves on) and counts what it did (`BenchSim.sim_status`). It is built
+only when `TULIP_SIM_SHADOWS=0` or `TULIP_SIM_MODE=software` is set, or when a run asks for it itself (the project
+setting `software_sim`, which the checks use on a machine with a GPU); otherwise the stock engine is built exactly as
+before. What is lost is smoothness inside the time of one picture: the arm moves in steps of that length in the 3D
+view (the page smooths between joint states), not speed.
+
+### Picking without a GPU
+
+Reproduced on the Legion by hiding the GPU from the models (`CUDA_VISIBLE_DEVICES=""` for the run, set through the
+project's `software_sim` setting; `tests/manual/software_mode.py`). Before the fix, B601, the block:
+
+| Run | Picks that lifted the block | What was said |
+|---|---|---|
+| Models on the GPU, pictures as fast as they come | 3 of 3 (a fourth try was refused: the script had not put the block down) | "Pick complete" |
+| Models on the GPU, every picture made to take 120 or 250 ms, time made up or not | 3 of 3, 4 of 4 | "Pick complete" |
+| Models on the CPU, 4 cores, 120 ms pictures | 0 of 4 | once "Closed the gripper ... on nothing"; twice "Pick complete" with the fingers fully closed and the block on the table; the fourth refused because the module believed it held the block |
+| Models on the CPU, 4 cores, pictures as fast as they come | 0 of 4 | three times closed on nothing, once no path |
+| Models on the CPU, all 24 cores | 0 of 2 | closed on nothing |
+
+So it is neither the picture rate nor a time limit: it is what the models return on a CPU. The block is found in
+the same place, but the points DimOS keeps for it (the mask from the OWLv2 box and the YOLO-E segmenter) are the
+block's top face alone on the CPU (1.0 cm tall) and the top with a strip of a side face on the GPU (2.3 cm), from
+the same scene and code. Which of the two models differs was not separated. DimOS's heuristic grasp provider takes the object's low end from those points and keeps the
+fingertips 5 mm above it: with the top face alone the tool tip went to z = 3.5 cm, the top of the 3.5 cm block,
+instead of 1.5 cm. The fingers closed on the block's top edge or above it. The scan itself was better on the CPU
+(3 mm from the simulator's truth instead of 9 mm), which is why the earlier test saw nothing wrong with it.
+
+The fix is in what the grasp is given, not in the simulator: `standing_grasp.py`, a subclass of the stock provider,
+asks DimOS's scene registration for the scene's points (the call the pick skill makes for its contact check), takes
+the height of what lies next to the object's outline as the surface it stands on, and hands the stock code the
+object's points together with their shadow on that surface. The grasp is then at 5 mm above the table whichever
+mask came back. After the fix:
+
+| Run | Picks that lifted the block | The others |
+|---|---|---|
+| Models on the CPU, all cores | 2 of 4 | 2: "The planner found no path ... IK failed" |
+| Models on the CPU, 4 cores, 120 ms pictures, time made up, the B601's new wrist mount | 3 of 4 | 1: the same |
+| Models on the GPU, as always, the B601's new wrist mount | 4 of 4 | |
+
+The remaining failures are DimOS's inverse kinematics finding no solution for the pre-grasp pose, which also
+happens with a GPU on this arm (about 1 in 4 in the runs of 2026-11-18) and is not a matter of the server.
+What DimOS would need: its heuristic grasp should take the object's low end from the surface the object stands on
+(the scene's points beside it), not from the object's own visible points, which from above are its top.
+A second weakness was seen and not isolated: in two of the failed picks the skill said "Pick complete" with the
+fingers fully closed. DimOS takes three equal gripper readings 50 ms apart as "settled"; with pictures of 120 ms
+and more the readings stand still that long while the jaws are still travelling. It did not happen again after the
+fix (the jaws now stop on the block), so nothing was changed for it.
 
 On a host with more cores the cost per picture is lower (omarchy, 20 cores: 85 ms for colour and depth even with the
 shadows), but the rule is the same.

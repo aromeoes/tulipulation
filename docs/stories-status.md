@@ -1,27 +1,37 @@
 # Stories status
 
-Checked on the Legion on 2026-11-19, simulation only (DimOS `desktop-gateway-v8.5.1`, Desktop 0.2.279 in its own
-home on port 5575), recorded on video (`tests/record/run.py`). The suite has 63 checks. It was run in two halves
-(23 and 41 checks, the two-page check in both): 58 passed at once and 6 failed. The 6: the two-page check once
-(the second page's project did not become ready within 300 s; it passed in the other half and twice alone, the cause
-is not known), E6 (the view kept the replay's pose after going back to live: fixed in the app), T3 (the check's ring
-drag hit an arrow of the new, thicker handle: check corrected), A5 (the agent did not call `query` in the run without
-sight: prompt corrected), E2 (42 pictures fewer than 30 a second in one episode) and A3 (the B601's planner rejected
-the bin three times). E2 and A3 passed unchanged when run again, so they are not reliable under load. Three attempts
-at one full run before that broke off: once the browser crashed (SIGBUS), once this app's Desktop process ended for a
-reason I did not find. "pass" means the story's checks passed in their last run and its video is from that run.
+Checked on the Legion on 2026-11-19 (evening), in simulation (DimOS `desktop-gateway-v8.5.1`, Desktop 0.2.279 in its
+own home on port 5575), recorded on video (`tests/record/run.py`). The real B601 was run by the owner at the arm
+(connect, E-STOP, jog, Planner); everything a check does with the real variant is on DimOS's mock connection.
+
+The suite has 83 checks. The recorded run was made in two halves (58 and 31 checks) plus reruns: 83 of 89 passed at
+once. The six that did not, and what was done:
+
+| Check | Why it failed | Then |
+|---|---|---|
+| T4 controller | The headset episode was not saved within 20 s | Passed unchanged when run again (twice): not reliable under the recording's load |
+| Handle on the xArm7 | Its line was 2.3 px in the recording's smaller view, the check asked for 2.4 | Threshold corrected to 2.0; passed |
+| E2 | The check compared the new episode with an older one of the same name left by earlier runs. This is the cause of E2 being "unreliable" before | Check corrected; passed |
+| E5 | The row's text has a new first field (simulated, real or mock) | Check corrected; passed |
+| T3 plan | A real fault in the page: a target moved right after Clear plan was pulled back onto the arm when DimOS's answer arrived, so the plan was a move of no length | Fixed in `frontend/planner.js` (`toCurrent`); passed |
+| A5 | The agent did not call `select` (the request named an object id; the tool takes a track id) | Request made exact; passed |
+
+E8 (export) left one of two episodes out once in an unrecorded rerun ("no complete aligned sample", DimOS's quality
+check) and passed in the recorded run: not reliable under load. The two-page check and S6 passed this time.
+"pass" means the story's checks passed in their last run and its video is from that run.
 Videos: `../stories/videos/<ID>.mp4`, summary `../stories/results.json`.
 
-Counts (51 stories in results.json): pass 42, partly 1 (C1), built and waiting for the owner's hands-on test 1 (T4),
-not built 7 (S3, K1 to K6).
+Counts (54 stories in results.json): pass 45, partly 2 (C1, S3), built and waiting for the owner's hands-on test 1
+(T4), not built 6 (K1 to K6: calibrating a real camera).
 
 | Story | Status | Check and evidence | Notes |
 |---|---|---|---|
 | P1 | pass | `test_slice4.py::test_P1_P3_P2_P5_create_leave_reopen` | |
 | P2 | pass | same, `screens/open-project.png` | Tasks, poses and cameras come back |
 | P3 | pass | same, `screens/leave.png` | |
-| P4 | pass | `test_slice1.py::test_P4_starting_a_project_shows_progress`, `::test_P4_a_failure_says_what_failed`, `screens/starting.png`, `start-failed.png` | Steps are read from the Launcher's launch output |
+| P4 | pass | `test_slice1.py::test_P4_starting_a_project_shows_progress`, `::test_P4_a_failure_says_what_failed`, `test_real_mode.py::test_P4_a_launch_shows_only_the_project_being_started_and_cancel_cancels`, `screens/real/launch-view.png` | Every launch and relaunch shows in one view over the blurred workbench: the project's name, arm and mode, the step with seconds, the launch's own log, one Cancel. Nothing that opens or creates a project can be seen, pointed at or focused meanwhile. Cancel stops the launch and returns to the projects (a cancelled connection to a real arm says what state the arm is in). A failure stays there with its reason |
 | P5 | pass (skip path); adding a key in the panel: built, form not clicked by a check | same as P1, `screens/agent-no-key.png` | The agent checks give the key through the same server route the form uses, then restart the project |
+| P6 | pass | `test_seeing.py::test_P6_detector_and_things_to_look_for_are_project_settings`, `test_seeing_settings.py`, `screens/seeing/*.png`, `tests/out/P6_seeing.json` | Project settings (the gear beside the project's name) and a collapsed Advanced in the New project form: DimOS's three detectors with what each is good for and what it costs, DimOS's own default marked (OWLv2 at 0.07 with YOLO-E masks, the setting of DimOS's simulated grasp blueprint; the module's bare default is YOLO-E), and the list of things to look for. Apply restarts the project. DimOS's scan took 1.9 s with Moondream and 0.8 s with OWLv2 in the check |
 | H1 | pass | `test_slice4.py::test_H1_H3_H4_new_project_form_shows_hardware_and_models`, `tests/out/H1_hardware.json` | B601 bridge (USB 2e88:4603) and OAK (03e7:2485) carry REAL. Read from sysfs only, nothing opened |
 | H2 | pass | `test_slice4.py::test_H2_every_arm_is_teleoperated_in_simulation`, `tests/out/H2_teleop.json` | B601, xArm7 and OpenYAM, each in a project with the OAK-D S2 and a RealSense D435i that is not plugged in: left, right, up, down, then pitch, yaw and roll with Shift, measured from DimOS, both cameras live |
 | H3 | pass | `test_slice4.py::test_H3_arm_cards_show_the_model_and_sway_on_hover`, `screens/new-project.png` | The hovered card's model sways gently, the others stay still, it returns to rest when the pointer leaves. Arms: B601, xArm7, OpenYAM |
@@ -31,9 +41,10 @@ not built 7 (S3, K1 to K6).
 | H7 | pass | same | Fixed cameras are within 5 mm of their mount numbers |
 | S1 | pass | `test_slice1.py::test_S1_band_says_simulation` | REAL HARDWARE cannot be reached in this version |
 | S2 | pass, with other objects | `test_slice1.py::test_S2_new_project_starts_on_the_bench` | The bench has a block, a box, a can and the bin: the set DimOS's official pick skill takes. The duck and the bottle were dropped (no arm picks them with the stock grasp) |
-| S3 | not built | | Real hardware: not to be done. "Run on real hardware…" is shown disabled |
+| S3 | partly: built, run by the owner on the real arm for connect, E-STOP, jog and the Planner; the rest on DimOS's mock connection | `test_real_mode.py` (three checks), `docs/real-hardware.md`, `screens/real/*.png` | One project, two modes. Opening a project whose arm is plugged in asks Simulation or Real hardware; real needs a held confirmation that says what happens, then connects directly through DimOS's stock connection for the B601 (twist coordinator, planner, Home, E-STOP as in simulation). Camera (the app's OAK module), recorder and agent are in the real variant and were run with the real OAK on the mock connection, not yet on the arm. Checks never hold the confirmation to its end and never open the arm's port. Only the Seeed B601-DM |
 | S4 | pass | `test_slice1.py::test_S4_estop_halts_and_latches`, `screens/estop.png` | Jog and planner checked; the agent's skills go through the same coordinator hold (not checked with a running agent move) |
 | S5 | pass for the stories run per arm | `test_slice4.py::test_S5_same_bench_other_arm[b601]`, `[xarm7]`, `[openyam]`, `tests/out/S5_*.json`, `screens/bench-*.png` | One scene definition (same table, bin, block, box, can) with a placement table per arm: the OpenYAM has the objects 3 cm nearer the centre line. Per arm the check runs S1, S2, V1, V2, T1 (two axes and a rotation), T2, S4, T5 (Home through the planner), E1, E2, E7. Not run per arm: agent pick, replay, export, mounts |
+| S6 | pass, on the Legion with the mode switched on | `test_no_gpu.py::test_S6_without_a_gpu_the_bench_keeps_time`, `tests/out/S6_no_gpu.json`, `screens/no-gpu-band.png` | The project run as on a server without a GPU (5 pictures a second, each made to take 120 ms, no shadows): real-time factor 1.00 with 70 percent of the physics steps made up after the pictures; the band says "MuJoCo · No GPU on this server: camera pictures are slower" when the server's state says there is no GPU; V2 and T1 pass at that picture rate. Not run on the AWS machine by me |
 | V1 | pass | `test_slice1.py::test_V1_...`, `test_slice4.py::test_V1_H6_H7_...`, `screens/three-cameras.png` | Three cameras arrive at about 2 pictures a second each in the page (`tests/out/V1_three_camera_rates.json`) |
 | V2 | pass | `test_slice1.py::test_V2_3d_view_follows_the_arm` | |
 | V3 | pass | `test_slice1.py::test_V3_panels_move_resize_minimise_maximise_close` | |
@@ -41,7 +52,7 @@ not built 7 (S3, K1 to K6).
 | V5 | pass | `test_layers.py::test_V5_grasp_proposals_before_the_arm_moves`, `screens/grasp-proposals.png` | The grasp provider's proposals on the block, best marked, on demand (Grasps menu) and when a pick starts; count and poses match the provider's; cleared afterwards |
 | T1 | pass | `test_slice1.py::test_T1_keyboard_moves_all_six_axes`, `tests/out/T1_moves.json` | B601: "down" also moves 2 cm forward per 3.5 cm (DimOS's twist task) |
 | T2 | pass | `test_slice1.py::test_T2_gripper_keys_and_holding`, `screens/holding-block.png` | The block is lifted with the keyboard only |
-| T3 | pass | `test_slice3.py::test_T3_plan_with_a_handle_on_the_gripper`, `screens/planner-*.png`, `tests/out/T3_turn.json` | The target is moved with the arrows and turned with the rings (now outside the arrows); evaluate, plan (joint and Cartesian), preview, execute, cancel, clear call DimOS's ManipulationModule; the hand ends turned as the target was |
+| T3 | pass | `test_slice3.py::test_T3_plan_with_a_handle_on_the_gripper`, `test_rings.py::test_T3_rings_turn_the_target_the_way_the_pointer_goes` (B601, xArm7, OpenYAM), `screens/planner/ring-*.png`, `tests/out/rings_*.json` | The handle is drawn in the world's frame, the one it acts in (three.js r128 drew it in the target's own). Each arrow points along plus of the axis of its colour (x red, y green, z blue) and moves the target that way by the pointer's distance; each ring turns it about its axis the way the pointer goes round, by the pointer's arc (40.0 of 40.0 degrees both ways, 0.0 degrees off axis), read from the pose DimOS's planner was sent. The handle has a size in the scene (a ring's radius is 14 cm: 56 px at the default view, between 40 px and 30 percent of the view's height when zooming), lines 3 px wide, squares for the three planes and a free centre. Evaluate, plan (joint and Cartesian), preview, execute, cancel, clear call DimOS's ManipulationModule; the hand ends turned as the target was |
 | T4 | built, ready for owner QA | `test_headset.py` (2 checks pass with injected controller data), `docs/qa-headset.md` | Local WebXR teleop. No headset was used |
 | T5 | pass | `test_slice3.py::test_T5_save_a_pose_and_go_back`, `screens/poses.png` | |
 | E1 | pass | `test_slice2.py::test_E1_record_finish_discard`, `screens/recording.png` | |
@@ -52,13 +63,14 @@ not built 7 (S3, K1 to K6).
 | E6 | pass | `test_slice2.py::test_E6_replay_is_obviously_a_replay`, `screens/replay.png` | |
 | E7 | pass | `test_slice2.py::test_E7_recording_saves_all_available_data`, `tests/out/E7_streams.json` | Extra cameras: colour and camera info, no depth. Not recorded: the agent's messages, IMU, odometry, point cloud |
 | E8 | pass | `test_slice2.py::test_E8_export_to_lerobot`, `tests/out/E8_lerobot_load.log`, `screens/export.png` | `dimos imitation prepare`; the dataset loads in LeRobot's `LeRobotDataset`. Episodes that fail DimOS's check are named in the dialog |
-| A2 | pass | `test_slice3.py::test_A2_what_do_you_see_comes_from_the_camera`, `tests/out/A2_*.json`, `screens/agent-sees.png` | DimOS's agent (the humancli one) + `scan_objects`. With the can moved off the table the answer no longer has it. The answer sometimes counts extra "cubes" or misses the box (detector) |
-| A3 | pass (block) | `test_slice3.py::test_A3_pick_and_place`, `tests/out/A3_*.json`, `screens/agent-placed.png` | "Pick up the block", "Put it in the bin": the block ends inside the bin (simulator truth). Passed 2 runs of 2 after the prompt got the bin's position; before that it failed 4 runs (false "Pick complete", unknown bin position). B601 only |
+| A2 | pass | `test_slice3.py::test_A2_what_do_you_see_comes_from_the_camera`, `tests/out/A2_*.json`, `screens/agent-sees.png` | DimOS's agent + `scan_objects`, then `object_positions`, which sets apart what is not a thing on the table (the arm's own gripper in the picture, the tag, the table as a whole): the answer is the four things. With the can moved off the table the answer no longer has it |
+| A3 | pass (block) | `test_slice3.py::test_A3_pick_and_place`, `tests/out/A3_*.json`, `screens/agent-placed.png` | "Pick up the block", "Put it in the bin": the block ends inside the bin (simulator truth). The agent no longer goes home with the block (DimOS's `go_home` opens the gripper). B601 only |
 | A4 | pass | `test_slice3.py::test_A4_stock_skills_only`, `tests/out/A4_skill_owners.json` | Every call is a skill of ManipulationSkills, PickAndPlaceModule or ObjectSceneRegistrationModule |
 | A5 | pass | `test_slice3.py::test_A5_every_skill_once`, `tests/out/A5_skills_run.json` | All 17 skills run by the agent with a visible answer. query, look_out_for and stop_looking_out come with the project's `watch` setting (no switch in the page yet) and are run in a second run without the pick skills, because the lookout model does not fit beside the pick detector on this 8 GB GPU |
 | A6 | pass | `test_agent_more.py::test_A6_pasting_a_key_starts_the_agent`, `tests/out/A6_key.json` | A key OpenAI does not accept is refused at once (the server asks OpenAI's model list, no tokens); the real key restarts the project by itself, the chat is there after about 30 s without a reload, "What do you see?" is answered from a scan |
-| A7 | pass | `test_blind.py::test_A7_uncalibrated_project_says_the_agent_cannot_see`, `screens/agent-cannot-see.png` | For a project that may not use the mount pose (`trust_mount: false`, as real hardware will be): notice with Calibrate, the three seeing chips off with the reason, a one-sentence answer without tools, back to normal after calibrating without a reload |
+| A7 | pass | `test_blind.py::test_A7_uncalibrated_project_sees_the_picture_only`, `screens/agent-sees-picture-only.png`, `tests/out/A7_picture_only.json` | For a project that may not use the mount pose (`trust_mount: false`, as real hardware will be): DimOS's scene registration runs in the camera's own frame and the agent names what is in the picture through its stock `detect` skill ("a blue cube, a brown box, a red can, and a black box"); asked to pick or where something is, it says to calibrate the camera first and the arm stays; notice with Calibrate, the two chips that need a place off with the reason; back to normal after calibrating without a reload |
 | A8 | pass | `test_blind.py::test_A8_a_new_simulated_project_sees_at_once` (B601, xArm7, OpenYAM) | A brand-new simulated project, never calibrated: badge "Pose from mount (simulation)", nothing switched off, "What do you see?" answered from a scan, calibration still offered |
+| A9 | pass | `test_seeing.py::test_A9_the_agent_looks_for_a_thing_that_is_not_on_the_list`, `tests/out/A9_named_thing.json` | In a project whose list has no can, "What do you see?" is scanned with the project's list; "Is there a red can on the table?" is scanned with the list plus that word, and the can is found. The project's list is not changed by it. The suggestion chips come from the list ("Pick up the blue cube") |
 | K1 to K6 | not built | | Real hardware: not to be done |
 | C1 | partly | `test_cloud.py::test_C1_sign_in_state_and_code_flow`, `docs/qa-cloud.md` | Who is signed in is real; the signed-out state and the one-time code are shown with the account answer replaced in the page. No real sign-in: it would drop the owner's login |
 | C2 | pass | `test_cloud.py::test_C2_upload_only_when_signed_in`, `tests/manual/cloud_real_upload.py`, `tests/out/cloud_real_upload.json` | One real upload on 2026-11-18 (86.7 MB, uploading 0, 79, 100 percent, in cloud, same after a reload; the cloud lists it complete). The check covers signed-out, progress, a failed upload's reason in the row, the retry and the request's shape without sending |

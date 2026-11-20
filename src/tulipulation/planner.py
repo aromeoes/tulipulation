@@ -45,9 +45,12 @@ class PlannerDoor(ManipulationModule):
     def _group(self) -> str:
         return next(iter(group.id for group in self._world_monitor.planning_groups.list()))
 
+    _door_last_pose: dict[str, Any] | None = None
+
     def _pose(self, pose: dict[str, Any]) -> PoseStamped:
         x, y, z = (float(v) for v in pose["position"])
         qx, qy, qz, qw = (float(v) for v in pose["orientation"])
+        self._door_last_pose = {"position": [x, y, z], "orientation": [qx, qy, qz, qw], "count": int((self._door_last_pose or {}).get("count", 0)) + 1}
         return PoseStamped(
             frame_id=self.config.world_frame,
             position=Vector3(x, y, z),
@@ -122,6 +125,11 @@ class PlannerDoor(ManipulationModule):
             "message": result.message,
             "joints": self._joints(result.target_joints),
         }
+
+    @rpc
+    def door_last_pose(self) -> dict[str, Any] | None:
+        """The last tip pose this module was asked to evaluate or plan to, as it arrived (world frame)."""
+        return self._door_last_pose
 
     @rpc
     def door_evaluate_joints(self, positions: list[float]) -> dict[str, Any]:

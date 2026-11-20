@@ -66,3 +66,18 @@ def scan(sys_root: Path = Path("/sys"), dev_root: Path = Path("/dev")) -> dict:
     if extra:
         cameras.setdefault("uvc", {"found": True, "how": f"video device {extra[0]['node']} ({extra[0]['name']})"})
     return {"arms": arms, "cameras": cameras, "usb": devices, "serial": serial, "serial_by_id": by_id, "can": can, "video": video}
+
+
+def serial_port_of(usb_id: str, sys_root: Path = Path("/sys"), dev_root: Path = Path("/dev")) -> str | None:
+    """The serial device node of the plugged-in USB device with this "vendor:product", e.g. /dev/ttyACM0.
+    Read from sysfs only: the port is not opened."""
+    for node in sorted((sys_root / "class/tty").glob("ttyACM*")) + sorted((sys_root / "class/tty").glob("ttyUSB*")):
+        try:
+            device = (node / "device").resolve()
+        except OSError:
+            continue
+        for parent in [device, *device.parents][:6]:
+            if f"{_read(parent / 'idVendor')}:{_read(parent / 'idProduct')}" == usb_id:
+                path = dev_root / node.name
+                return str(path) if path.exists() else None
+    return None

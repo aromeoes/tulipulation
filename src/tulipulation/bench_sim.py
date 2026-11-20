@@ -35,6 +35,8 @@ _RX180 = Rotation.from_euler("x", 180, degrees=True)
 class BenchSimConfig(MujocoSimModuleConfig):
     #: Names of the MJCF cameras beyond the first (camera_name), each published on <name>_* streams.
     extra_cameras: list[str] = []
+    #: The no-GPU mode for this run, when not taken from the environment: {"camera_hz": 5, "shadows": False}.
+    software: dict[str, Any] | None = None
 
 
 class BenchSim(MujocoSimModule):
@@ -51,8 +53,14 @@ class BenchSim(MujocoSimModule):
     def start(self) -> None:
         # Without a GPU the pictures are drawn in software inside the physics loop, and the simulation waits for
         # each one. The container's entrypoint then asks for fewer pictures (shared between the cameras) and for
-        # no shadow maps, which are most of a picture's cost (docs/docker.md, "Without a GPU"). Unset: as before.
-        hz = int(float(os.environ.get("TULIP_SIM_CAMERA_HZ") or 0))
+        # no shadow maps, which are most of a picture's cost (docs/docker.md, "Without a GPU"). In that mode the
+        # simulation also makes up the time each picture took (sim_keep_time.py). Unset: stock, as before.
+        # A run can be given the same mode through its config (`software`), which is how the checks exercise it.
+        chosen = dict(self.config.software or {})
+        hz = int(float(chosen.get("camera_hz") or os.environ.get("TULIP_SIM_CAMERA_HZ") or 0))
+        no_shadows = chosen.get("shadows") is False or (not chosen and os.environ.get("TULIP_SIM_SHADOWS") == "0")
+        keep_time = bool(chosen) or os.environ.get("TULIP_SIM_SHADOWS") == "0" or os.environ.get("TULIP_SIM_MODE") == "software"
+        self._software = {"camera_hz": hz, "shadows": not no_shadows, "keeps_time": keep_time} if (hz > 0 or no_shadows or keep_time) else None
         if hz > 0:
             self.config.fps = max(1, hz // (1 + len(self.config.extra_cameras)))
         extra = [
@@ -64,8 +72,12 @@ class BenchSim(MujocoSimModule):
 
         def engine_with_cameras(**kwargs: Any):
             kwargs["cameras"] = [*kwargs.get("cameras", []), *extra]
-            if os.environ.get("TULIP_SIM_SHADOWS") == "0" and kwargs.get("model") is not None:
+            if no_shadows and kwargs.get("model") is not None:
                 kwargs["model"].light_castshadow[:] = 0
+            if keep_time:
+                from tulipulation.sim_keep_time import keeping_time
+
+                return keeping_time(original, make_up=chosen.get("make_up", True) is not False, pretend_draw_s=float(chosen.get("pretend_draw_ms") or 0) / 1000.0)(**kwargs)
             return original(**kwargs)
 
         stock.MujocoEngine = engine_with_cameras  # type: ignore[assignment]
@@ -144,6 +156,19 @@ class BenchSim(MujocoSimModule):
             data.qpos[q : q + 3] = [float(x) for x in position]
             data.qvel[v : v + 6] = 0.0
         return True
+
+    @rpc
+    def sim_status(self) -> dict[str, Any]:
+        """The simulator's mode and how it keeps time: stock, or the no-GPU mode with its made-up steps."""
+        engine = self._engine
+        out: dict[str, Any] = {"mode": "software" if self._software else "stock", "settings": self._software, "camera_hz": float(self.config.fps),
+                               "sim_time": float(engine.data.time) if engine is not None else None, "wall_time": time.time()}
+        kept = getattr(engine, "kept", None)
+        if kept is not None:
+            elapsed = max(1e-6, time.time() - kept["since"])
+            out.update(steps=kept["steps"], made_up_steps=kept["made_up"], skipped_s=round(kept["skipped_s"], 3), hook_errors=kept["hook_errors"],
+                       real_time_factor=round(kept["steps"] / float(engine._control_frequency) / elapsed, 3), since_s=round(elapsed, 1))
+        return out
 
     @rpc
     def sim_clock(self) -> list[float]:

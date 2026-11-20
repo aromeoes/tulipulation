@@ -36,6 +36,8 @@
   var GW = '../../gateways/dimos/';
   // ids of the running blueprint's modules, by class (the gateway names them by lowercase class or instance name)
   var mods = {}, classes = {};
+  // real hardware: told by what is running (DimOS's connection module for the arm), never assumed
+  function realMode() { var k = Object.keys(classes).map(function (id) { return classes[id]; }); return k.indexOf('B601DMConnection') >= 0 ? 'real' : k.indexOf('MockJointConnection') >= 0 ? 'mock' : ''; }
   function findModules() {
     return http('GET', GW + 'active/modules').then(function (r) {
       mods = {}; classes = {};
@@ -47,6 +49,7 @@
         if (has('plan_to_joints')) mods.planner = m.id;
         if (has('go_home') && has('move_to_joints')) mods.skills = m.id;
         if (has('pick_object')) mods.pick = m.id;
+        if (has('oak_status')) mods.oak = m.id;
         if (has('preview_grasps')) mods.grasps = m.id;
         if (has('get_detected_objects')) mods.scene = m.id;
         if (has('scene_path')) mods.sim = m.id;
@@ -71,11 +74,31 @@
   var busReady = new Promise(function (res) { if (window.tulipBus) res(window.tulipBus); else window.addEventListener('tulip-bus', function () { res(window.tulipBus); }); }).then(function (b) { bus = b; return b; });
 
   /* ───────── data ───────── */
+  var SIMINFO = null;   // how this server simulates: {gpu, camera_hz}
+  var DETECTORS = [], LOOK_FOR = [];   // DimOS's detectors as a project setting, and what a new project looks for
   var ARMS = [], CAMCAT = [], PROJECTS = [], SCENE = { tag: { position: [0.17, -0.21, 0.001] } }, WRIST = {}, TABLEM = [];
   var MOUNTS = ['Wrist', 'Front', 'Side', 'Top'];
   // where a camera sits: on the gripper (centimetres from the fingertips, tilt relative to looking along the gripper)
   // or fixed (centimetres from the arm's base; pan 0 looks the way the arm faces)
   function defMount(i, arm) { var m = i === 0 ? WRIST[arm || (proj && proj.arm) || 'b601'] : TABLEM[Math.min(i, 3)]; return Object.assign({}, m || { parent: 'table', fwd: 95, left: 0, up: 42, tilt: 30, pan: 180, roll: 0 }); }
+  /* A camera panel's header in the room it has: "Wrist camera  OAK-D S2 (simulated)", then without the bracket, then
+     without the camera's name, then "Wrist" alone; never a name cut to "OA…". The whole text stays in the header's
+     tooltip, and the whole title in the title's data-full (other code reads the title from there). */
+  function camHead(i, name, how) {
+    var sub = $('camsub' + i), title = $('camt' + i), head = sub.parentNode, full = title.dataset.full = camTitle(i);
+    sub._says = [[full, name + ' (' + how + ')'], [full, name], [full, ''], [full.replace(/ camera$/, ''), '']]; head.title = full + ' · ' + name + ' (' + how + ')';
+    if (!head._fits && window.ResizeObserver) { head._fits = new ResizeObserver(function () { fitHead(sub, title); }); head._fits.observe(head); }
+    fitHead(sub, title);
+  }
+  function fitHead(sub, title) {
+    var says = sub._says || [], head = sub.parentNode, fits = function () { return title.scrollWidth <= title.clientWidth + 0.5 && (sub.hidden || sub.scrollWidth <= sub.clientWidth + 0.5); };
+    head.classList.remove('tight');
+    for (var k = 0; k < says.length; k++) {
+      title.textContent = says[k][0]; sub.textContent = says[k][1]; sub.hidden = !says[k][1];
+      if (fits()) return;
+    }
+    head.classList.add('tight');   // the narrowest a column gets (200 px): the header's parts move closer together
+  }
   function camTitle(i) { var m = proj && proj.cameras[i] && proj.cameras[i].mount; return (m ? (m.parent === 'gripper' ? 'Wrist' : i === 0 ? 'Fixed' : MOUNTS[i]) : MOUNTS[i]) + ' camera'; }
   var draft = { arm: 'b601', cams: ['oak'] };
   var proj = null, tasks = [], cur = 0;
@@ -83,7 +106,7 @@
   function armOf(id) { return ARMS.find(function (a) { return a.id === id; }) || { id: id, name: id }; }
   function loadCatalog() {
     return api.get('state').then(function (s) {
-      ARMS = s.arms; CAMCAT = s.cameras; PROJECTS = s.projects; SCENE = s.scene; tulip.scene = s.scene; WRIST = s.wrist_mount; TABLEM = s.table_mounts; if (bus) bus.setDomain(s.domain); else busReady.then(function (b) { b.setDomain(s.domain); });
+      ARMS = s.arms; CAMCAT = s.cameras; PROJECTS = s.projects; SCENE = s.scene; SIMINFO = s.sim || null; tulip.sim = SIMINFO; DETECTORS = s.detectors || []; LOOK_FOR = s.look_for || []; if (!npSeeing && DETECTORS.length) newSeeing(); tulip.scene = s.scene; WRIST = s.wrist_mount; TABLEM = s.table_mounts; if (bus) bus.setDomain(s.domain); else busReady.then(function (b) { b.setDomain(s.domain); });
       tulip.blueprint = s.blueprint; return s;
     });
   }
@@ -246,7 +269,7 @@
       var eps = p.episodes || 0, isCur = proj && proj.id === p.id;
       l.appendChild(el('div', 'meta', armOf(p.arm).name + ' · ' + (p.cameras.length ? p.cameras.map(function (c) { return camOf(c.type).name; }).join(', ') : 'no camera') + ' · ' + p.tasks.length + (p.tasks.length === 1 ? ' task' : ' tasks') + ' · ' + eps + (eps === 1 ? ' episode' : ' episodes') + ' · opened ' + ago(p.opened_at || p.created_at)));
       b.appendChild(l); b.appendChild(el('span', isCur ? 'cur' : 'muted', isCur ? 'Open now' : 'Open'));
-      b.addEventListener('click', function () { if (isCur) { resetSetupFooter(); $('setup').hidden = true; } else startLaunch(p); });
+      b.addEventListener('click', function () { if (isCur) { resetSetupFooter(); $('setup').hidden = true; } else openChoice(p); });
       $('plist').appendChild(b);
     });
   }
@@ -258,7 +281,7 @@
   $('tab-new').addEventListener('click', function () { tab('new'); }); $('tab-open').addEventListener('click', function () { tab('open'); });
 
   /* ───────── starting a project: its blueprint is launched by Desktop's Launcher; progress is read from the launch ───────── */
-  var launchRun = 0, launched = false;
+  var launchRun = 0, launched = false, askReal = function () {};
   // what the launch output says as the blueprint comes up, in order; the bar is the share of these seen
   var STAGES = [
     ['Starting DimOS', /Starting DimOS|^\$ dimos /m],
@@ -271,17 +294,61 @@
     ['Ready', /Blueprint started/]
   ];
   function cleanOutput(out) { return (out || '').replace(/\r/g, '\n').split('\n').filter(function (l) { return l && l.indexOf('Downloading') < 0 && l.indexOf('\u001b[K') < 0; }); }
+  /* Every launch and relaunch shows in the launch overlay: the workbench stays behind it, the launch's own output
+     runs in it, and it clears by itself when the run is up. A failure stays there with its reason and the log. */
+  var lastLaunch = null;   // what the overlay is showing: {p, opts}
   function launchFail(run, what) {
     if (run !== launchRun) return;
     tulip.launching = null;
     $('prog-st').textContent = ''; $('prog-st').appendChild(el('b', '', 'Could not start: ')); $('prog-st').appendChild(document.createTextNode(what));
     $('prog').dataset.failed = '1'; $('prog-bar').style.width = '0';
-    var again = $('launch-again'); again.hidden = false;
+    var real = !!(lastLaunch && lastLaunch.opts && lastLaunch.opts.real);
+    $('lov').hidden = false; $('lov-cancel').hidden = true; $('launch-again').hidden = false; $('launch-again').textContent = 'Back to projects';
+    // a real connection is never tried again without the held confirmation: the way on is simulation, or back
+    $('lov-again').hidden = !lastLaunch || real; $('lov-sim').hidden = !real;
+    $('lov-h').textContent = lastLaunch ? 'Could not start ' + lastLaunch.p.name : 'Could not start';
   }
-  function showProgress() { $('bpn').hidden = true; $('launch').hidden = true; $('launch-again').hidden = true; $('prog').hidden = false; delete $('prog').dataset.failed; $('logt').hidden = false; $('logt').textContent = ''; $('prog-bar').style.width = '2%'; }
+  function showProgress(p, opts) {
+    opts = opts || {}; lastLaunch = p ? { p: p, opts: opts } : null;
+    // While a launch runs this is all there is: the project being started and one Cancel. The project dialog is
+    // closed, and everything behind the overlay (the Project button too) cannot be pointed at or focused.
+    $('setup').hidden = true; $('modeask').hidden = true; $('lov').hidden = false; behind(true);
+    $('launch-again').hidden = true; $('lov-again').hidden = true; $('lov-sim').hidden = true; $('lov-cancel').hidden = !p || !!opts.attach; $('lov-cancel').disabled = false;
+    $('lov-arm').textContent = p ? armOf(p.arm).name : '';
+    if (lastLaunch) lastLaunch.state = 'asking';
+    $('lov-h').textContent = !p ? 'Starting' : opts.attach ? 'Joining ' + p.name : opts.real ? 'Connecting ' + p.name : 'Starting ' + p.name;
+    $('lov-mode').textContent = !p ? '' : opts.attach ? 'running' : opts.real ? 'real hardware' : 'simulation'; if (opts.real) $('lov-mode').dataset.real = '1'; else delete $('lov-mode').dataset.real;
+    $('lov-note').hidden = !opts.note; $('lov-note').textContent = opts.note || '';
+    $('prog').hidden = false; delete $('prog').dataset.failed; $('logt').hidden = false; $('logt').textContent = ''; $('prog-bar').style.width = '2%'; $('prog-t').textContent = '';
+  }
+  function hideProgress() { $('lov').hidden = true; $('prog').hidden = true; $('logt').hidden = true; $('prog-bar').style.width = '0'; behind(false); }
+  function behind(off) { Array.prototype.forEach.call(app.children, function (e) { if (!e.classList.contains('scrim')) e.inert = !!off; }); }
+  /* Cancel: the launch is stopped for real. Where the page goes then: back to the project that is still running, if
+     the cancel came before anything was stopped; otherwise to the projects. A cancelled connection to a real arm
+     says what state the arm is in. */
+  function cancelLaunch() {
+    var L = lastLaunch; if (!L || $('lov-cancel').disabled) return;
+    var state = L.state, real = !!L.opts.real; launchRun++; tulip.launching = null; $('lov-cancel').disabled = true; leaving = true;
+    $('prog-st').textContent = 'Cancelling'; $('prog-bar').style.width = '0';
+    var stop = state === 'launching' ? http('POST', GW + 'active/stop', {}).catch(function () {}).then(function gone(n) {
+      n = typeof n === 'number' ? n : 0;
+      return wait(500).then(function () { return http('GET', GW + 'active'); }).then(function (now) { if ((now.running || (now.launch && now.launch.phase === 'starting')) && n < 120) return gone(n + 1); });
+    }) : Promise.resolve();
+    stop.then(function () { return Promise.all([http('GET', GW + 'active'), api.get('active')]); }).catch(function () { return [{}, {}]; }).then(function (r) {
+      var st = r[0] || {}, act = r[1] || {}, still = !!(st.running && st.blueprint === tulip.blueprint && state === 'asking'), back = still && PROJECTS.find(function (x) { return x.id === act.id; });
+      function go() { leaving = false; if (back) { startLaunch(back, { attach: true }); return; } hideProgress(); if (proj) dropProject(); renderSetup(); $('setup').hidden = false; tab('open'); }
+      if (!real) { go(); return; }
+      // a real arm: say plainly what happened to it, and wait for the person to have read it
+      $('lov-h').textContent = 'Cancelled'; $('prog').hidden = true; $('lov-cancel').hidden = true;
+      $('lov-note').hidden = false; $('lov-note').textContent = state === 'launching'
+        ? 'The connection to the real arm had been started and was stopped. If its motors were already switched on they are off again: the arm is not held. Nothing is running now.'
+        : 'Nothing was connected: the real arm was not touched.' + (back ? ' The simulated project is still running.' : state === 'stopping' ? ' The simulated project had already been stopped.' : '');
+      $('launch-again').hidden = false; $('launch-again').textContent = back ? 'Back to the project' : 'Back to projects'; cancelLaunch.then = go;
+    });
+  }
   function startLaunch(p, opts) {
     var run = ++launchRun, t0 = performance.now(); opts = opts || {}; leaving = false;
-    showProgress(); tulip.launching = p.id;
+    showProgress(p, opts); tulip.launching = p.id;
     $('prog-st').innerHTML = '<span class="spin"></span>'; $('prog-st').appendChild(document.createTextNode(opts.attach ? 'Joining the running project' : 'Asking Desktop to launch ' + p.name));
     var tick = setInterval(function () { if (run !== launchRun) { clearInterval(tick); return; } $('prog-t').textContent = ((performance.now() - t0) / 1000).toFixed(1) + ' s'; }, 100);
     var shown = 0, lastStage = -1, launchPid = null;
@@ -299,13 +366,13 @@
         }
         if (L.error || /^(failed|exited|stopped)$/.test(L.phase || '')) {
           clearInterval(tick);
-          if (opts.attach) { resetSetupFooter(); tab('open'); return; }   // what was running when the page loaded has ended: show the projects
+          if (opts.attach) { resetSetupFooter(); $('setup').hidden = false; tab('open'); return; }   // what was running when the page loaded has ended: show the projects
           var errLine = lines.filter(function (l) { return /Error|\[err\]|error:/i.test(l); }).pop();
           launchFail(run, String(L.error || errLine || ('the blueprint ' + L.phase)).slice(0, 300)); return;
         }
         if (st.running && st.blueprint === tulip.blueprint && (L.phase === 'running' || !L.phase) && (!launchPid || st.pid === launchPid)) {
           clearInterval(tick); $('prog-bar').style.width = '100%';
-          findModules().then(function () { if (run === launchRun) openProject(p); }).catch(function (e) { launchFail(run, e.message); });
+          findModules().then(function () { if (run === launchRun) { openProject(p); hideProgress(); } }).catch(function (e) { launchFail(run, e.message); });
           return;
         }
         setTimeout(follow, 400);
@@ -322,26 +389,110 @@
         });
       });
     }
-    api.post('projects/' + p.id + '/activate', {}).then(function (a) {
+    // real hardware is asked for in this one request only, after the person held the confirmation (opts.real)
+    api.post('projects/' + p.id + '/activate', opts.real ? { real: true } : {}).then(function (a) {
       if (run !== launchRun) return;
-      return stopped().then(function () { return http('POST', '../../apps/@launcher/launch', { blueprint: a.blueprint, config: a.config }); }).then(function (l) { launchPid = l && l.pid; });
-    }).then(function () { setTimeout(follow, 300); }).catch(function (e) { clearInterval(tick); launchFail(run, e.message); });
+      tulip.realPort = a.real && a.real.can_port || null;
+      if (lastLaunch) lastLaunch.state = 'stopping';
+      return stopped().then(function () { if (run !== launchRun) return null; if (lastLaunch) lastLaunch.state = 'launching'; return http('POST', '../../apps/@launcher/launch', { blueprint: a.blueprint, config: a.config }); }).then(function (l) { launchPid = l && l.pid; });
+    }).then(function () { if (run === launchRun) setTimeout(follow, 300); }).catch(function (e) { clearInterval(tick); launchFail(run, e.message); });
   }
+  /* How a project sees: the detector (the ones DimOS's scene module ships, with what each costs) and the list of
+     things it looks for. The same two fields are in the New project form ("Advanced") and in Project settings. */
+  function seeingForm(host, value, changed) {
+    var cur = { detector: value.detector, prompts: (value.prompts || LOOK_FOR).slice() };
+    host.textContent = '';
+    var f1 = el('div', 'fl'), lab1 = el('span', 'lab'); lab1.appendChild(el('span', '', 'Detector')); lab1.appendChild(el('span', '', 'finds things in the camera picture')); f1.appendChild(lab1);
+    var list = el('div', 'dtcs'); list.setAttribute('role', 'radiogroup'); list.setAttribute('aria-label', 'Detector'); f1.appendChild(list);
+    DETECTORS.forEach(function (d) {
+      var b = el('button', 'dtc'); b.type = 'button'; b.setAttribute('role', 'radio'); b.dataset.detector = d.id;
+      b.appendChild(el('span', 'dot')); var n = el('span', 'n', d.name); if (d.default) n.appendChild(el('small', '', 'DimOS default')); b.appendChild(n);
+      b.appendChild(el('span', 'w', d.what)); b.appendChild(el('span', 'c', d.cost));
+      b.addEventListener('click', function () { cur.detector = d.id; mark(); changed(); });
+      list.appendChild(b);
+    });
+    function mark() { Array.prototype.forEach.call(list.children, function (b) { b.setAttribute('aria-checked', String(b.dataset.detector === cur.detector)); }); }
+    var f2 = el('div', 'fl'), lab2 = el('span', 'lab'); lab2.appendChild(el('span', '', 'Things to look for')); lab2.appendChild(el('span', '', 'the words the detector is asked for')); f2.appendChild(lab2);
+    var words = el('div', 'words'); f2.appendChild(words);
+    function draw() {
+      words.textContent = '';
+      cur.prompts.forEach(function (w, i) {
+        var c = el('span', 'chip', w), x = el('button', ''); x.type = 'button'; x.setAttribute('aria-label', 'Remove ' + w); x.innerHTML = '<svg viewBox="0 0 10 10"><path d="M2 2l6 6M8 2l-6 6"/></svg>';
+        x.disabled = cur.prompts.length < 2; x.addEventListener('click', function () { cur.prompts.splice(i, 1); draw(); changed(); }); c.appendChild(x); words.appendChild(c);
+      });
+      var add = document.createElement('input'); add.type = 'text'; add.placeholder = 'Add a thing, then Enter'; add.maxLength = 40; add.setAttribute('aria-label', 'Add a thing to look for'); add.autocomplete = 'off';
+      function take() { var w = add.value.replace(/\s+/g, ' ').trim(); if (!w || cur.prompts.length >= 12) return; if (cur.prompts.map(function (p) { return p.toLowerCase(); }).indexOf(w.toLowerCase()) < 0) { cur.prompts.push(w); changed(); } draw(); words.querySelector('input').focus(); }
+      add.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); take(); } }); add.addEventListener('blur', function () { if (add.value.trim()) take(); });
+      words.appendChild(add);
+    }
+    host.appendChild(f1); host.appendChild(f2); mark(); draw();
+    return { value: function () { return { detector: cur.detector, prompts: cur.prompts.slice() }; } };
+  }
+  function sameSeeing(a, b) { return a.detector === b.detector && a.prompts.join('|') === b.prompts.join('|'); }
+  function defaultSeeing() { var d = DETECTORS.filter(function (x) { return x.default; })[0] || DETECTORS[0] || { id: '' }; return { detector: d.id, prompts: LOOK_FOR.slice() }; }
+  var npSeeing = null;
+  function newSeeing() { npSeeing = seeingForm($('np-seeing'), defaultSeeing(), function () {}); }
+  var psetForm = null;
+  function openSettings() {
+    if (!proj) return; var was = { detector: proj.perception.detector, prompts: proj.perception.prompts.slice() };
+    $('pset-note').textContent = '';
+    psetForm = seeingForm($('pset-seeing'), was, function () {
+      var now = psetForm.value(), same = sameSeeing(now, was); $('pset-yes').disabled = same;
+      var d = DETECTORS.filter(function (x) { return x.id === now.detector; })[0];
+      $('pset-note').textContent = same ? '' : now.detector !== was.detector && d && /Watch/.test(d.cost) && proj.watch ? 'Watch is on in this project: the two do not fit on 8 GB.' : 'The project restarts to take this.';
+    });
+    $('pset-yes').disabled = true; psetForm.was = was; $('pset').hidden = false;
+  }
+  $('pset-btn').addEventListener('click', openSettings);
+  $('pset-no').addEventListener('click', function () { $('pset').hidden = true; }); $('pset-x').addEventListener('click', function () { $('pset').hidden = true; });
+  $('pset-yes').addEventListener('click', function () {
+    var now = psetForm.value(); $('pset').hidden = true;
+    saveProject({ perception: now }).then(function (p) { if (p && p.perception) proj.perception = p.perception; else proj.perception = now; tulip.relaunch(); });
+  });
+
   $('launch').addEventListener('click', function () {
     var body = { name: $('pname').value.trim() || $('pname').placeholder, task: $('goal').value.trim() || $('goal').placeholder, arm: draft.arm, cameras: draft.cams.map(function (t) { return { type: t }; }), api_key: $('pkey').value.trim() };
+    if (npSeeing && !sameSeeing(npSeeing.value(), defaultSeeing())) body.perception = npSeeing.value();
     $('pkey').value = ''; $('launch').disabled = true;
-    api.post('projects', body).then(function (p) { $('launch').disabled = false; PROJECTS.unshift(p); startLaunch(p); }).catch(function (e) { $('launch').disabled = false; showProgress(); launchFail(++launchRun, e.message); });
+    api.post('projects', body).then(function (p) { $('launch').disabled = false; PROJECTS.unshift(p); newSeeing(); $('np-adv').open = false; openChoice(p); }).catch(function (e) { $('launch').disabled = false; showProgress(); launchFail(++launchRun, e.message); });
   });
-  $('launch-again').addEventListener('click', function () { resetSetupFooter(); });
-  function resetSetupFooter() { launchRun++; tulip.launching = null; $('prog').hidden = true; $('logt').hidden = true; $('launch-again').hidden = true; $('prog-bar').style.width = '0'; tab($('tab-open').getAttribute('aria-selected') === 'true' ? 'open' : 'new'); }
+  // the overlay's ways on after a failure
+  $('launch-again').addEventListener('click', function () { var then = cancelLaunch.then; cancelLaunch.then = null; if (then) { then(); return; } resetSetupFooter(); if (proj) dropProject(); renderSetup(); $('setup').hidden = false; tab('open'); });
+  $('lov-cancel').addEventListener('click', cancelLaunch);
+  $('lov-again').addEventListener('click', function () { if (lastLaunch && !lastLaunch.opts.real) startLaunch(lastLaunch.p, lastLaunch.opts.attach ? {} : lastLaunch.opts); });
+  $('lov-sim').addEventListener('click', function () { if (lastLaunch) startLaunch(lastLaunch.p, {}); });
+  function resetSetupFooter() { launchRun++; tulip.launching = null; hideProgress(); $('launch-again').hidden = true; $('bpn').hidden = false; tab($('tab-open').getAttribute('aria-selected') === 'true' ? 'open' : 'new'); }
+
+  /* Opening a project: one project, two modes. When its arm is plugged in (and this version can run it), the
+     project asks where to run, the mode it last ran in first. Real hardware then asks for the held confirmation
+     and connects directly. Otherwise it opens simulated, and the overlay says why real is not offered. */
+  function realFor(p) { var a = armOf(p.arm); return p.arm !== 'b601' ? 'This version runs only the Seeed B601-DM on real hardware.' : a.found ? '' : 'Real hardware is not offered: no ' + a.name + ' is plugged in.'; }
+  function openChoice(p) {
+    var why = realFor(p);
+    if (why) { startLaunch(p, { note: p.arm === 'b601' ? why : '' }); return; }
+    var a = armOf(p.arm), last = p.last_mode === 'real' ? 'real' : 'sim';
+    $('modeask-h').textContent = 'Open ' + p.name; $('mode-real-say').textContent = 'The ' + a.name + ' on your desk (' + (a.found_how || 'detected') + '). It asks once more before it connects.';
+    $('mode-sim').classList.toggle('first', last === 'sim'); $('mode-real').classList.toggle('first', last === 'real');
+    var box = $('mode-sim').parentNode; box.insertBefore(last === 'real' ? $('mode-real') : $('mode-sim'), box.firstChild);
+    openChoice.p = p; $('setup').hidden = true; $('modeask').hidden = false; (last === 'real' ? $('mode-real') : $('mode-sim')).focus();
+  }
+  $('mode-sim').addEventListener('click', function () { $('modeask').hidden = true; startLaunch(openChoice.p, {}); });
+  $('mode-real').addEventListener('click', function () { $('modeask').hidden = true; askReal(openChoice.p); });
+  $('modeask-x').addEventListener('click', function () { $('modeask').hidden = true; if (!launched) { $('setup').hidden = false; tab('open'); } });
   function openProject(p) {
+    // On real hardware (told by the running modules) this step shows the arm only: no simulated cameras, table or
+    // objects. The project itself is the same one: `whole` is it as stored.
+    var mode = realMode(), whole = p.whole || p; tulip.real = mode; app.dataset.mode = mode ? 'real' : 'sim';
+    // of its cameras, a real run has the wrist camera when its driver is in the run (the OAK)
+    p = mode ? Object.assign({}, whole, { cameras: mods.oak ? whole.cameras.slice(0, 1) : [], whole: whole }) : whole;
     proj = p; tasks = p.tasks; cur = Math.min(p.task || 0, tasks.length - 1);
-    p.cameras.forEach(function (c, i) { c.mount = c.mount || defMount(i, p.arm); }); p.poses = p.poses || [];
+    p.cameras.forEach(function (c, i) { c.mount = c.mount || defMount(i, p.arm); }); p.poses = p.poses || []; if (!p.perception || !p.perception.prompts) p.perception = defaultSeeing();
     var a = armOf(p.arm);
     $('setup-name').textContent = p.name;
-    $('band-hw-txt').textContent = a.found ? a.name + ' connected' : 'No real ' + a.name + ' connected'; $('band-hw').classList.toggle('none', !a.found); $('to-real').disabled = true;
-    $('to-real').title = 'Real hardware is not part of this version';
-    for (var i = 0; i < 4; i++) { var on = i < p.cameras.length; removePanel('cam' + i); if (on) { $('camt' + i).textContent = camTitle(i); $('camsub' + i).textContent = camOf(p.cameras[i].type).name + ' (simulated)'; P['cam' + i].dataset.title = camTitle(i); } }
+    var can = p.arm === 'b601';   // the arms this version runs on real hardware (DimOS's stock connection for the B601-DM)
+    $('band-hw-txt').textContent = a.found ? a.name + ' connected' : 'No real ' + a.name + ' connected'; $('band-hw').classList.toggle('none', !a.found); $('to-real').disabled = !can || !a.found;
+    $('to-real').title = !can ? 'This version runs only the Seeed B601-DM on real hardware' : a.found ? 'Run this project on the real arm' : 'No real ' + a.name + ' is plugged in';
+    for (var i = 0; i < 4; i++) { var on = i < p.cameras.length; removePanel('cam' + i); if (on) { camHead(i, camOf(p.cameras[i].type).name, mode ? 'real' : 'simulated'); P['cam' + i].dataset.title = camTitle(i); } }
     if (!layout.length) layout.push({ w: null, items: [] });
     p.cameras.forEach(function (c, i) { layout[0].items.splice(i, 0, { id: 'cam' + i, f: 0.8 }); });
     layout.forEach(function (c) { var sum = c.items.reduce(function (x, y) { return x + y.f; }, 0) || 1; c.items.forEach(function (it) { it.f = it.f / sum; }); });
@@ -357,14 +508,38 @@
     $('setup').hidden = false; tab('open');
     return http('POST', GW + 'active/stop', {}).catch(function () {}).then(function () { return was; });
   }
+  /* Real hardware: one confirmation that says what will happen, held for a second and a half. */
+  (function () {
+    var t0 = 0, raf = 0;
+    function reset() { cancelAnimationFrame(raf); t0 = 0; $('hold-fill').style.width = '0'; }
+    function step() { var f = Math.min(1, (performance.now() - t0) / 1500); $('hold-fill').style.width = (f * 100) + '%'; if (f >= 1) { reset(); $('sheet').hidden = true; goReal(); return; } raf = requestAnimationFrame(step); }
+    var asked = null;
+    askReal = function (p) { asked = p; reset(); $('stay').textContent = launched ? 'Stay in simulation' : 'Not now'; $('sheet').hidden = false; $('stay').focus(); };
+    $('to-real').addEventListener('click', function () { if (!proj || $('to-real').disabled) return; askReal(proj.whole || proj); });
+    $('hold').addEventListener('pointerdown', function (e) { e.preventDefault(); t0 = performance.now(); raf = requestAnimationFrame(step); });
+    ['pointerup', 'pointerleave', 'pointercancel'].forEach(function (n) { $('hold').addEventListener(n, reset); });
+    $('stay').addEventListener('click', function () { reset(); $('sheet').hidden = true; if (!launched && !proj) { $('setup').hidden = false; tab('open'); } });
+    // connects directly: the simulated project, if one is up, is stopped by the launch itself; the workbench stays behind the overlay
+    function goReal() { var p = asked || (proj && (proj.whole || proj)); if (!p) return; if (launched) { launched = false; stopLive(); tulip.ready = false; smooth.reset('Connecting to the real ' + armOf(p.arm).name + '…'); } startLaunch(p, { real: true }); }
+    // back to simulation stops the real run: the same warning as leaving
+    $('to-sim').addEventListener('click', function () {
+      if (!proj) return;
+      $('leave-h').textContent = 'Back to simulation?'; $('leave-say').textContent = tulip.real === 'real' ? 'The real arm is connected. Going back stops it: DimOS switches the motors off and the arm DROPS from where it is (it has no brakes). Bring it to rest first: Home folds it.' : 'The mock connection stops and the simulated bench starts.';
+      $('leave-yes').textContent = 'Stop and simulate'; $('leave').dataset.then = 'sim'; $('leave').hidden = false; $('leave-no').focus();
+    });
+  })();
   $('setup-btn').addEventListener('click', function () {
     if (!proj) return;
     $('leave-h').textContent = 'Leave ' + proj.name + '?';
-    $('leave-say').textContent = 'Its blueprint stops and the arm holds. Saved recordings stay in the project.' + (recording ? ' The episode you are recording now is discarded.' : '');
+    $('leave-say').textContent = tulip.real === 'real' ? 'The real arm is connected. Leaving stops the project: DimOS switches the motors off and the arm DROPS from where it is (it has no brakes). Bring it to rest first: Home folds it.' : 'Its blueprint stops and the arm holds. Saved recordings stay in the project.' + (recording ? ' The episode you are recording now is discarded.' : '');
     $('leave').hidden = false; $('leave-no').focus();
   });
-  $('leave-no').addEventListener('click', function () { $('leave').hidden = true; });
-  $('leave-yes').addEventListener('click', function () { $('leave').hidden = true; leaveProject(); });
+  $('leave-no').addEventListener('click', function () { $('leave').hidden = true; delete $('leave').dataset.then; $('leave-yes').textContent = 'Leave project'; });
+  $('leave-yes').addEventListener('click', function () {
+    $('leave').hidden = true; var then = $('leave').dataset.then; delete $('leave').dataset.then; $('leave-yes').textContent = 'Leave project';
+    if (then === 'sim') { var p = proj.whole || proj; launched = false; stopLive(); tulip.ready = false; smooth.reset('Starting ' + p.name + '…'); tulip.real = ''; startLaunch(p); return; }
+    leaveProject();
+  });
   $('setup-x').addEventListener('click', function () { resetSetupFooter(); $('setup').hidden = true; });
 
   /* ───────── dock: panels you can move, resize, maximise and close ───────── */
@@ -520,10 +695,10 @@
 
     // bench: the table of scene/bench.xml (top at z = 0, x -0.15..0.75, 0.8 m wide)
     var wood = new T.MeshStandardMaterial({ color: srgb([0.5, 0.39, 0.27]), roughness: 0.78, metalness: 0 });
-    var top = new T.Mesh(new T.BoxGeometry(0.9, 0.8, 0.04), wood); top.position.set(0.30, 0, -0.02); top.receiveShadow = true; top.castShadow = true; world.add(top);
+    var benchOnly = [], top = new T.Mesh(new T.BoxGeometry(0.9, 0.8, 0.04), wood); top.position.set(0.30, 0, -0.02); top.receiveShadow = true; top.castShadow = true; world.add(top); benchOnly.push(top);
     var steel = new T.MeshStandardMaterial({ color: srgb([0.13, 0.14, 0.16]), roughness: 0.45, metalness: 0.7 });
-    [[-0.11, -0.36], [-0.11, 0.36], [0.71, -0.36], [0.71, 0.36]].forEach(function (p) { var leg = new T.Mesh(new T.BoxGeometry(0.04, 0.04, 0.7), steel); leg.position.set(p[0], p[1], -0.39); leg.castShadow = true; world.add(leg); });
-    var FLOOR = srgb([0.125, 0.125, 0.13]);
+    [[-0.11, -0.36], [-0.11, 0.36], [0.71, -0.36], [0.71, 0.36]].forEach(function (p) { var leg = new T.Mesh(new T.BoxGeometry(0.04, 0.04, 0.7), steel); leg.position.set(p[0], p[1], -0.39); leg.castShadow = true; world.add(leg); benchOnly.push(leg); });
+    var FLOOR = srgb([0.125, 0.125, 0.13]), benchOn = true;
     var floor = new T.Mesh(new T.CircleGeometry(14, 72), new T.MeshStandardMaterial({ color: FLOOR, roughness: 0.96, metalness: 0 })); floor.position.z = -0.74; floor.receiveShadow = true; world.add(floor);
     // the Dimensional symbol on the floor, from the supplied artwork (assets/dimensional-symbol.svg): a tone a little
     // lighter than the floor, flat, along the scene's x axis, clear of the table
@@ -543,8 +718,8 @@
       });
     }).catch(function () {});
     // the calibration tag's plate
-    var tagM = new T.Mesh(new T.BoxGeometry(0.075, 0.075, 0.001), new T.MeshStandardMaterial({ color: 0xf4f4f0, roughness: 0.9 })); tagM.position.set(SCENE.tag.position[0], SCENE.tag.position[1], 0.0006); world.add(tagM);
-    var tagK = new T.Mesh(new T.BoxGeometry(0.06, 0.06, 0.001), new T.MeshStandardMaterial({ color: 0x111111, roughness: 0.9 })); tagK.position.set(SCENE.tag.position[0], SCENE.tag.position[1], 0.0012); world.add(tagK);
+    var tagM = new T.Mesh(new T.BoxGeometry(0.075, 0.075, 0.001), new T.MeshStandardMaterial({ color: 0xf4f4f0, roughness: 0.9 })); tagM.position.set(SCENE.tag.position[0], SCENE.tag.position[1], 0.0006); world.add(tagM); benchOnly.push(tagM);
+    var tagK = new T.Mesh(new T.BoxGeometry(0.06, 0.06, 0.001), new T.MeshStandardMaterial({ color: 0x111111, roughness: 0.9 })); tagK.position.set(SCENE.tag.position[0], SCENE.tag.position[1], 0.0012); world.add(tagK); benchOnly.push(tagK);
 
     // robot, at its mount height
     var arm = buildArm(armData); arm.root.position.z = armInfo.mount_z || 0; arm.root.visible = false; world.add(arm.root);
@@ -682,6 +857,8 @@
     }
     resize(); paint(); requestAnimationFrame(frame);
     return { resize: resize, setCameras: setCameras, setCameraPose: setCameraPose, setJoints: setJoints, setBody: setBody3, tcpPose: tcpPose, arm: arm, objs: objs, views: views, cam: cam, orbit: orbit, scene: scene, world: world, tcp: tcp, hooks: hooks, main: main, MAINONLY: MAINONLY, layer: layer,
+      // the simulated bench (table, tag, objects) or, for a real arm, nothing but a floor at the arm's base
+      bench: function (on) { benchOn = !!on; benchOnly.forEach(function (m) { m.visible = benchOn; }); world.children.forEach(function (m) { if (m === floor) m.position.z = benchOn ? -0.74 : -0.001; else if (m.userData && m.userData.symbol) m.position.z = benchOn ? -0.739 : 0; }); if (!benchOn) Object.keys(objs).forEach(function (k) { objs[k].visible = false; objs[k].placed = false; }); },
       hide: hide, show: show, shown: function () { return shown; }, drawnJoints: function () { return drawn; },
       frames: function () { return frames; }, frameGaps: function () { return frameGaps.slice(); }, fit: fit, framed: framed, panBy: panBy, hasJoint: function (n) { return !!arm.joints[n]; }, jointKind: function (n) { var J = arm.joints[n] || arm.joints[String(n).split('/').pop()]; return J && J.j ? J.j.type : (J && J.type) || ''; },
       dispose: function () { hooks.length = 0; disposed = true; } };
@@ -793,7 +970,7 @@
         world3 = initWorld(d[0], d[1], info); worldArm = p.arm; world3.hooks.push(smooth.tick); world3.hooks.push(poseTick);
         if (tulip.onWorld) tulip.onWorld(world3);
       }
-      world3.setCameras(p.cameras.length, p.cameras.map(function (c) { return camOf(c.type).model; }));
+      world3.setCameras(p.cameras.length, p.cameras.map(function (c) { return camOf(c.type).model; })); world3.bench(!tulip.real);
       subs.push(bus.subscribe('coordinator_joint_state', function (m) {
         for (var i = 0; i < m.name.length; i++) { live.joints[m.name[i]] = m.position[i]; var sr = live.seen[m.name[i]]; if (!sr) live.seen[m.name[i]] = [m.position[i], m.position[i]]; else { if (m.position[i] < sr[0]) sr[0] = m.position[i]; if (m.position[i] > sr[1]) sr[1] = m.position[i]; } }
         live.jointsAt = performance.now(); var known = 0; for (var k = 0; k < m.name.length; k++) if (world3.hasJoint(m.name[k]) || world3.hasJoint(m.name[k].split('/').pop()) || m.name[k] === info.gripper_joint) known++;
@@ -868,7 +1045,9 @@
      Keys become end-effector twists (world frame) on ee_twist_command and openings on gripper_command, sent only while held. ───────── */
   var TELE = 'wasdqe', keys = {};
   var LIN = 0.06, ANG = 0.5;   // m/s and rad/s while a key is held
-  function speeds() { return tulip.speed || (proj && armOf(proj.arm).jog) || { lin: LIN, ang: ANG }; }
+  // on the real arm: the speeds of DimOS's own keyboard teleop (KeyboardTeleopModule: 0.05 m/s, 0.5 rad/s), not the slower ones tuned for the simulated bench
+  var DIMOS_JOG = { lin: 0.05, ang: 0.5 };
+  function speeds() { return tulip.speed || (tulip.real && DIMOS_JOG) || (proj && armOf(proj.arm).jog) || { lin: LIN, ang: ANG }; }
   var twistPub = null, gripPub = null, jogTimer = 0, jogSeq = 0;
   // one line in the Teleop panel when commands cannot reach DimOS even through a new publisher; nothing when they do
   function linkState(error) { var e = $('jog-err'); if (!error === e.hidden) return; e.hidden = !error; e.textContent = error ? 'Commands are not reaching DimOS (' + String(error).slice(0, 120) + '). Reload the page.' : ''; tulip.jogError = error || null; }
@@ -904,7 +1083,7 @@
     (gripPub ? Promise.resolve(gripPub) : busReady.then(function (b) { return b.publisher('gripper_command', 'std_msgs.Float32'); }).then(function (p) { gripPub = p; return p; })).then(function (p) { var sent = p.put({ data: open ? 1.0 : 0.0 }); if (sent === 'tripped') sent = p.put({ data: open ? 1.0 : 0.0 }); linkState(sent === false ? p.status.error : null); tulip.grips = (tulip.grips || 0) + 1; });
   }
   function typing(e) { var t = e.target; return t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT'); }
-  function blocked() { return !launched || estop || replay || !$('save').hidden || !$('sheet').hidden || !$('setup').hidden || !$('leave').hidden || !$('lrx').hidden; }
+  function blocked() { return !launched || estop || replay || !$('save').hidden || !$('sheet').hidden || !$('setup').hidden || !$('leave').hidden || !$('lrx').hidden || !$('lov').hidden || !$('modeask').hidden || !$('pset').hidden; }
   function releaseAll() { Object.keys(keys).forEach(function (k) { if (keys[k]) press(k, false); }); jogStop(); }
   function press(k, down) {
     if (k === '[' || k === ']') { if (down) gripper(k === '['); }
@@ -934,22 +1113,29 @@
     if (replay) { $('band-what').textContent = 'REPLAY'; $('band-say').textContent = replay.name + ' · ' + replay.task; }
     else if (estop) { $('band-what').textContent = 'E-STOP'; $('band-say').textContent = 'Everything is stopped and the arm is held. Clear E-STOP to continue.'; }
     else if (rec) { $('band-what').textContent = 'RECORDING'; $('band-say').textContent = recording.name + ' · ' + (tasks[cur] ? tasks[cur].name : ''); }
-    else { $('band-what').textContent = 'SIMULATION'; $('band-say').textContent = 'MuJoCo'; }
+    else if (tulip.real) { $('band-what').textContent = 'REAL'; $('band-say').textContent = tulip.real === 'mock' ? 'Mock connection: no arm is driven' : armOf(proj.arm).name + (tulip.realPort ? ' on ' + tulip.realPort : '') + ' · motors on: stopping or leaving the project switches them off and the arm drops'; }
+    else { $('band-what').textContent = 'SIMULATION'; $('band-say').textContent = SIMINFO && SIMINFO.gpu === false ? 'MuJoCo · No GPU on this server: camera pictures are slower' : 'MuJoCo'; }
+    $('band-mode').textContent = tulip.real ? 'REAL' : 'SIMULATION';
     $('rp').hidden = !replay; $('rcb').hidden = !rec || estop; $('band-sp').hidden = !!replay || (rec && !estop); $('band-mode').hidden = !busy;   // the band names the mode at all times: as its label, or as this tag beside another state
-     $('band-hw').hidden = busy; $('to-real').hidden = busy; $('to-sim').hidden = true;
+     $('band-hw').hidden = busy || !!tulip.real; $('to-real').hidden = busy || !!tulip.real; $('to-sim').hidden = busy || !tulip.real;
     for (var ti = 0; ti < 4; ti++) $('camtag' + ti).hidden = !replay;
-    $('view-sub').textContent = replay ? 'recorded joint states' : 'MuJoCo state';
+    $('view-sub').textContent = replay ? 'recorded joint states' : tulip.real === 'real' ? "the real arm's joint states" : tulip.real ? 'mock joint states' : 'MuJoCo state';
+    // this step of the real variant has no recorder in the run
+    $('rec').disabled = !!tulip.real && !mods.episodes; $('rec').title = $('rec').disabled ? 'Recording on the real arm comes in the next step' : '';
   }
 
   /* ───────── recordings, poses, agent: wired in their own sections below ───────── */
   function renderRecs() { if (tulip.renderRecs) tulip.renderRecs(); }
 
   /* ───────── boot ───────── */
-  var tulip = window.tulip = { ready: false, live: live, rpc: rpc, api: api, http: http, GW: GW, mods: function () { return mods; }, state: function () { return { project: proj && proj.id, launched: launched, estop: estop, replay: !!replay, recording: !!recording, task: tasks[cur] && tasks[cur].name, layout: layout, max: maxId }; }, world: function () { return world3; },
+  var tulip = window.tulip = { ready: false, live: live, rpc: rpc, api: api, seeing: function () { return proj ? proj.perception : null; }, band: function () { band(); }, http: http, GW: GW, mods: function () { return mods; }, state: function () { return { project: proj && proj.id, launched: launched, estop: estop, replay: !!replay, recording: !!recording, task: tasks[cur] && tasks[cur].name, layout: layout, max: maxId }; }, world: function () { return world3; },
     ctx: { $: $, el: el, fmt: fmt, slug: slug, mb: mb, wait: wait, ICON: ICON, openMenu: openMenu, closeMenu: closeMenu, item: item, notify: notify, band: band, blocked: blocked, saveProject: saveProject, busReady: busReady, renderTask: renderTask,
       get proj() { return proj; }, get tasks() { return tasks; }, get cur() { return cur; }, get estop() { return estop; }, get launched() { return launched; },
       get replay() { return replay; }, set replay(v) { replay = v; }, get recording() { return recording; }, set recording(v) { recording = v; }, get agentBusy() { return agentBusy; }, set agentBusy(v) { agentBusy = v; if (v) releaseAll(); } } };
-  tulip.relaunch = function () { if (!proj) return; var p = proj; launched = false; stopLive(); tulip.ready = false; smooth.reset('Starting ' + p.name + '…'); $('setup').hidden = false; startLaunch(p); };
+  tulip.relaunch = function () {
+    // a restart switches a real arm's motors off for a moment: never done by the app on its own
+    if (tulip.real === 'real') { notify('Tulipulation', 'Not while the real arm is connected: a restart would switch its motors off and the arm would drop. Go back to simulation first.'); return; }
+    if (!proj) return; var p = proj.whole || proj; launched = false; stopLive(); tulip.ready = false; smooth.reset('Starting ' + p.name + '…'); startLaunch(p); };
   /* ───────── follow the project that is running: another page, or a restart from one, may have changed it ───────── */
   var shownRun = null, gone = 0, strangers = 0, followBusy = false, leaving = false;
   function dropProject() {   // stop showing a project without stopping anything in DimOS
@@ -961,8 +1147,8 @@
   function switchTo(id, why) {
     return loadCatalog().then(function () {
       var p = PROJECTS.find(function (x) { return x.id === id; });
-      dropProject(); renderSetup(); $('setup').hidden = false;
-      if (!p) { tab('open'); return; }
+      dropProject(); renderSetup();
+      if (!p) { $('setup').hidden = false; tab('open'); return; }   // nothing this page knows: the projects. Otherwise the overlay, over the workbench
       tulip.followed = { id: id, why: why, at: Date.now() };
       startLaunch(p, { attach: true });
     });
@@ -983,7 +1169,7 @@
         if (!running) return switchTo(act.id, 'restarting');             // being started again (from another page)
         if (shownRun === null) { if (act.id === proj.id) { shownRun = st.runId; return; } return switchTo(act.id, 'other project'); }
         if (st.runId !== shownRun || act.id !== proj.id) return switchTo(act.id, act.id !== proj.id ? 'other project' : 'restarted');
-      } else if ((running || (ours && starting)) && act.id && !$('setup').hidden && $('tab-open').getAttribute('aria-selected') === 'true' && $('prog').hidden) {
+      } else if ((running || (ours && starting)) && act.id && !$('setup').hidden && $('tab-open').getAttribute('aria-selected') === 'true' && $('lov').hidden && $('modeask').hidden && $('sheet').hidden) {
         return switchTo(act.id, 'started elsewhere');                    // a project was started from another page
       }
     }).catch(function () {}).then(function () { followBusy = false; });

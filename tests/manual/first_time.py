@@ -16,7 +16,7 @@ REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "tests" / "stories"))
 
 from browser import Browser  # noqa: E402
-from conftest import APP, OUT, SCREENS, Dimos, api, wait_until  # noqa: E402
+from conftest import in_simulation, APP, OUT, SCREENS, Dimos, api, wait_until  # noqa: E402
 
 SHOTS = SCREENS / "qa"
 
@@ -66,6 +66,7 @@ def main() -> int:
                 page.click(f'#arms .arm[data-arm="{arm}"]')
                 page.shot(SHOTS / f"{arm}-01-form.png")
                 page.click("#launch")
+                in_simulation(page)
                 page.pump(3.0)
                 page.shot(SHOTS / f"{arm}-02-starting.png")
                 page.wait_js("tulip.ready && tulip.live.images[0] > 3 && Object.keys(tulip.live.joints).length > 0", 400, "the new project")
@@ -209,6 +210,7 @@ def main() -> int:
                 page.wait_js("!!document.querySelector(%s)" % json.dumps(f'[data-project="{project}"]'), 20)
                 page.shot(SHOTS / f"{arm}-11-projects.png")
                 page.click(f'[data-project="{project}"]')
+                in_simulation(page)
                 page.wait_js("tulip.ready && tulip.live.images[0] > 3", 400, "the project to reopen")
                 page.pump(2.0)
                 return page.js("({episodes: document.querySelectorAll('#rlist .rrow').length, poses: document.querySelectorAll('#pose-list .prow2').length, task: tulip.state().task})")

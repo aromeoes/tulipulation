@@ -85,7 +85,8 @@ def warnings_of(info: dict) -> list[str]:
             out.append(f"{name} at {stream['rate']} Hz (expected at least {rate:g})")
     if info["duration"] < 1.0:
         out.append("shorter than a second")
-    if not by_name.get("coordinator_joint_command", {}).get("count"):
+    # the coordinator's intended joint positions: on the simulated bench's stream, or the real connection's
+    if not (by_name.get("coordinator_joint_command", {}).get("count") or by_name.get("arm_position_command", {}).get("count")):
         out.append("no joint commands (the arm was not moved)")
     return out
 

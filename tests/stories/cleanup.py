@@ -17,7 +17,7 @@ HOME = Path(os.environ.get("TULIP_DESKTOP_HOME", "/home/tule/dimos/dim-playgroun
 DATA = HOME / "data" / "apps" / "tulipulation"
 
 #: names a check gives a project it makes for itself: a label and a number from the clock
-DISPOSABLE = re.compile(r"^(Sorting|Fresh bench|Key bench|New (b601|xarm7|openyam)|Walk (b601|xarm7|openyam)|First (b601|xarm7|openyam)) \d{3,}$")
+DISPOSABLE = re.compile(r"^(Sorting|Fresh bench|Key bench|Seeing|Looking|New (b601|xarm7|openyam)|Walk (b601|xarm7|openyam)|First (b601|xarm7|openyam)) \d{3,}$")
 
 
 def size_of(path: Path) -> int:

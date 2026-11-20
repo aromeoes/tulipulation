@@ -100,3 +100,26 @@ Picks with the moondream detector (mount pose, 5 per object):
 | Block prompt "blue cube" | `src/tulipulation/bench.py`, `prompts.py` |
 | Per-project settings, both off or default unless set: `trust_mount`, `perception.detector`, `perception.segmenter`, `perception.detector_confidence`, `perception.prompt_mode`, `perception.max_distance` | project file through `PUT api/projects/<id>`; read in `generator.py` |
 | Read-only skill `object_positions` for the agent | `src/tulipulation/scene_facts.py` |
+
+## Addendum, 2026-11-19: the B601's wrist camera as on the real bench
+
+The simulated B601's wrist camera was a quarter turn about its view direction off the real one. It is now mounted as
+on the real bench (above the gripper, lens row across the hand, fingers at the bottom of the picture) and the home
+pose changed with it. The numbers above for the B601 were measured with the old mount. With the new one, owlv2 at
+0.07, scan from the home pose (`tests/manual/software_mode.py`, `tests/manual/pick_hold.py`, 2026-11-19):
+
+| | Old mount (above) | New mount |
+|---|---|---|
+| The block, the box, the can, the bin | found | found in every scan made (about 20), within 1 cm of the simulator's truth |
+| Detections that are not things on the table, per scan | 1.0 ("black box": the tag's plate, a part of the arm) | 4: the table as a whole as "blue cube" (85 cm wide, centred 46 cm from the base, so DimOS's distance filter at 0.8 m lets it through), the gripper with the bin as "black box" (39 cm), the tag as "black box" (flat), a part of the arm as "black box" (31 cm up) |
+| Picks of the block by RPC, models on the GPU | 5 of 5 (mount pose) | 4 of 4, then 9 of 10 in the placing runs (one "no path": inverse kinematics) |
+| Place in the bin by RPC | not measured apart | z = 0.08 always refused (joint limits), z = 0.07 accepted, block in the bin 5 of 5 |
+
+DimOS's scene registration has no filter by size, so the extra detections reach the agent. They are set apart in
+what the agent is told (`scene_facts.py`: larger than 30 cm, flat, or centred more than 15 cm above the table), from
+the objects' own measurements. The moondream detector returned none of them in the one project it was run in today
+(3 of 3 things asked for, nothing else).
+
+Detector default, for the record: the scene module's own default is `yoloe`; DimOS's grasp blueprint sets `owlv2`
+at 0.07 with `yolo` masks when simulated and `moondream` with `edgetam` on real hardware; DimOS's xArm simulation
+and teleop blueprints set `moondream` with `edgetam`. The app's default is the simulated grasp blueprint's.

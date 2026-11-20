@@ -20,7 +20,7 @@ from dimos.core.coordination.blueprints import Blueprint, autoconnect
 from dimos.manipulation.manipulation_skills import ManipulationSkills
 from dimos.robot.manipulators.common.coordinators import ArmTwistCoordinator
 from dimos.robot.manipulators.common.topics import EEF_TWIST_TASK_NAME
-from tulipulation import arms, bench, mounts
+from tulipulation import arms, bench, mounts, seeing
 from tulipulation.bench_sim import BenchSim
 from tulipulation.primer import Primer
 from tulipulation.planner import PlannerDoor
@@ -33,11 +33,193 @@ MCP_PORT = 9995
 HEADSET_PORT = 8453
 
 
+#: A launch on real hardware is honoured only this long after the page's confirmation wrote it (the server stamps
+#: it). A project file left over from an earlier session, a relaunch by anything else, a check: all simulated.
+REAL_WINDOW_S = 180.0
+
+
+#: The twist task's joint speed bound on the real arm, rad/s (DimOS's parameter, the value its A1Z teleop uses).
+REAL_JOG_MAX_JOINT_VELOCITY = 2.0
+
+
+def real_request(project: dict[str, Any]) -> dict[str, Any] | None:
+    """What the person confirmed in the page for this launch: {"connection": "b601_dm" | "mock", "can_port",
+    "confirmed_at"}, or None. Never from the environment, never by default."""
+    import time
+
+    asked = project.get("real")
+    if not isinstance(asked, dict) or asked.get("connection") not in ("b601_dm", "mock"):
+        return None
+    if abs(time.time() - float(asked.get("confirmed_at") or 0.0)) > REAL_WINDOW_S:
+        print("tulipulation: the project file asks for real hardware, but not for this launch (confirmed too long ago): building the simulated bench")
+        return None
+    if asked["connection"] == "b601_dm" and not str(asked.get("can_port") or "").startswith("/dev/"):
+        return None
+    return asked
+
+
+def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
+    """The same project on the real arm: DimOS's stock connection for the arm in place of the simulator.
+
+    Everything is DimOS's own, composed as DimOS's blueprints for Damiao arms compose it
+    (dimos/robot/manipulators/seeed_b601_dm/blueprints/basic.py for the connection, the trajectory and the
+    gripper; dimos/robot/manipulators/openyam/blueprints/teleop.py for the twist coordinator over a Damiao
+    connection): DamiaoTwistCoordinator, B601DMConnection, the stock planner and its skills. No gains, limits or
+    speeds are set here: they are the robot data's and the model's (seeed_b601_dm/config.py). Nothing of ours
+    commands the arm: no start pose, no priming.
+
+    `asked["connection"] == "mock"` composes DimOS's MockJointConnection instead (what DimOS's own blueprints do
+    under --simulation): it opens no bus, and is how this variant is checked without an arm.
+    """
+    from dimos.robot.manipulators.damiao.damiao_blueprint import DamiaoTwistCoordinator, mock_initial_positions
+
+    if (project.get("arm") or "b601") != "b601":
+        raise ValueError("only the Seeed B601-DM can be run on real hardware by this app yet")
+    arm = arms.spec("b601", real=True)
+    tasks = [
+        TaskConfig(
+            name=EEF_TWIST_TASK_NAME,
+            type="eef_twist",
+            joint_names=arm.arm_joints,
+            priority=20,
+            # `max_joint_velocity_rad_s`: the twist task's own bound on how fast it may move each joint's command
+            # (default 5.0). 2.0 is what DimOS's A1Z teleop sets (a1z/blueprints/teleop.py). The owner's choice
+            # on 2026-11-19, after one jolt near the folded pose with the manufacturer's velocity limits in the
+            # model. It bounds the jog only: planned trajectories, Home and the gripper are other tasks.
+            params={"robot_model": arm.model, "target_frame": arm.tip_frame, "max_joint_velocity_rad_s": REAL_JOG_MAX_JOINT_VELOCITY},
+        ),
+        joint_trajectory_task(arm.arm_joints, priority=10),
+        arm.gripper_task,
+        operator_hold_task(),
+    ]
+    coordinator = DamiaoTwistCoordinator.blueprint(
+        instance_name="ControlCoordinator",
+        model=arm.model.model,
+        tasks=tasks,
+        zero_stiffness_joints=[],
+    )
+    if asked["connection"] == "mock":
+        from dimos.control.connection.mock_joint_connection import MockJointConnection
+        from dimos.robot.manipulators.seeed_b601_dm.config import B601_DM
+
+        connection_class: Any = MockJointConnection
+        connection = MockJointConnection.blueprint(source="arm", model=B601_DM.model, initial_positions=mock_initial_positions(B601_DM))
+    else:
+        from dimos.robot.manipulators.seeed_b601_dm.connection import B601DMConnection
+
+        connection_class = B601DMConnection
+        connection = B601DMConnection.blueprint(source="arm", can_port=str(asked["can_port"]))
+    parts: list[Blueprint] = [
+        coordinator,
+        connection,
+        PlannerDoor.blueprint(
+            instance_name="ManipulationModule",
+            gripper_tasks={"manipulator": arm.gripper_task.name},
+            model=arm.model,
+            planning_timeout=10.0,
+            visualization={"backend": "none"},
+            world_frame="world",
+            trajectory_parametrization={"backend": "simple_trapezoid"},
+        ),
+        ManipulationSkills.blueprint(),
+    ]
+    # The wrist camera, when the launch names a real one (the server looks at what is plugged in): the OAK driver
+    # in place of the simulated camera, publishing the same streams in the same frame; where the camera sits comes
+    # from the project's mount, for the 3D view only. A real camera's place is never trusted for picking: DimOS's
+    # scene registration runs in the camera's own frame (names of what is in the picture, no positions).
+    cameras = mounts.resolve(arm.arm, list(project.get("cameras") or []))[:1]
+    if asked.get("camera") == "oak" and cameras and (cameras[0].get("mount") or {}).get("parent") == "gripper":
+        from tulipulation.camera_pose import CameraPoses
+        from tulipulation.oak_camera import OakCamera
+        from tulipulation.preview import PicturePreview
+
+        name = bench.CAMERA_NAMES[0]
+        translation, rotation = mounts.optical_in_hand(arm.arm, cameras[0]["mount"])
+        poses = [
+            {"frame": frame, "parent": arm.tip_frame, "translation_xyz": list(translation), "rotation_xyzw": list(rotation)}
+            for frame in (f"{name}_color_optical_frame", f"{name}_depth_optical_frame")
+        ]
+        parts += [
+            OakCamera.blueprint(frame_id=f"{name}_color_optical_frame"),
+            CameraPoses.blueprint(cameras=poses),
+            PicturePreview.blueprint(),
+        ]
+        features = {**DEFAULT_FEATURES, **(project.get("features") or {})}
+        if features["perception"]:
+            from dimos.perception.experimental.object_scene_registration import ObjectSceneRegistrationModule
+
+            from tulipulation.scene_facts import PictureFacts
+
+            seen_with = project.get("perception") or {}
+            parts += [
+                PictureFacts.blueprint(),
+                ObjectSceneRegistrationModule.blueprint(
+                    target_frame=f"{name}_color_optical_frame",
+                    **seeing.module_settings(seen_with, real=True),
+                    distance_threshold=0.05,
+                    detect_on_request=True,
+                    max_distance=1.5,
+                    min_detections_for_permanent=1,
+                ),
+            ]
+    features = {**DEFAULT_FEATURES, **(project.get("features") or {})}
+    has_camera = bool(asked.get("camera") == "oak" and cameras and (cameras[0].get("mount") or {}).get("parent") == "gripper")
+    # The agent, as in the simulated project: DimOS's MCP server and agent, the app's chat module. On real hardware
+    # the camera's place is never trusted, so it has the picture-only notes (it names what is in the picture
+    # through the scene registration's detect skill; pick, place and positions ask for calibration), or the
+    # no-camera notes. Its tools that move the arm move the real arm.
+    if features["agent"] and os.environ.get("OPENAI_API_KEY"):
+        from dimos.agents.agent import Agent
+        from dimos.agents.mcp.mcp_server import McpServer
+        from tulipulation.agent_chat import AgentChat
+        from tulipulation.prompts import system_prompt
+
+        picture = bool(has_camera and features["perception"])
+        parts += [
+            McpServer.blueprint(port=MCP_PORT),
+            Agent.blueprint(system_prompt=system_prompt(arm, sees=False, cameras=1 if has_camera else 0, picture=picture, look_for=seeing.prompts(project.get("perception") or {}), real=True)),
+            AgentChat.blueprint(objects={}, bin_inner=[[0.0, 0.0], [0.0, 0.0]]),
+        ]
+    # The recorder and the episode monitor, as in the simulated project: the same streams, the real camera's size.
+    if features["recorder"] and project.get("session_dir"):
+        from dimos.imitation.collection.episode_monitor import EpisodeMonitorModule
+        from tulipulation.recorder import bench_recorder
+
+        parts = [
+            bench_recorder(
+                [*arm.arm_joints, arm.gripper_joint],
+                Path(project["session_dir"]),
+                robot_type=arm.robot_type,
+                cameras=1 if has_camera else 0,
+                picture_shape=(720, 1280, 3),
+                action_stream="arm_position_command",
+            ),
+            EpisodeMonitorModule.blueprint(instance_name="episodes", task=project.get("task") or "Task"),
+            *parts,
+        ]
+    # as DimOS's arm_remaps: the connection's command stream and the coordinator's joint state
+    remappings = [
+        (connection_class, "position_command", "arm_position_command"),
+        (DamiaoTwistCoordinator, "arm_joint_state", "joint_state"),
+    ]
+    return autoconnect(*parts).remappings(remappings).global_config(n_workers=6)
+
+
 def build(project: dict[str, Any]) -> Blueprint:
-    """The simulated bench for `project` (see tulipulation.project for its fields)."""
+    """The bench for `project` (see tulipulation.project for its fields): simulated, unless this launch was
+    confirmed for real hardware in the page (`real_request`)."""
+    asked = real_request(project)
+    if asked is not None:
+        return build_real(project, asked)
     os.environ.setdefault("MUJOCO_GL", "egl")
     bench.build_tag()
     features = {**DEFAULT_FEATURES, **(project.get("features") or {})}
+    # A check on a machine with a GPU can ask for a run that behaves as one without: the models on the CPU and the
+    # pictures drawn in software (the workers started from here inherit this environment).
+    if (features.get("software_sim") or {}).get("cpu_only"):
+        os.environ["CUDA_VISIBLE_DEVICES"] = ""
+        if (features.get("software_sim") or {}).get("gl"):
+            os.environ["MUJOCO_GL"] = str(features["software_sim"]["gl"])
     arm = arms.spec(project.get("arm") or "b601")
     cameras = mounts.resolve(arm.arm, list(project.get("cameras") or []))
     tasks = [
@@ -105,6 +287,7 @@ def build(project: dict[str, Any]) -> Blueprint:
             dof=len(arm.arm_joints),
             camera_name=bench.CAMERA_NAMES[0],
             extra_cameras=[bench.CAMERA_NAMES[i] for i in range(1, len(cameras))],
+            software=features.get("software_sim") or None,   # the no-GPU mode asked for this run (else the environment decides)
             enable_color=bool(cameras),
             enable_depth=bool(cameras),
             fps=30,  # DimOS's dataset preparation wants 30 Hz pictures
@@ -151,14 +334,16 @@ def build(project: dict[str, Any]) -> Blueprint:
     # the mount's numbers are where the camera is, so the project sees with them until a calibration replaces them.
     # Real hardware always needs the calibration.
     sees = bool(features["perception"] and cameras and (calibrated or project.get("trust_mount")))
-    seeing = project.get("perception") or {}
+    seen_with = project.get("perception") or {}
+    # ... and until then DimOS's scene registration still says what is in the picture (below)
+    picture = bool(features["perception"] and cameras and not sees)
     if cameras:
         from tulipulation.preview import PicturePreview
 
         # JPEG copies of the camera pictures for the page (preview.py)
         parts.append(PicturePreview.blueprint())
     if sees:
-        from dimos.manipulation.grasping.heuristic_grasp import HeuristicGraspModule
+        from tulipulation.standing_grasp import StandingGrasp
         from dimos.manipulation.pick_and_place_module import PickAndPlaceModule
         from dimos.perception.experimental.object_scene_registration import (
             ObjectSceneRegistrationModule,
@@ -173,24 +358,45 @@ def build(project: dict[str, Any]) -> Blueprint:
             SceneFacts.blueprint(),
             PickAndPlaceModule.blueprint(planning_frame="world", robot=arm.model),
             # DimOS's stock grasp provider, aimed with the arm's gripper measurements.
-            HeuristicGraspModule.blueprint(**arm.grasp_aim),
-            # DimOS's simulation settings (dimos/robot/manipulators/xarm/blueprints/grasp.py).
+            # DimOS's heuristic grasp provider, told what the object stands on (standing_grasp.py says why).
+            StandingGrasp.blueprint(instance_name="HeuristicGraspModule", **arm.grasp_aim),
+            # DimOS's scene registration, with the project's detector (seeing.py: the default is DimOS's own
+            # setting for a simulated grasp bench, dimos/robot/manipulators/xarm/blueprints/grasp.py).
             ObjectSceneRegistrationModule.blueprint(
                 target_frame="world",
-                **({"prompt_mode": seeing["prompt_mode"]} if seeing.get("prompt_mode") else {}),
-                detector_backend=seeing.get("detector") or "owlv2",
-                segmentation_backend=seeing.get("segmenter") or "yolo",
-                detector_confidence=float(seeing.get("detector_confidence") or 0.07),
-                segmentation_confidence=float(seeing.get("segmentation_confidence") or 0.05),
+                **seeing.module_settings(seen_with),
                 distance_threshold=0.05,
                 detect_on_request=True,
                 # DimOS's own filter: nothing whose centre is further than this from the arm's base is an object.
                 # At confidence 0.07 the detector sometimes boxes the whole picture as "cube" (a "cube" 2.7 m wide,
                 # centred 0.9 m away under the table), and the agent then sees two cubes and asks which one.
-                max_distance=float(seeing.get("max_distance") or 0.8),
+                max_distance=float(seen_with.get("max_distance") or 0.8),
                 min_detections_for_permanent=1,
             ),
         ]
+    elif picture:
+        # A camera whose place on the arm is not known (not calibrated, and the mount is not taken for it): the same
+        # stock module with the same detector, in the camera's own frame, which needs no transform. Its own skill
+        # `detect` then names what is in the picture. Without a place in the world there is nothing to pick by, so
+        # the pick skills, the grasp provider and the positions skill stay out.
+        from dimos.perception.experimental.object_scene_registration import (
+            ObjectSceneRegistrationModule,
+        )
+
+        from tulipulation.scene_facts import PictureFacts
+
+        # what the look found, counted by name, without what is not a thing on the table (scene_facts.py)
+        parts.append(PictureFacts.blueprint())
+        parts.append(
+            ObjectSceneRegistrationModule.blueprint(
+                target_frame=f"{bench.CAMERA_NAMES[0]}_color_optical_frame",
+                **seeing.module_settings(seen_with),
+                distance_threshold=0.05,
+                detect_on_request=True,
+                max_distance=1.5,   # from the camera here: the bench is within a metre of it
+                min_detections_for_permanent=1,
+            )
+        )
     if features["agent"] and os.environ.get("OPENAI_API_KEY"):
         # As DimOS's own agentic manipulation blueprints: the MCP server exposes every skill of the
         # blueprint, the agent uses them; `dimos humancli` (and the app's chat) talk to that agent.
@@ -201,7 +407,7 @@ def build(project: dict[str, Any]) -> Blueprint:
 
         parts += [
             McpServer.blueprint(port=MCP_PORT),
-            Agent.blueprint(system_prompt=system_prompt(arm, sees=sees, cameras=len(cameras), watch=bool(features.get("watch")))),
+            Agent.blueprint(system_prompt=system_prompt(arm, sees=sees, cameras=len(cameras), watch=bool(features.get("watch")), picture=picture, look_for=seeing.prompts(seen_with))),
             AgentChat.blueprint(objects={name: entry["label"] for name, entry in bench.CATALOG.items()}, bin_inner=[list(bench.BIN_INNER[0]), list(bench.BIN_INNER[1])]),
         ]
         if features.get("watch") and cameras:

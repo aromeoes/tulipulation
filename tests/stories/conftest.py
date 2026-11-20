@@ -98,21 +98,39 @@ class Dimos:
             out[t["child_frame_id"]] = [tr["x"], tr["y"], tr["z"], ro["x"], ro["y"], ro["z"], ro["w"]]
         return out
 
-    def camera_pose(self, frame: str = "wrist_camera_truth_optical_frame") -> tuple[list[float], list[float]]:
+    def camera_pose(self, frame: str = "wrist_camera_truth_optical_frame", settle: bool = True) -> tuple[list[float], list[float]]:
         """A camera where the simulator has it (its truth frame), from tf: ([x, y, z], [qx, qy, qz, qw]).
 
         The wrist camera rides on the hand. Frames named *_color_optical_frame are where the project believes the
-        camera is (its mount or calibration) and may hang on the hand; the truth frames are always in the world."""
+        camera is (its mount or calibration) and may hang on the hand; the truth frames are always in the world.
+        The simulator sends this frame with each camera picture, which without a GPU is 2 to 5 times a second: with
+        `settle` (the default) the pose is read until two readings in a row agree, so that it is the pose after a
+        movement and not the last picture taken during it. Read with settle=False while something moves."""
         frame = frame.replace("_color_optical_frame", "_truth_optical_frame")
-        end = time.time() + 8
-        while time.time() < end:
-            for t in self.peek("tf")["transforms"]:
-                if t["child_frame_id"] == frame:
-                    tr, ro = t["translation"], t["rotation"]
-                    return [tr["x"], tr["y"], tr["z"]], [ro["x"], ro["y"], ro["z"], ro["w"]]
-        raise RuntimeError(f"no tf for {frame}")
+
+        def read() -> tuple[list[float], list[float]]:
+            # the stream also carries the app's own camera frames 30 times a second: at 5 pictures a second the
+            # simulator's frame is one message in seven, so this looks for a good while
+            end = time.time() + 25
+            while time.time() < end:
+                for t in self.peek("tf")["transforms"]:
+                    if t["child_frame_id"] == frame:
+                        tr, ro = t["translation"], t["rotation"]
+                        return [tr["x"], tr["y"], tr["z"]], [ro["x"], ro["y"], ro["z"], ro["w"]]
+            raise RuntimeError(f"no tf for {frame}")
+
+        pose = read()
+        end = time.time() + 3.0
+        while settle and time.time() < end:
+            time.sleep(0.55)
+            again = read()
+            if math.dist(pose[0], again[0]) < 2e-5 and max(abs(a - b) for a, b in zip(pose[1], again[1])) < 2e-5:
+                return again
+            pose = again
+        return pose
 
     def stop(self) -> None:
+        refuse_if_real()
         call("POST", "gateways/dimos/active/stop", {})
 
     def clear_estop(self) -> None:
@@ -163,13 +181,87 @@ def story_project() -> dict:
     return api("POST", "projects", {"name": PROJECT_NAME, "task": "Put the block in the bin", "arm": "b601", "cameras": [{"type": "oak"}]})
 
 
+#: DimOS's connection modules that drive real hardware. A run with one of them is a person's, at the arm.
+REAL_CONNECTIONS = {"B601DMConnection"}
+
+
+def real_run() -> str | None:
+    """The class of a real-hardware connection in the running project, if there is one."""
+    try:
+        modules = call("GET", "gateways/dimos/active/modules").get("modules", [])
+    except Exception:
+        return None
+    return next((m["class"] for m in modules if m.get("class") in REAL_CONNECTIONS), None)
+
+
+def serial_ports_held() -> list[tuple[int, str]]:
+    """Serial device nodes the running project's processes have open (read from /proc: nothing is opened)."""
+    import subprocess
+
+    try:
+        root = call("GET", "gateways/dimos/active").get("pid")
+    except Exception:
+        return []
+    if not root:
+        return []
+    listing = subprocess.run(["ps", "-eo", "pid,ppid"], capture_output=True, text=True).stdout.split("\n")[1:]
+    parents = {int(a): int(b) for a, b in (line.split() for line in listing if line.strip())}
+
+    def under(pid: int) -> bool:
+        seen = set()
+        while pid in parents and pid not in seen:
+            if pid == root:
+                return True
+            seen.add(pid)
+            pid = parents[pid]
+        return pid == root
+
+    held = []
+    for pid in [p for p in parents if under(p)]:
+        try:
+            for fd in os.listdir(f"/proc/{pid}/fd"):
+                try:
+                    target = os.readlink(f"/proc/{pid}/fd/{fd}")
+                except OSError:
+                    continue
+                if "/ttyACM" in target or "/ttyUSB" in target or "/dev/serial" in target:
+                    held.append((pid, target))
+        except OSError:
+            continue
+    return held
+
+
+def refuse_if_real() -> None:
+    """The checks never stop, restart or command a run that has a real arm: stopping it switches the motors off
+    and the arm drops. They end at once instead."""
+    found = real_run()
+    if found:
+        pytest.exit(f"The running project is connected to a real arm ({found}). The checks do not touch it: nothing was stopped or started.", returncode=3)
+
+
 @pytest.fixture(scope="session")
 def dimos() -> Dimos:
     try:
         call("GET", "healthz", timeout=5)
     except Exception as error:  # pragma: no cover
         pytest.exit(f"Tulipulation's Desktop is not running on {DESKTOP} (desktop/run.sh start): {error}")
+    refuse_if_real()
     return Dimos()
+
+
+@pytest.fixture(autouse=True)
+def _simulated_runs_only(request):
+    """Before a check: no real arm in the run (else the whole session ends without touching it). After a check:
+    whatever it launched is simulated: no real connection module, and no process of the run has a serial port open."""
+    if "dimos" not in request.fixturenames:
+        yield
+        return
+    refuse_if_real()
+    yield
+    found = real_run()
+    assert found is None, f"a check left a run with a real-hardware connection ({found})"
+    held = serial_ports_held()
+    assert not held, f"the simulated run has a serial port open: {held}"
 
 
 @pytest.fixture(scope="session")
@@ -229,6 +321,7 @@ def _tidy_projects(request):
         active = call("GET", "gateways/dimos/active")
         running = api("GET", "active").get("id") if active.get("running") or (active.get("launch") or {}).get("phase") == "starting" else None
         if running in {p["id"] for p in made}:
+            refuse_if_real()
             call("POST", "gateways/dimos/active/stop", {})
             wait_until(lambda: not call("GET", "gateways/dimos/active").get("running"), 60, "the check's own project to stop")
         for project in made:
@@ -249,6 +342,16 @@ def _story_of_the_check(request):
     story()
 
 
+def in_simulation(page: Page) -> bool:
+    """After a project was clicked or created: where its arm is plugged in the app asks "Simulation" or "Real
+    hardware". The checks always answer Simulation (they never connect to an arm). True if it asked."""
+    page.pump(0.5)
+    if page.js("!document.getElementById('modeask').hidden"):
+        page.click("#mode-sim")
+        return True
+    return False
+
+
 def open_project(page: Page, dimos: Dimos, project: dict, timeout: float = 300) -> None:
     """Open a project through the page (Open project -> its row) unless it is the one running."""
     page.wait_js("!!window.tulip", 30)
@@ -264,6 +367,7 @@ def open_project(page: Page, dimos: Dimos, project: dict, timeout: float = 300) 
         page.click("#tab-open")
         page.wait_js(f"!!document.querySelector('[data-project=\"{project['id']}\"]')", 20)
         page.click(f'[data-project="{project["id"]}"]')
+        in_simulation(page)
     waiting = not page.js("!!tulip.ready")
     if waiting:
         page.pump(2.0)   # the progress is seen starting...

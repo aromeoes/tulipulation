@@ -81,12 +81,21 @@ def main() -> int:
         print("phase", launch.get("phase"), "error", launch.get("error"))
         print(clean(launch.get("output") or "")[-int(args[0]) if args else -2000:])
     elif cmd == "launch":
+        real = [m["class"] for m in call("GET", "gateways/dimos/active/modules").get("modules", []) if m.get("class") in ("B601DMConnection",)]
+        if real:
+            print(f"refused: the running project is connected to a real arm ({real[0]}).")
+            return 3
         config = json.loads(args[0]) if args else {"global": {"viewer": "none", "simulation": "mujoco"}}
         print(json.dumps(call("POST", "apps/@launcher/launch", {"blueprint": "tulipulation.project", "config": config}))[:400])
         return 0 if wait_running() else 1
     elif cmd == "wait":
         return 0 if wait_running(float(args[0]) if args else 240) else 1
     elif cmd == "stop":
+        # never from here when a real arm is connected: stopping switches its motors off and the arm drops
+        real = [m["class"] for m in call("GET", "gateways/dimos/active/modules").get("modules", []) if m.get("class") in ("B601DMConnection",)]
+        if real:
+            print(f"refused: the running project is connected to a real arm ({real[0]}). Stop it from the page, at the arm.")
+            return 3
         print(call("POST", "gateways/dimos/active/stop", {}))
     elif cmd == "modules":
         for module in call("GET", "gateways/dimos/active/modules").get("modules", []):

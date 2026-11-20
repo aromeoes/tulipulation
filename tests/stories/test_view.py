@@ -185,3 +185,33 @@ def test_pictures_arrive_as_jpeg(page, dimos, cameras):
     assert not any(measured["raw"]), "the page fell back to raw pictures"
     assert all(rate >= 6 for rate in measured["pictures_per_s"][:cameras]), measured
     assert page.js("(() => { const c = document.getElementById('camcv0'); return [c.width, c.height] })()") == [640, 480]
+
+
+def test_camera_panel_header_never_shows_a_cut_name(bench):
+    """Narrow, the camera panel's header drops the note beside its title in steps (the bracket, then the camera's
+    name); it never shows a name cut to "OA…". The whole text stays in the header's tooltip."""
+    page = bench
+    page.wait_js("tulip.ready && !!document.getElementById('camsub0')", 60)
+    seen = {}
+    try:
+        for width in (460, 330, 300, 260, 230, 200):   # 200 px is the narrowest a column can be made
+            page.js(f"document.getElementById('camsub0').parentNode.style.width = '{width}px'")
+            page.pump(0.35)
+            state = page.js("(() => { const s = document.getElementById('camsub0'), t = document.getElementById('camt0'); return {sub: s.hidden ? '' : s.textContent, subCut: !s.hidden && s.scrollWidth > s.clientWidth + 0.5, title: t.textContent, full: t.dataset.full, titleCut: t.scrollWidth > t.clientWidth + 0.5, tip: s.parentNode.title} })()")
+            seen[width] = state
+            assert state["sub"] in ("OAK-D S2 (simulated)", "OAK-D S2", ""), state
+            assert not state["subCut"], f"at {width} px the note is cut: {state}"
+            assert state["title"] in ("Wrist camera", "Wrist") and state["tip"] == "Wrist camera · OAK-D S2 (simulated)", state
+            assert not state["titleCut"], f"at {width} px the title is cut: {state}"
+            assert state["title"] == "Wrist camera" or state["sub"] == "", state   # the title is shortened last
+        # it shows as much as fits: everything when wide, less and less after
+        assert seen[460]["sub"] == "OAK-D S2 (simulated)" and seen[200]["sub"] == "" and all(s["full"] == "Wrist camera" for s in seen.values())
+        assert any(s["sub"] == "OAK-D S2" for s in seen.values()), seen
+        order = [len(seen[w]["sub"]) for w in sorted(seen, reverse=True)]
+        assert order == sorted(order, reverse=True), seen
+        page.js("document.getElementById('camsub0').parentNode.style.width = '230px'")
+        page.pump(0.3)
+        page.shot(SCREENS / "camera-header-narrow.png")
+    finally:
+        page.js("document.getElementById('camsub0').parentNode.style.width = ''")
+        page.pump(0.3)

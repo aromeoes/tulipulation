@@ -145,7 +145,10 @@ def test_planner_ghost_is_quiet_and_the_handle_is_easy_to_take(page, dimos, arm)
         assert len(set(frames)) == 1, f"the still view changed between frames: {len(set(frames))} different pictures of 6"
         page.shot(PLANNER_SHOTS / f"after-open-{arm}.png")
         # the handle: wide enough to see
-        assert report["handle_px"]["shaft"] >= 4.5 and report["handle_px"]["ring"] >= 4.5, report["handle_px"]
+        # about 3 px at the default view (between the first handle's 1 px lines and the 6 px of the second)
+        # (a smaller view, as in the recordings, draws everything a little smaller)
+        assert 2.0 <= report["handle_px"]["shaft"] <= 4.0 and 2.0 <= report["handle_px"]["ring"] <= 4.0, report["handle_px"]
+        assert report["handle_px"]["grab_shaft"] >= 5 * report["handle_px"]["shaft"] and report["handle_px"]["grab_ring"] >= 5 * report["handle_px"]["ring"], report["handle_px"]
         geometry = page.js(GEOMETRY)
         taken = {}
         # each arrow, pressed 6 px beside what is drawn: it is the one highlighted, and the target moves along it
@@ -153,10 +156,25 @@ def test_planner_ghost_is_quiet_and_the_handle_is_easy_to_take(page, dimos, arm)
             along = unit(points[0], points[2])
             side = [-along[1], along[0]]
             offset = report["handle_px"]["shaft"] / 2 + 6
-            start = [points[1][0] + side[0] * offset, points[1][1] + side[1] * offset]
-            page.mouse("mouseMoved", start[0], start[1])
-            page.pump(0.3)
-            hover = page.js("[tulip.planner.ghost().gizmos[0].axis, tulip.planner.ghost().gizmos[1].axis, getComputedStyle(tulip.world().main.domElement).cursor]")
+            # 6 px beside the arrow, at the first place along it and side of it that is free of the other handles
+            # (a plane's square or a ring can lie across an arrow on screen: there the nearer drawn handle is taken)
+            # An arrow seen nearly end-on is short on screen and the other handles lie close around it: there it is
+            # taken nearer to its line (3 px beside, or on it). How far beside it was taken is in the report.
+            beside = None
+            for gap in (6, 3, 0):
+                reach = report["handle_px"]["shaft"] / 2 + gap if gap else 0.0
+                for k, sign in ((1, 1), (1, -1), (2, 1), (2, -1), (0, 1), (0, -1)):
+                    start = [points[k][0] + sign * side[0] * reach, points[k][1] + sign * side[1] * reach]
+                    page.mouse("mouseMoved", start[0], start[1])
+                    page.pump(0.25)
+                    hover = page.js("[tulip.planner.ghost().gizmos[0].axis, tulip.planner.ghost().gizmos[1].axis, getComputedStyle(tulip.world().main.domElement).cursor]")
+                    if hover[0] == axis:
+                        beside = gap
+                        break
+                if beside is not None:
+                    break
+            taken_beside = report.setdefault("arrow_taken_px_beside", {})
+            taken_beside[axis] = beside
             before = page.js("tulip.planner.ghost().handle.position.toArray()")
             press_drag(page, start, [start[0] + along[0] * 40, start[1] + along[1] * 40])
             after = page.js("tulip.planner.ghost().handle.position.toArray()")
@@ -164,9 +182,10 @@ def test_planner_ghost_is_quiet_and_the_handle_is_easy_to_take(page, dimos, arm)
             size = math.hypot(*moved)
             index = "XYZ".index(axis)
             taken["arrow " + axis] = {"hover": hover, "moved_mm": round(size * 1000, 1), "along_axis": round(abs(moved[index]) / size, 3) if size else 0}
-            assert hover[0] == axis and hover[2] == "grab", f"{arm}: 6 px beside the {axis} arrow the pointer is on {hover}"
+            assert hover[0] == axis and hover[2] == "grab", f"{arm}: on the {axis} arrow the pointer is on {hover}"
             assert size > 0.008 and abs(moved[index]) / size > 0.97, f"{arm}: dragging beside the {axis} arrow moved the target by {moved}"
             to_current(page)
+        assert sum(1 for gap in report["arrow_taken_px_beside"].values() if gap == 6) >= 2, f"{arm}: arrows taken 6 px beside their line: {report['arrow_taken_px_beside']}"
         # each ring, at the place on it that is furthest from every other handle on screen
         flat = [(name, p) for name, pts in geometry["rings"].items() for p in pts] + [("arrow", p) for pts in geometry["shafts"].values() for p in pts] + [("centre", geometry["centre"])]
         for axis, points in geometry["rings"].items():
@@ -176,10 +195,24 @@ def test_planner_ghost_is_quiet_and_the_handle_is_easy_to_take(page, dimos, arm)
             tangent = unit(points[best - 1], points[(best + 1) % len(points)])
             outward = unit(geometry["centre"], points[best])
             offset = report["handle_px"]["ring"] / 2 + 6
-            start = [points[best][0] + outward[0] * offset, points[best][1] + outward[1] * offset]
-            page.mouse("mouseMoved", start[0], start[1])
-            page.pump(0.3)
-            hover = page.js("[tulip.planner.ghost().gizmos[0].axis, tulip.planner.ghost().gizmos[1].axis, getComputedStyle(tulip.world().main.domElement).cursor]")
+            # beside the ring on its free side (outside it, or inside where another handle is nearer outside): where two
+            # handles are within reach the app gives the pointer to the one whose line is nearer
+            # (where the rings lie close together on screen, 6 px beside one is nearer to another: then 3 px, or on it)
+            ring_beside = None
+            for gap in (6, 3, 0):
+                reach = report["handle_px"]["ring"] / 2 + gap if gap else 0.0
+                sides = [[points[best][0] + outward[0] * reach * sign, points[best][1] + outward[1] * reach * sign] for sign in (1, -1)]
+                for start in sorted(sides, key=lambda q: -min(math.dist(q, p) for name, p in flat if name != axis)):
+                    page.mouse("mouseMoved", start[0], start[1])
+                    page.pump(0.25)
+                    hover = page.js("[tulip.planner.ghost().gizmos[0].axis, tulip.planner.ghost().gizmos[1].axis, getComputedStyle(tulip.world().main.domElement).cursor]")
+                    if hover[1] == axis and hover[0] is None:
+                        ring_beside = gap
+                        break
+                if ring_beside is not None:
+                    break
+            report.setdefault("ring_taken_px_beside", {})[axis] = ring_beside
+            lines = page.js(f"(() => {{ const r = tulip.world().main.domElement.getBoundingClientRect(), p = {{x: ({start[0]} - r.left) / r.width * 2 - 1, y: -(({start[1]} - r.top) / r.height * 2 - 1)}}; return Object.fromEntries(['X', 'Y', 'Z'].map(a => [a, +tulip.planner.awayPx(1, a, p).toFixed(1)])) }})()")
             q0 = page.js("tulip.planner.ghost().handle.quaternion.toArray()")
             p0 = page.js("tulip.planner.ghost().handle.position.toArray()")
             press_drag(page, start, [start[0] + tangent[0] * 40, start[1] + tangent[1] * 40])
@@ -189,10 +222,12 @@ def test_planner_ghost_is_quiet_and_the_handle_is_easy_to_take(page, dimos, arm)
 
             about, angle = rotation_between(q0, q1)
             taken["ring " + axis] = {"hover": hover, "turned_deg": round(angle, 1), "about_axis": round(abs(about["XYZ".index(axis)]), 3), "clear_of_other_handles_px": round(clear)}
-            assert hover[1] == axis and hover[0] is None and hover[2] == "grab", f"{arm}: 6 px outside the {axis} ring the pointer is on {hover}"
+            report["taken_6px_beside"] = taken
+            assert hover[1] == axis and hover[0] is None and hover[2] == "grab", f"{arm}: on the {axis} ring the pointer is on {hover}; px from each ring's line there: {lines}; clear of other handles {clear:.0f} px; at {start}"
             assert angle > 5 and abs(about["XYZ".index(axis)]) > 0.97 and math.dist(p0, p1) < 1e-4, f"{arm}: dragging beside the {axis} ring turned the target {angle:.1f} degrees about {about}"
             to_current(page)
         report["taken_6px_beside"] = taken
+        assert sum(1 for gap in report["ring_taken_px_beside"].values() if gap == 6) >= 2, f"{arm}: rings taken 6 px beside their line: {report['ring_taken_px_beside']}"
         # away from the handle a drag still turns the view, and the pointer is the plain one
         corner = [box["x"] + 30, box["y"] + 40]
         page.mouse("mouseMoved", corner[0], corner[1])

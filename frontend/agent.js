@@ -10,13 +10,18 @@
     C.agentBusy = b; $('agent-state').textContent = b ? 'working' : 'idle'; $('say-in').placeholder = b ? 'The agent is working…' : 'Ask or tell the robot';
     if (!C.replay) { $('owner').classList.toggle('busy', b); $('owner-txt').textContent = b ? 'The agent has the arm. E-STOP halts it.' : 'You have the arm'; }
   }
-  // The suggestions. Those that need the agent to see are off, with the reason, while the run has no scan and pick skills.
-  var SEEING = ['What do you see?', 'Pick up the block', 'Put it in the bin'], BLIND = ['Where is the arm?', 'Go home', 'Open the gripper'];
+  // The suggestions. What needs to know where things are (the pick and place skills) is off, with the reason, while the
+  // run has no such skills; asking what is in the picture works whenever DimOS's scene registration is in the run.
+  var BLIND = ['Where is the arm?', 'Go home', 'Open the gripper'];
+  function seeing() { var words = (C.proj && C.proj.perception && C.proj.perception.prompts) || []; return ['What do you see?', 'Pick up the ' + (words[0] || 'block'), 'Put it in the bin']; }
   function suggest() {
-    var sees = !!tulip.mods().pick, why = (tulip.sight && tulip.sight.why) || 'The agent cannot see in this run';
+    var places = !!tulip.mods().pick, picture = places || !!tulip.mods().scene, why = (tulip.sight && tulip.sight.why) || 'The agent cannot see in this run';
     $('sugg').innerHTML = '';
-    SEEING.forEach(function (t) { var b = el('button', 'chip', t); b.type = 'button'; b.dataset.sight = '1'; b.disabled = !sees; b.title = sees ? '' : why + ': the agent cannot see yet'; b.addEventListener('click', function () { ask(t); }); $('sugg').appendChild(b); });
-    if (!sees) BLIND.forEach(function (t) { var b = el('button', 'chip', t); b.type = 'button'; b.addEventListener('click', function () { ask(t); }); $('sugg').appendChild(b); });
+    seeing().forEach(function (t, i) {
+      var on = i === 0 ? picture : places, b = el('button', 'chip', t); b.type = 'button'; b.dataset.sight = '1'; b.disabled = !on;
+      b.title = on ? '' : why + (picture ? ': the agent sees the picture, but not where things are' : ': the agent cannot see yet'); b.addEventListener('click', function () { ask(t); }); $('sugg').appendChild(b);
+    });
+    if (!places) BLIND.forEach(function (t) { var b = el('button', 'chip', t); b.type = 'button'; b.addEventListener('click', function () { ask(t); }); $('sugg').appendChild(b); });
   }
   tulip.agentChips = function () { if (tulip.mods().agent) suggest(); };
   function fmtArgs(a) { if (a == null) return ''; if (typeof a === 'string') { try { a = JSON.parse(a); } catch (e) { return a; } } return Object.keys(a).map(function (k) { return k + '=' + JSON.stringify(a[k]); }).join(', '); }

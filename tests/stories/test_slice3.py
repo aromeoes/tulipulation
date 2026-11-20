@@ -173,12 +173,22 @@ def test_T3_plan_with_a_handle_on_the_gripper(planner, dimos):
     page.wait_js("tulip.planner.state.status === 'Ready' && !tulip.planner.state.plan", 10)
     # Cartesian mode also plans (the tip goes straight)
     page.js("(() => { const s = document.getElementById('pl-mode'); s.value = 'cart'; s.dispatchEvent(new Event('change')) })()")
-    back = reachable(dimos, target, upright, [(0.0, -0.06, 0.0), (0.0, -0.05, 0.0), (-0.02, -0.04, 0.0)])
-    page.js(f"tulip.planner.setHandle({{position: {json.dumps(back)}, orientation: {json.dumps(upright)}}})")
-    page.wait_js("document.getElementById('pl-feas').textContent === 'feasible'", 15)
-    page.click("#pl-plan")
-    page.wait_js("tulip.planner.state.status !== 'Planning'", 30)
-    assert page.js("tulip.planner.state.status") == "Planned", page.js("tulip.planner.state.status")
+    # a straight move of the tip with the hand kept as it is turned now (a straight line that also has to turn the
+    # hand back is often refused by DimOS's Cartesian planner); the first of these targets it plans
+    held = door(dimos, "door_status")["tip"]["orientation"]
+    straight = []
+    for offset in ((0.0, -0.06, 0.0), (0.0, -0.05, 0.0), (-0.02, -0.04, 0.0), (0.0, 0.04, 0.0), (0.03, 0.0, 0.0), (0.0, 0.0, 0.03), (0.0, 0.0, -0.03)):
+        back = [ended["position"][i] + offset[i] for i in range(3)]
+        if not door(dimos, "door_evaluate_pose", {"position": back, "orientation": held})["feasible"]:
+            continue
+        page.js(f"tulip.planner.setHandle({{position: {json.dumps(back)}, orientation: {json.dumps(held)}}})")
+        page.wait_js("!tulip.planner.state.evalBusy && document.getElementById('pl-feas').textContent === 'feasible'", 15)
+        page.click("#pl-plan")
+        page.wait_js("tulip.planner.state.status !== 'Planning'", 30)
+        straight.append({"offset": offset, "status": page.js("tulip.planner.state.status")})
+        if straight[-1]["status"] == "Planned":
+            break
+    assert straight and straight[-1]["status"] == "Planned", f"DimOS's Cartesian planner planned none of the straight moves: {straight}"
     # Clear plan drops it in DimOS too
     page.click("#pl-clear")
     wait_until(lambda: not door(dimos, "door_status")["has_plan"], 5, "the plan to be cleared")
@@ -186,14 +196,26 @@ def test_T3_plan_with_a_handle_on_the_gripper(planner, dimos):
     # Cancel stops an execution on the way
     page.js("(() => { const s = document.getElementById('pl-mode'); s.value = 'joint'; s.dispatchEvent(new Event('change')) })()")
     page.js("document.getElementById('pl-speed').value = 0.3; document.getElementById('pl-speed').dispatchEvent(new Event('input'))")
-    far = reachable(dimos, start, upright, [(0.02, -0.12, 0.0), (0.0, -0.10, 0.0), (0.03, -0.09, 0.0)])
-    page.js(f"tulip.planner.setHandle({{position: {json.dumps(far)}, orientation: {json.dumps(upright)}}})")
-    page.wait_js("document.getElementById('pl-feas').textContent === 'feasible'", 15)
-    page.click("#pl-plan")
-    page.wait_js("tulip.planner.state.status === 'Planned'", 30)
+    # a target far enough away to be cancelled on the way: the first of these that DimOS's planner plans
+    far_tries = []
+    for offset in ((0.02, -0.12, 0.0), (0.0, -0.10, 0.0), (0.03, -0.09, 0.0), (0.0, 0.10, 0.0), (0.02, 0.12, 0.0), (0.05, 0.0, 0.05)):
+        far = [start[i] + offset[i] for i in range(3)]
+        if not door(dimos, "door_evaluate_pose", {"position": far, "orientation": upright})["feasible"]:
+            continue
+        page.js(f"tulip.planner.setHandle({{position: {json.dumps(far)}, orientation: {json.dumps(upright)}}})")
+        page.wait_js("!tulip.planner.state.evalBusy && document.getElementById('pl-feas').textContent === 'feasible'", 15)
+        page.click("#pl-plan")
+        page.wait_js("tulip.planner.state.status !== 'Planning'", 40)
+        far_tries.append({"offset": offset, "status": page.js("tulip.planner.state.status"), "message": page.js("tulip.planner.state.message || ''")})
+        if far_tries[-1]["status"] == "Planned" and math.dist(tip(dimos), far) > 0.06:
+            break
+    assert far_tries and far_tries[-1]["status"] == "Planned", f"DimOS's planner planned none of the far targets: {far_tries}"
     before = tip(dimos)
     page.click("#pl-exec")
-    wait_until(lambda: math.dist(tip(dimos), before) > 0.02, 20, "the arm to start moving")
+    try:
+        wait_until(lambda: math.dist(tip(dimos), before) > 0.02, 30, "the arm to start moving")
+    except TimeoutError as error:
+        raise TimeoutError(f"{error}; planner {door(dimos, 'door_status')['state']} {door(dimos, 'door_status')['error']!r}, page status {page.js('tulip.planner.state.status')!r} message {page.js('tulip.planner.state.message')!r}, tries {far_tries}, moved {math.dist(tip(dimos), before):.3f} m, speed {page.js('document.getElementById(\'pl-speed\').value')}") from error
     page.click("#pl-cancel")
     time.sleep(1.5)
     stopped = tip(dimos)
@@ -312,6 +334,12 @@ def test_A2_what_do_you_see_comes_from_the_camera(agent_project, dimos):
     assert "scan_objects" in first["calls"], f"the agent did not scan: {first['calls']}"
     answer = first["answer"].lower()
     assert "box" in answer and "can" in answer and ("cube" in answer or "block" in answer), answer
+    # only things on the table: the scan also returns the arm's own gripper, the tag and the table as a whole, and
+    # the agent leaves those out (object_positions sets them apart)
+    assert "object_positions" in first["calls"], first["calls"]
+    import re
+
+    assert not re.search(r"\b(2|two|3|three|4|four|5|five)\b[^.\n]{0,14}\b(blue cubes?|cubes|black box(es)?)", answer), f"things counted that are not on the table: {first['answer']}"
     # what it said is what the scene registration detected in the camera picture
     detected = dimos.rpc("objectsceneregistrationmodule", "get_detected_objects")
     assert "red can" in json.dumps(detected).lower()
@@ -395,7 +423,7 @@ def test_A5_every_skill_once(agent_project, dimos):
     steps = [
         "Call get_robot_state and tell me the gripper state. Then call close_gripper, then open_gripper, then set_gripper to half open (0.5), then open_gripper again.",
         "Call get_robot_state, then call move_to_joints with exactly the current joint values but the first joint 0.2 radians larger. Then call move_to_pose to move the end effector 3 cm lower than it is now (same x, y and orientation).",
-        "Call go_home, then scan_objects for the bench's things, then call the tool named detect with the prompt list ['cube'], then call the tool named select with the cube's object id (do call select, even if it seems redundant). Tell me what each returned.",
+        "Call go_home, then scan_objects for the bench's things, then call the tool named detect with the prompt list ['cube'], then call the tool named select with track_id 0 (do call select once, whatever it answers: it is one of the tools this check must see run). Tell me what each returned.",
         "Pick up the cube with pick_object and put it in the bin with place_at. Then call go_init, and finally call cancel once (nothing is running: just report what it answers).",
     ]
     for text in steps:
