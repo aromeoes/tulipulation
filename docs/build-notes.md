@@ -55,6 +55,7 @@ $H/dimos/.venv/bin/python -m pytest tests/stories -q -p no:cacheprovider
 |---|---|
 | Recorder | Stock `CollectionModule` (as `BenchRecorder`, with depth, camera info, teleop commands, object poses and tf added as ports) + stock `EpisodeMonitorModule`, format SQLite. It records the whole run into one file: the **session**, under the app's data folder (`sessions/<project>/<time>/recording.db`), removed at the next launch |
 | Record / Discard | The page calls `EpisodeMonitorModule.command("start" / "discard")` |
+| Session size | The server keeps the session to its last minute and under a ceiling of 10 GB, from outside the recorder (`server/session.py`, `docs/session-limit.md`); the folder goes when the project stops |
 | Finish | The page asks the server what `[start, now]` of the session holds (`api/recording/preview`): duration, bytes, and per stream the type, rate and message count |
 | Save | `command("save")`, then the server copies `[start, end]` of every stream into `<recordings>/<project>/<task>--<episode>.db`: same tables and stream registry as the session, two `status` events (start, save) with the episode's own task label. Name, note and task are kept in the project's `episodes.json` |
 | List | From the server (file size, streams, warnings computed at save: missing or slow streams, no joint commands) |
@@ -85,7 +86,7 @@ $H/dimos/.venv/bin/python -m pytest tests/stories -q -p no:cacheprovider
 | 7 | A fresh Desktop home has no Recordings / Controller apps, and its migrations run steps written for a real install ("link dimos-desktop onto PATH", "turn on nix-command") | Desktop 0.2.279 `serve --home` | Checked that `~/.local/bin/dimos-desktop`, `~/.claude/skills`, the systemd units and `~/.dimos/config.yaml` were unchanged after the first start |
 | 8 | `dimos-desktop serve` re-executes itself: the pid of the started process is not the server's | Desktop | `desktop/run.sh` records the pid that listens on the port |
 | 9 | Stopping Desktop leaves its dimos gateway running, and the old gateway keeps its old environment | Desktop (documented) | `desktop/run.sh stop` stops this home's gateway by pid |
-| 11 | The recorder writes about 11 MB/s for as long as the blueprint runs (float depth at 30 Hz, lz4), not only during episodes | `CollectionModule` / `RustRecorder`: no start and stop at runtime, no rate limit per stream | The session file is scratch: episodes are cut out of it, and it is deleted at the next launch. An open workbench still grows by about 40 GB an hour: needs a recorder that can be paused, or depth left out (owner's decision) |
+| 11 | The recorder writes about 11 MB/s for as long as the blueprint runs (float depth at 30 Hz, lz4), not only during episodes | `CollectionModule` / `RustRecorder`: no start and stop at runtime, no rate limit per stream | The session file is scratch: episodes are cut out of it. Since 2026-11-20 the app's server keeps it to the last minute and under a 10 GB ceiling by deleting old rows from outside the recorder, and removes it when the project stops (`docs/session-limit.md`). Upstream would still do well to offer a retention setting and a pause |
 | 12 | `coordinator_joint_command` has no messages until the arm is first commanded; an episode without motion has no actions | coordinator | The save dialog warns ("no joint commands") |
 | 10 | The first launch downloads `mobileclip_blt.ts` (572 MB) into the DimOS checkout's folder | ultralytics, via ObjectSceneRegistrationModule | Left there (git-untracked in the checkout) |
 
@@ -263,3 +264,11 @@ What the new wrist mount of the B601 brought with it, and what was done about it
 | Item | What was there | What it is now | Check |
 |---|---|---|---|
 | The real camera without the arm | The real camera appeared only in the real variant, which the page offers only when the arm's bridge is detected; "mock connection with the real OAK" was a hand-made launch | A third mode, "Camera only": the real variant on DimOS's stock `MockJointConnection` with the OAK driver, asked for by `"real": "camera"`. Offered when the project's wrist camera is detected, started without the held confirmation, never names a port. Band CAMERA ONLY; the agent's notes say that no arm is connected; a relaunch (mount, settings) stays in the mode | `test_real_mode.py::test_S7_...` with the real OAK, video S7 |
+
+## The recording session's ceiling (2026-11-20)
+
+| Item | What was there | What it is now | Check |
+|---|---|---|---|
+| Session size | The recorder's session grew by 11 MB a second for as long as a project ran (10.7 GB in 16 minutes); two forgotten projects filled the server's disk | `server/session.py`: a thread of the app's server deletes rows older than a minute that belong to no episode, from outside the recorder; the file stops growing at about 0.8 GB. Ceiling 10 GB (a setting): an episode is warned of it and ended at 85 % of it. The folder goes when the project stops. `docs/session-limit.md` has the reasoning, the measurements and what depth costs | `test_session_limit.py` (one check without DimOS, one on the simulated bench), `tests/manual/session_growth.py`, `tests/manual/session_holes.py` |
+| The export's schema | Read from the live session's folder | Copied into the project at every save, since the session folder no longer outlives the run | by the export check |
+| Saving late in a long run | The cut read the whole session: 65 s for a 45 s episode after 10 minutes | 1 s: the session is small | measured |

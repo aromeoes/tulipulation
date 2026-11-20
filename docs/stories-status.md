@@ -4,7 +4,8 @@ Checked on the Legion on 2026-11-19 (evening), in simulation (DimOS `desktop-gat
 own home on port 5575), recorded on video (`tests/record/run.py`). The real B601 was run by the owner at the arm
 (connect, E-STOP, jog, Planner); everything a check does with the real variant is on DimOS's mock connection.
 
-The suite has 84 checks (S7, Camera only, was added and recorded on 2026-11-20 with the real OAK). The recorded run was made in two halves (58 and 31 checks) plus reruns: 83 of 89 passed at
+The suite has 86 checks (added on 2026-11-20: S7, Camera only, recorded with the real OAK; and two checks of the
+recording session's ceiling in `test_session_limit.py`, which belong to no story). The recorded run was made in two halves (58 and 31 checks) plus reruns: 83 of 89 passed at
 once. The six that did not, and what was done:
 
 | Check | Why it failed | Then |
