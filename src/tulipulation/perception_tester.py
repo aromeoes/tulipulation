@@ -398,7 +398,9 @@ class ObjectSceneRegistrationModule(StockSceneRegistration):
             return f"No description: {busy}"
         if said.get("error"):
             return f"No description: {said['error']}"
-        return f"{said.get('answer', '')} (described by {said.get('by')})"
+        # a description that cost tokens of its own (the OpenAI path) says how many: the chat adds them to the turn
+        tokens = said.get("tokens")
+        return f"{said.get('answer', '')} (described by {said.get('by')})" + (f" [tokens in={tokens['in']} out={tokens['out']}]" if tokens else "")
 
     @rpc
     def tried(self, job: int) -> dict[str, Any]:
@@ -709,11 +711,11 @@ class ObjectSceneRegistrationModule(StockSceneRegistration):
                 else:
                     why = f"Neither can answer. The local model could not run: {reason} And this project has no API key."
         if who == "openai":
-            answer, names, took, model = self._describe_openai(job, color, question)
-            return {"answer": answer, "offers": words_from(names), "by": f"{model} through the project's OpenAI key", "who": "openai", "why": why, "picture": picture, "describe_ms": took, "gpu": self._gpu()}
+            answer, names, took, model, tokens = self._describe_openai(job, color, question)
+            return {"answer": answer, "offers": words_from(names), "by": f"{model} through the project's OpenAI key", "who": "openai", "why": why, "picture": picture, "describe_ms": took, "gpu": self._gpu(), "tokens": tokens}
         return {"error": why, "who": None, "picture": picture, "gpu": gpu}
 
-    def _describe_openai(self, job: int, color: Image, question: str) -> tuple[str, str, int, str]:
+    def _describe_openai(self, job: int | None, color: Image, question: str) -> tuple[str, str, int, str, dict[str, int] | None]:
         """As DimOS's VLMAgent asks a chat model about an image: its default model, the image as DimOS encodes it."""
         from langchain.chat_models import init_chat_model
         from langchain_core.messages import HumanMessage
@@ -728,7 +730,9 @@ class ObjectSceneRegistrationModule(StockSceneRegistration):
         reply = llm.invoke([HumanMessage(content=[{"type": "text", "text": ask}, *color.agent_encode()])])
         text = reply.content if isinstance(reply.content, str) else str(reply.content)
         answer, _, names = text.partition("THINGS:")
-        return answer.strip(), names.strip(), round((time.time() - began) * 1000), model
+        from tulipulation.turns import usage_of
+
+        return answer.strip(), names.strip(), round((time.time() - began) * 1000), model, usage_of(reply)   # the provider's count of this one call
 
 
 #: The app's scene registration under a name of its own, for code that wants to say which one it means.

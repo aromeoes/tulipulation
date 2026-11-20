@@ -265,7 +265,7 @@
   }
   function renderOpen() {
     var list = $('plist'); list.innerHTML = ''; list.removeAttribute('aria-busy');
-    $('pcount').textContent = PROJECTS.length ? PROJECTS.length + (PROJECTS.length === 1 ? ' project' : ' projects') : '';
+    $('pcount').textContent = PROJECTS.length ? PROJECTS.length + (PROJECTS.length === 1 ? ' project' : ' projects') : '\u00a0';   // never empty: the heading's line keeps its height
     if (PROJECTS.length) { var head = el('div', 'hcols'); head.setAttribute('aria-hidden', 'true'); ['Name', 'Arm', 'Cameras', 'Last used', 'Last run'].forEach(function (t) { head.appendChild(el('span', '', t)); }); list.appendChild(head); }
     if (!PROJECTS.length) list.appendChild(el('div', 'hempty', 'No projects yet. Start a new one above: a project can run in simulation, so nothing needs to be plugged in.'));
     // most recently used first; each row opens its project (and asks where to run it when there is a choice)
@@ -276,7 +276,7 @@
       b.appendChild(el('b', '', p.name));
       b.appendChild(el('span', 'c-arm', armOf(p.arm).name)); b.appendChild(el('span', 'c-cams', cams));
       b.appendChild(el('span', 'c-used', p.opened_at ? ago(p.opened_at) : 'never'));
-      var m = el('span', isCur ? 'c-mode cur' : isRun ? 'c-mode run' : 'c-mode', mode); m.dataset.mode = p.last_mode === 'real' ? 'real' : p.last_mode || ''; b.appendChild(m);
+      var m = el('span', isCur ? 'c-mode cur' : isRun ? 'c-mode run' : 'c-mode', mode); m.dataset.mode = isRun || isCur ? '' : p.last_mode === 'real' ? 'real' : p.last_mode || ''; b.appendChild(m);
       b.title = p.name + ' · ' + armOf(p.arm).name + ' · ' + cams + ' · ' + p.tasks.length + (p.tasks.length === 1 ? ' task' : ' tasks') + ' · ' + (p.episodes || 0) + ((p.episodes || 0) === 1 ? ' episode' : ' episodes');
       b.addEventListener('click', function () { if (isCur) { resetSetupFooter(); $('setup').hidden = true; } else openOther(p); });
       list.appendChild(b);
@@ -520,7 +520,9 @@
   function sameSeeing(a, b) { return a.detector === b.detector; }
   function defaultSeeing() { var d = DETECTORS.filter(function (x) { return x.default; })[0] || DETECTORS[0] || { id: '' }; return { detector: d.id }; }
   var npSeeing = null;
-  function newSeeing() { npSeeing = seeingForm($('np-seeing'), defaultSeeing(), function () {}); }
+  // the form's one optional setting: which detector finds things (the summary line says the choice without opening it)
+  function npNow() { var d = DETECTORS.filter(function (x) { return npSeeing && x.id === npSeeing.value().detector; })[0]; $('np-adv-now').textContent = d ? d.name + (d.default ? ' (DimOS default)' : '') : ''; }
+  function newSeeing() { npSeeing = seeingForm($('np-seeing'), defaultSeeing(), npNow); npNow(); }
   var psetForm = null;
   function openSettings() {
     if (!proj) return; var was = { detector: proj.perception.detector };

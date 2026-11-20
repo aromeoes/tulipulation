@@ -183,7 +183,23 @@ input::placeholder,textarea::placeholder{color:var(--faint)}
 .map span:nth-child(odd){font-family:var(--mono);font-size:12px;color:var(--muted)}
 
 /* agent */
-.chat{flex:1 1 0;min-height:0;overflow:auto;padding:10px 12px;display:flex;flex-direction:column;gap:8px}
+.chat{flex:1 1 0;min-height:0;overflow:auto;padding:10px 12px;display:flex;flex-direction:column;gap:8px;
+  /* a quiet wallpaper of the Dimensional symbol (assets/chat-wallpaper.svg: the supplied artwork, twice, staggered, with
+     clear space, at 5 % of ink). It stays in place while the messages move, and is one small tiled image. */
+  background-color:var(--panel);background-image:url(assets/chat-wallpaper.svg);background-size:132px 92px;background-repeat:repeat;background-attachment:scroll}
+.chat > *{flex:none}   /* a long conversation scrolls; it never squeezes a tool's answer to a line */
+.chat .msg.ai{background-color:var(--panel)}   /* nothing of the wallpaper shows through words */
+.chat .call{background-color:var(--panel);padding:3px 8px;box-shadow:inset 0 0 0 1px var(--line);max-width:100%;overflow-wrap:anywhere}
+.msg .mfig{display:block;margin-top:4px;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+.aline{flex:none;display:flex;align-items:center;gap:8px;min-height:28px;padding:3px 10px;border-top:1px solid var(--line);font-size:12px;color:var(--muted);background:var(--panel)}
+.aline .sp{flex:1}
+.aline .afig{font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.aline .adot{width:7px;height:7px;border-radius:50% !important;background:var(--faint);flex:none}
+.aline[data-state=working] .adot{background:var(--accent);animation:apulse 1.2s ease-in-out infinite}
+.aline[data-state=working] #agent-doing{color:var(--ink)}
+.aline[data-state=stopped] .adot,.aline[data-state=error] .adot{background:var(--stop)}
+@keyframes apulse{50%{opacity:.25}}
+@media (prefers-reduced-motion: reduce){.aline[data-state=working] .adot{animation:none}}
 .msg{max-width:90%;padding:7px 10px;border-radius:9px}
 .msg.me{align-self:flex-end;background:color-mix(in srgb,var(--ink) 11%,var(--panel));color:var(--ink);border-bottom-right-radius:3px}
 .msg.ai{align-self:flex-start;background:transparent;box-shadow:inset 0 0 0 1px var(--line);border-bottom-left-radius:3px}
@@ -380,8 +396,8 @@ body{font-size:14px}
 #setup{background:var(--bg)}
 /* The home: one card in the middle of the quiet ground, as the project dialog was (hairline border, square corners).
    The card has one size: the list, or the New project form, scrolls inside it, and nothing moves between the two. */
-.home{display:grid;place-items:center;padding:12px;overflow:hidden}
-.home .hwrap{width:min(100%,780px);height:min(700px,100%);background:var(--panel);border:1px solid var(--line);padding:20px 24px 16px;display:flex;flex-direction:column;gap:14px;min-height:0}
+.home{display:flex;align-items:center;justify-content:center;padding:12px;overflow:hidden}
+.home .hwrap{width:min(100%,780px);height:min(700px,100%);max-height:100%;flex:none;background:var(--panel);border:1px solid var(--line);padding:20px 24px 16px;display:flex;flex-direction:column;gap:14px;min-height:0}
 .home .hbrand{display:flex;align-items:center;gap:12px;flex:none;height:26px;color:var(--ink)}
 .home .hbrand img{width:53px;height:auto;display:block}   /* its width is set, so its box is the same before and after the artwork has loaded */
 .home .hname{font-family:var(--display);text-transform:uppercase;font-size:20px;line-height:1;letter-spacing:-.01em;display:inline-block;width:200px;white-space:nowrap}
@@ -405,12 +421,14 @@ body{font-size:14px}
 @keyframes hcount{from{width:0}to{width:100%}}
 @media (prefers-reduced-motion: reduce){.home .hrun[data-count="on"] .hrun-bar i{animation:none;width:0}}   /* the seconds are still counted in words */
 .home .prow .c-mode.run{color:var(--ok);font-weight:600}
-.home .hstart{display:flex;align-items:center;gap:16px;flex:none;padding:0 0 14px;border-bottom:1px solid var(--line);flex-wrap:wrap}
-.home .hbig{height:46px;min-width:210px;padding:0 24px;font-size:15px;font-weight:600;transition:transform .12s ease,box-shadow .12s ease}
+.home .hblock{flex:none;display:flex;align-items:baseline;gap:12px;height:44px;padding:14px 0 10px;border-top:1px solid var(--line)}   /* one rhythm for both headings */
+.home .hblock:first-of-type,.home .hrun + .hblock{border-top:0;padding-top:4px;height:30px}
+.home #hstart{display:block;height:auto;padding-bottom:16px}
+.home #hstart h2{margin-bottom:10px}
+.home .hbody{display:flex}
+.home .hbig{height:40px;min-width:168px;padding:0 20px;font-size:14px;font-weight:600;transition:transform .12s ease,box-shadow .12s ease}
 .home .hbig:hover{transform:translateY(-1px);box-shadow:0 3px 0 rgba(27,58,255,.22)}
 .home .hbig:active{transform:translateY(1px);box-shadow:none}
-.home .hsay{color:var(--muted);max-width:44ch}
-.home .hopen{display:flex;align-items:baseline;gap:12px;flex:none;height:40px;padding:14px 0 6px}
 .home h2{margin:0;flex:none;width:190px;white-space:nowrap;font-family:var(--display);text-transform:uppercase;font-size:16px;line-height:1.1;font-weight:400;letter-spacing:-.01em}
 .home .hcols,.home .prow{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) minmax(0,1.3fr) 96px 92px;gap:14px;align-items:center;padding:0 10px}
 .home .hcols{position:sticky;top:0;z-index:1;background:var(--panel);height:26px;font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--faint);border-bottom:1px solid var(--line)}   /* inside the list: its columns are the rows' own, whatever the scrollbar takes */
@@ -445,7 +463,7 @@ input[type=text],input[type=password],input[type=number],textarea,select{backgro
 .vs:hover,.hs:hover,.vs.on,.hs.on{background:#1B3AFF}
 .call{font-family:ui-monospace,Menlo,Consolas,monospace}
 .msg.me{background:#EBEAE6;color:var(--ink)}
-.msg.ai{background:transparent;box-shadow:inset 0 0 0 1px var(--line)}
+.msg.ai{background:var(--panel);box-shadow:inset 0 0 0 1px var(--line)}
 .recb{color:#FFFFFF;background:#1B3AFF;border-color:#1B3AFF;box-shadow:none}
 .recb:hover{background:#1424B1}
 .recb.on{background:transparent;color:#1B3AFF}
@@ -706,6 +724,8 @@ details.adv .in{display:flex;flex-direction:column;gap:14px;padding-top:12px}
       </form>
       <div class="rtools" id="calib-need" hidden style="background:#F9EDD4;color:#4E3415"><span style="flex:1 1 160px" id="calib-need-txt">The agent cannot see yet: calibrate the camera first.</span><button class="btn pri" id="calib-need-go" style="height:26px">Calibrate</button></div>
       <div class="chat" id="chat" aria-live="polite" hidden></div>
+      <!-- what the agent is doing now, for how long, and the tokens the provider reported; then the turn's summary -->
+      <div class="aline" id="agent-line" hidden><span class="adot" aria-hidden="true"></span><span id="agent-doing"></span><span class="sp"></span><span id="agent-fig" class="afig"></span><button class="btn pmini" type="button" id="agent-stop" hidden title="Stop waiting for tools that have not answered: the turn ends. To halt the arm use E-STOP.">Stop</button></div>
       <div class="sugg" id="sugg" hidden></div>
       <form class="sayf" id="say" hidden><input id="say-in" type="text" placeholder="Ask or tell the robot" aria-label="Message to the agent" autocomplete="off"><button class="btn pri" type="submit">Send</button></form>
     </section>
@@ -784,11 +804,10 @@ details.adv .in{display:flex;flex-direction:column;gap:14px;padding-top:12px}
           <div class="hrun-act"><span id="hrun-count"></span><button class="btn pri" type="button" id="hrun-open">Open now</button><button class="btn" type="button" id="hrun-stay">Stay here</button><button class="btn" type="button" id="hrun-stop" hidden>Stop</button></div>
           <div class="hrun-bar" aria-hidden="true"><i id="hrun-fill"></i></div>
         </div>
-        <div class="hstart">
-          <button class="btn pri hbig" id="tab-new" type="button">Start new project</button>
-          <span class="hsay">Pick an arm and its cameras, and name the task.</span>
-        </div>
-        <div class="hopen"><h2 id="hopen-h">Open project</h2><span class="muted" id="pcount"></span></div>
+        <!-- two choices of equal standing: the same heading, the same left edge, the same space above and below. The first
+             one is emphasised only by holding the one primary button of the screen. -->
+        <div class="hblock" id="hstart"><h2 id="hstart-h">Start new project</h2><div class="hbody"><button class="btn pri hbig" id="tab-new" type="button" aria-describedby="hstart-h">New project</button></div></div>
+        <div class="hblock hopen"><h2 id="hopen-h">Open project</h2><span class="muted" id="pcount">&nbsp;</span></div>
         <div id="plist" role="list" aria-busy="true"><div class="hcols" aria-hidden="true"><span>Name</span><span>Arm</span><span>Cameras</span><span>Last used</span><span>Last run</span></div><div class="prow skel" aria-hidden="true"><b class="skline">&nbsp;</b><span class="skline">&nbsp;</span><span class="skline">&nbsp;</span><span class="skline">&nbsp;</span><span class="skline">&nbsp;</span></div><div class="prow skel" aria-hidden="true"><b class="skline">&nbsp;</b><span class="skline">&nbsp;</span><span class="skline">&nbsp;</span><span class="skline">&nbsp;</span><span class="skline">&nbsp;</span></div><div class="prow skel" aria-hidden="true"><b class="skline">&nbsp;</b><span class="skline">&nbsp;</span><span class="skline">&nbsp;</span><span class="skline">&nbsp;</span><span class="skline">&nbsp;</span></div><div class="prow skel" aria-hidden="true"><b class="skline">&nbsp;</b><span class="skline">&nbsp;</span><span class="skline">&nbsp;</span><span class="skline">&nbsp;</span><span class="skline">&nbsp;</span></div><div class="prow skel" aria-hidden="true"><b class="skline">&nbsp;</b><span class="skline">&nbsp;</span><span class="skline">&nbsp;</span><span class="skline">&nbsp;</span><span class="skline">&nbsp;</span></div><div class="prow skel" aria-hidden="true"><b class="skline">&nbsp;</b><span class="skline">&nbsp;</span><span class="skline">&nbsp;</span><span class="skline">&nbsp;</span><span class="skline">&nbsp;</span></div></div>
       </section>
       <section class="hnew" id="pane-new" hidden aria-labelledby="hnew-h">
@@ -801,7 +820,7 @@ details.adv .in{display:flex;flex-direction:column;gap:14px;padding-top:12px}
         <div class="fl"><label for="pkey">Agent API key <span>optional</span></label><input type="password" id="pkey" placeholder="Paste a key to use the agent, or add it later" autocomplete="off"></div>
         <div class="fl"><span class="lab"><span>Arm</span></span><div class="arms" id="arms" role="radiogroup" aria-label="Arm"><div class="arm skel" aria-hidden="true"><div class="pvw"><div class="skbox"></div></div><div class="i"><span class="n skline">&nbsp;</span><span class="d skline short">&nbsp;</span></div></div><div class="arm skel" aria-hidden="true"><div class="pvw"><div class="skbox"></div></div><div class="i"><span class="n skline">&nbsp;</span><span class="d skline short">&nbsp;</span></div></div><div class="arm skel" aria-hidden="true"><div class="pvw"><div class="skbox"></div></div><div class="i"><span class="n skline">&nbsp;</span><span class="d skline short">&nbsp;</span></div></div></div></div>
         <div class="fl"><span class="lab"><span>Cameras</span><span id="cam-hint"></span></span><div class="arms" id="cams"><div class="arm skel" aria-hidden="true"><div class="pvw"><div class="skbox"></div></div><div class="i"><span class="n skline">&nbsp;</span><span class="d skline short">&nbsp;</span></div></div><div class="arm add skel" aria-hidden="true"></div></div></div>
-              <details class="adv" id="np-adv"><summary>Advanced</summary><div class="in" id="np-seeing"></div></details>
+              <details class="adv" id="np-adv"><summary><span>Detector</span><span class="muted" id="np-adv-now"></span></summary><div class="in" id="np-seeing"></div></details>
         </div>
         <footer>
           <span class="bpn" id="bpn"></span>

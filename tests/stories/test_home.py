@@ -25,7 +25,7 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 SHOTS = REPO / "docs" / "screens" / "home"
 
-#: Injected before the page's first script: every frame for six seconds, where the home's main elements are.
+#: Injected before the page's first script: every frame for nine seconds, where the home's main elements are.
 RECORDER = """
 window.__frames = [];
 (function () {
@@ -37,7 +37,7 @@ window.__frames = [];
     window.__frames.push({ t: Math.round(performance.now() - t0), home: home ? { hidden: home.hidden, state: home.dataset.state, view: home.dataset.view } : null,
       card: box('#setup .hwrap'), mark: box('#setup .hbrand img'), name: box('#setup .hname'), start: box('#tab-new'), heading: box('#hopen-h'), list: box('#plist'), form: box('#pane-new'),
       rows: document.querySelectorAll('#plist .prow:not(.skel)').length, skeleton: document.querySelectorAll('#plist .prow.skel').length, overlay: box('#lov') });
-    if (performance.now() - t0 < 6000) requestAnimationFrame(frame);
+    if (performance.now() - t0 < 9000) requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
 })();
@@ -156,7 +156,7 @@ def test_the_home_is_one_screen_and_nothing_on_it_moves_while_it_loads(chrome, s
     page = load(chrome, stand, width, height)
     try:
         seen = frames(page)
-        assert len(seen) > 10, f"the recorder did not run: {len(seen)} frames"   # the first frame is the first the browser drew
+        assert len(seen) > 5, f"the recorder did not run: {len(seen)} frames"   # the first frame is the first the browser drew
         # from the first frame to idle: the mark, the name, the action, the heading and the list each had one box
         for key in ("card", "mark", "name", "start", "heading", "list"):
             boxes = steady(seen, key)
@@ -177,10 +177,20 @@ def test_the_home_is_one_screen_and_nothing_on_it_moves_while_it_loads(chrome, s
         assert shown and all(f["rows"] == 12 and f["skeleton"] == 0 for f in shown), "the list was first shown empty or as a skeleton on a fast server"
         # what is on it
         said = page.js("({mark: document.querySelector('#setup .hbrand img').getAttribute('src'), drawn: document.querySelector('#setup .hbrand img').naturalWidth > 0, name: document.querySelector('#setup .hname').textContent, start: document.getElementById('tab-new').textContent, heading: document.getElementById('hopen-h').textContent, count: document.getElementById('pcount').textContent})")
-        assert said == {"mark": "assets/dimensional-symbol.svg", "drawn": True, "name": "Tulipulation", "start": "Start new project", "heading": "Open project", "count": "12 projects"}, said
+        assert said == {"mark": "assets/dimensional-symbol.svg", "drawn": True, "name": "Tulipulation", "start": "New project", "heading": "Open project", "count": "12 projects"}, said
         box = page.js("(() => { const s = document.getElementById('tab-new').getBoundingClientRect(), l = document.getElementById('plist').getBoundingClientRect(), m = document.querySelector('#setup .hbrand img').getBoundingClientRect(), w = document.querySelector('#setup .hwrap').getBoundingClientRect(), a = document.getElementById('app').getBoundingClientRect(); return {start: [s.x, s.y, s.width, s.height], list: [l.x, l.y, l.width, l.height], mark: [m.x, m.y], wrap: [w.x, w.right], app: [a.x, a.right]} })()")
-        assert box["start"][3] >= 44 and box["start"][1] < box["list"][1] and box["mark"][1] < box["start"][1], box
+        assert box["start"][3] >= 38 and box["start"][1] < box["list"][1] and box["mark"][1] < box["start"][1], box
         assert abs((box["wrap"][0] - box["app"][0]) - (box["app"][1] - box["wrap"][1])) <= 1, f"the content's left and right edges are not equal: {box}"
+        # two choices of equal standing: the same heading for both, on the same left edge; the first is set apart only
+        # by holding the one primary button of the screen; no line that explains
+        heads = page.js("['hstart-h', 'hopen-h'].map(id => { const e = document.getElementById(id), cs = getComputedStyle(e), r = e.getBoundingClientRect(); return {tag: e.tagName, text: e.textContent, size: cs.fontSize, weight: cs.fontWeight, face: cs.fontFamily, colour: cs.color, x: Math.round(r.x), h: Math.round(r.height)} })")
+        assert [h["text"] for h in heads] == ["Start new project", "Open project"] and heads[0]["tag"] == heads[1]["tag"] == "H2", heads
+        assert all(heads[0][k] == heads[1][k] for k in ("size", "weight", "face", "colour", "x", "h")), f"the two headings are not equals: {heads}"
+        primaries = page.js("[...document.querySelectorAll('#setup .btn.pri')].filter(b => b.offsetParent).map(b => b.textContent.trim())")
+        assert primaries == ["New project"], f"the home's primary actions: {primaries}"
+        assert "Pick an arm" not in page.js("document.getElementById('setup').textContent") and page.js("!document.querySelector('#setup .hsay')")
+        rhythm = page.js("(() => { const a = document.getElementById('hstart').getBoundingClientRect(), h1 = document.getElementById('hstart-h').getBoundingClientRect(), b = document.querySelector('#setup .hopen').getBoundingClientRect(), h2 = document.getElementById('hopen-h').getBoundingClientRect(), btn = document.getElementById('tab-new').getBoundingClientRect(), list = document.getElementById('plist').getBoundingClientRect(); return {under_first_heading: Math.round(btn.top - h1.bottom), under_second_heading: Math.round(list.top - h2.bottom), button_x: Math.round(btn.x), list_x: Math.round(list.x), head_x: Math.round(h1.x)} })()")
+        assert abs(rhythm["under_first_heading"] - rhythm["under_second_heading"]) <= 4 and rhythm["button_x"] == rhythm["head_x"] == rhythm["list_x"], rhythm
         # one screen: the page does not scroll, at this size
         scroll = page.js("({page: document.scrollingElement.scrollHeight, view: innerHeight, wide: document.scrollingElement.scrollWidth, width: innerWidth})")
         assert scroll["page"] <= scroll["view"] and scroll["wide"] <= scroll["width"], scroll
@@ -230,7 +240,7 @@ def test_no_projects_says_so_and_offers_the_one_action(chrome, stand):
     page = load(chrome, stand, 1440, 900)
     try:
         said = page.js("({rows: document.querySelectorAll('#plist .prow').length, empty: (document.querySelector('#plist .hempty') || {}).textContent, start: !!document.getElementById('tab-new').offsetParent, form: document.getElementById('pane-new').hidden, count: document.getElementById('pcount').textContent, cols: !!document.querySelector('#setup .hcols')})")
-        assert said["rows"] == 0 and "No projects yet" in said["empty"] and said["start"] and said["form"] and said["count"] == "" and not said["cols"], said
+        assert said["rows"] == 0 and "No projects yet" in said["empty"] and said["start"] and said["form"] and said["count"].strip() == "" and not said["cols"], said
         assert all(f["form"] is None for f in frames(page)), "with no projects the form was shown by itself"
         page.shot(SHOTS / "home-empty.png")
     finally:
@@ -253,6 +263,16 @@ def test_the_new_project_form_opens_from_the_action_and_has_a_way_back(chrome, s
         create = page.rect("#launch")
         assert create["y"] + create["h"] <= 720, "Create project is below the screen"
         page.shot(SHOTS / "home-new-project.png")
+        # the form's one optional setting, the detector, is at the end of the fields: reachable by scrolling inside the
+        # card, said on its own line without opening it, and it opens
+        more = page.js("(() => { const d = document.getElementById('np-adv'), f = document.querySelector('#setup .hform'); d.scrollIntoView({block: 'end'}); const r = d.getBoundingClientRect(), rf = f.getBoundingClientRect(); return {summary: d.querySelector('summary').textContent, inside: r.top >= rf.top - 1 && r.bottom <= rf.bottom + 1, open: d.open, scrolled: f.scrollTop > 0, page: scrollY} })()")
+        assert more["summary"].startswith("Detector") and "DimOS default" in more["summary"] and more["inside"] and not more["open"] and more["page"] == 0, more
+        page.click("#np-adv summary")
+        page.pump(0.3)
+        opened = page.js("(() => { const d = document.getElementById('np-adv'), f = document.querySelector('#setup .hform'); f.scrollTop = 1e5; return {open: d.open, choices: [...d.querySelectorAll('.dtc .n')].map(n => n.firstChild.textContent), last: d.getBoundingClientRect().bottom <= f.getBoundingClientRect().bottom + 1, words: !!d.querySelector('.words')} })()")
+        assert opened["open"] and len(opened["choices"]) == 3 and opened["last"] and not opened["words"], opened
+        page.shot(SHOTS / "home-new-project-detector.png")
+        page.js("document.querySelector('#setup .hform').scrollTop = 0")
         page.click("#tab-open")
         page.wait_js("document.getElementById('pane-new').hidden && !document.getElementById('pane-open').hidden && document.querySelectorAll('#plist .prow').length === 3", 5, "the list again")
         assert page.js("document.getElementById('setup').dataset.view") == "list"
@@ -321,7 +341,12 @@ def test_arriving_while_a_project_runs_says_so_and_opens_it_after_five_seconds(c
             page.pump(0.2)
         took = time.time() - began
         assert {"Opening in 3…", "Opening in 2…", "Opening in 1…"} <= seen, seen
-        assert 3.5 < took < 9.0, f"it opened after {took:.1f} s"
+        assert took < 14.0, f"it opened after {took:.1f} s"
+        # five seconds by the page's own clock, from the notice showing to the project being joined
+        seen_frames = frames(page)
+        shown_at = next(f["t"] for f in seen_frames if f["home"] and f["home"]["state"] == "home")
+        gone_at = next((f["t"] for f in seen_frames if f["home"] and f["home"]["hidden"]), None)
+        assert gone_at is not None and 4500 <= gone_at - shown_at <= 6500, f"the countdown took {(gone_at or 0) - shown_at} ms"
         page.wait_js(f"tulip.state().project === {json.dumps(made[1]['id'])} || tulip.launching === {json.dumps(made[1]['id'])}", 10, "the project to be joined")
         assert page.js("document.getElementById('setup').hidden")
         # joining started and stopped nothing

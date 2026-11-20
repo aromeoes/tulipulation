@@ -57,6 +57,11 @@ class AgentChat(Module):
         self._held: str | None = None
         # the list can change while the project runs (the Perception panel): the agent is told with the next message
         self._look_for: list[str] = list(self.config.look_for)
+        # what the agent is doing, for how long, and the provider's token counts of each turn (turns.py)
+        from tulipulation.turns import Turns
+
+        self._turns = Turns()
+        self._ended: list[dict[str, Any]] = []
         self._told: list[str] = list(self.config.look_for)
 
     @rpc
@@ -116,15 +121,23 @@ class AgentChat(Module):
         with self._lock:
             self._idle = bool(idle)
             self._seen_idle = True
+            summary = self._turns.idle(time.time(), bool(idle))
+            if summary is not None:
+                self._ended = [*self._ended[-11:], summary]
 
     def _on_message(self, message: BaseMessage) -> None:
         text = str(message.text if hasattr(message, "text") else message.content)
         if isinstance(message, SystemMessage):
             self._add("system", text[:1000])
         elif isinstance(message, AIMessage):
-            if text:
-                self._add("ai", text)
+            from tulipulation.turns import usage_of
+
             calls = getattr(message, "tool_calls", None) or message.additional_kwargs.get("tool_calls", [])
+            named = [(call.get("id"), call.get("name") or call.get("function", {}).get("name", "")) for call in calls]
+            with self._lock:
+                kept = self._turns.reply(time.time(), usage_of(message), named)   # the provider's own counts for this reply
+            if text:
+                self._add("ai", text, usage=kept["usage"], turn=kept["turn"])
             for call in calls:
                 name = call.get("name") or call.get("function", {}).get("name", "")
                 args = call.get("args")
@@ -136,7 +149,10 @@ class AgentChat(Module):
                         self._before_pick = dict(self._bodies)
         elif isinstance(message, ToolMessage):
             tool = getattr(message, "name", None) or ""
-            self._add("result", text[:4000], tool=tool, call_id=getattr(message, "tool_call_id", None), failed=text.startswith("Error running tool"))
+            failed = text.startswith("Error running tool")
+            with self._lock:
+                self._turns.tool_result(time.time(), getattr(message, "tool_call_id", None), tool, text, failed)
+            self._add("result", text[:4000], tool=tool, call_id=getattr(message, "tool_call_id", None), failed=failed)
             if self.body_poses.transport is not None and self.config.objects:
                 if tool == "pick_object" and "Pick complete" in text:
                     threading.Thread(target=self._check_pick, daemon=True).start()
@@ -146,6 +162,9 @@ class AgentChat(Module):
             # the note about a changed list is for the agent: the chat shows what the person typed
             if text.startswith("(The project's list of things to look for is now") and "\n\n" in text:
                 text = text.split("\n\n", 1)[1]
+            with self._lock:
+                if self._turns.turn is None:      # typed somewhere else than this chat (humancli)
+                    self._turns.human(time.time())
             self._add("human", text)
 
     @rpc
@@ -155,6 +174,7 @@ class AgentChat(Module):
         if text:
             with self._lock:
                 self._idle = False
+                self._turns.human(time.time())
                 changed = self._look_for != self._told
                 self._told = list(self._look_for)
             if changed:
@@ -181,9 +201,11 @@ class AgentChat(Module):
 
     @rpc
     def chat_since(self, n: int = 0) -> dict[str, Any]:
-        """The conversation from entry `n` on, and whether the agent is idle."""
+        """The conversation from entry `n` on, whether the agent is idle, and the status line's figures: what it is
+        doing and for how long, this turn's tokens so far, the turns that ended (turns.py says what they include)."""
         with self._lock:
-            return {"entries": self._entries[int(n):], "idle": self._idle, "count": len(self._entries)}
+            return {"entries": self._entries[int(n):], "idle": self._idle, "count": len(self._entries),
+                    "status": self._turns.state(), "ended": list(self._ended)}
 
     @rpc
     def tulip_agent_status(self) -> dict[str, Any]:

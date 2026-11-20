@@ -33,9 +33,53 @@
   }
   tulip.agentChips = function () { if (tulip.mods().agent) suggest(); };
   function fmtArgs(a) { if (a == null) return ''; if (typeof a === 'string') { try { a = JSON.parse(a); } catch (e) { return a; } } return Object.keys(a).map(function (k) { return k + '=' + JSON.stringify(a[k]); }).join(', '); }
+  /* The status line, under the messages: while the agent works, what it is doing (thinking, a tool by its name,
+     waiting for the arm), this turn's running time and the tokens the provider has reported so far; afterwards the
+     turn's summary, until the next message. The figures are the model provider's own counts as they came with each
+     reply (src/tulipulation/turns.py says what they include); nothing is estimated and no price is shown. */
+  var status = null, statusAt = 0, lineTimer = 0, turnMsg = {}, summed = {};
+  function num(n) { return Number(n || 0).toLocaleString('en-US'); }
+  function clock(s) { s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
+  function tokens(t) {
+    if (!t) return '';
+    var out = num(t.in) + ' in' + (t.cached ? ' (' + num(t.cached) + ' cached)' : '') + ' / ' + num(t.out) + ' out';
+    if (t.tools_in || t.tools_out) out += ' + ' + num(t.tools_in + t.tools_out) + ' inside tools';
+    if (t.unknown_calls) out += ' · ' + t.unknown_calls + (t.unknown_calls === 1 ? ' reply' : ' replies') + ' not counted';
+    return out;
+  }
+  function turnSay(t) { return t.seconds.toFixed(1) + ' s · ' + tokens(t) + ' tokens · ' + t.tools + (t.tools === 1 ? ' tool call' : ' tool calls') + (t.failed_tools ? ' (' + t.failed_tools + ' failed)' : ''); }
+  function drawLine() {
+    var line = $('agent-line'), st = status;
+    if (!st || !tulip.mods().agent) { line.hidden = true; return; }
+    line.hidden = false;
+    var since = (performance.now() - statusAt) / 1000, total = st.session ? st.session.in + st.session.out + st.session.tools_in + st.session.tools_out : 0;
+    line.title = st.session && st.session.turns ? 'This session: ' + num(total) + ' tokens in ' + st.session.turns + (st.session.turns === 1 ? ' turn' : ' turns') + ' (' + num(st.session.in) + ' in, ' + num(st.session.out) + ' out' + (st.session.tools_in + st.session.tools_out ? ', ' + num(st.session.tools_in + st.session.tools_out) + ' inside tools' : '') + '). Counted by the model provider; a watch memory, if on, is not included.' : 'Tokens are counted by the model provider, per reply.';
+    if (st.working && st.doing) {
+      var d = st.doing, what = d.what === 'thinking' ? 'Thinking' : d.what === 'arm' ? 'Waiting for the arm: ' + d.tool : 'Calling ' + d.tool + (d.more ? ' and ' + d.more + ' more' : '');
+      if (C.estop) what = 'E-STOP is on: ' + (d.tool ? d.tool + ' is stopped' : 'the turn is waiting');
+      line.dataset.state = C.estop ? 'stopped' : 'working';
+      $('agent-doing').textContent = what + (d.what === 'thinking' ? '' : ' · ' + clock(d.for_s + since));
+      $('agent-fig').textContent = 'turn ' + clock(st.turn.seconds + since) + ' · ' + tokens(st.turn) + ' tokens';
+      $('agent-stop').hidden = d.what === 'thinking' || d.for_s + since < 8;   // offered once a tool has been out for a while
+    } else {
+      line.dataset.state = st.last && st.last.failed_tools ? 'error' : 'idle';
+      $('agent-doing').textContent = st.last ? 'Last turn' : 'Idle';
+      $('agent-fig').textContent = st.last ? turnSay(st.last) + (st.session.turns > 1 ? ' · session ' + num(total) : '') : '';
+      $('agent-stop').hidden = true;
+    }
+  }
+  function takeStatus(r) {
+    status = r.status || null; statusAt = performance.now();
+    // every finished turn's figures also go under that turn's last message, so that earlier turns can be compared
+    (r.ended || []).forEach(function (t) { if (summed[t.n] || !turnMsg[t.n]) return; summed[t.n] = true; var f = el('span', 'mfig', turnSay(t)); f.dataset.turn = t.n; turnMsg[t.n].appendChild(f); });
+    drawLine();
+  }
+  $('agent-stop').addEventListener('click', giveUp);
+  /* Stop waiting: tools that have not answered answer "stopped by the person" and the turn ends. It does not halt the arm. */
+  function giveUp() { return tulip.mods().tester ? rpc('tester', 'give_up').catch(function () {}) : Promise.resolve(); }
   function show(e) {
     if (e.kind === 'human') say('me', e.text);
-    else if (e.kind === 'ai') say('ai', e.text);
+    else if (e.kind === 'ai') { var m = say('ai', e.text); if (e.turn) turnMsg[e.turn] = m; }
     else if (e.kind === 'call') { calls.push(e.tool); say('call', e.tool + '(' + fmtArgs(e.args) + ')', { tool: e.tool }); }
     else if (e.kind === 'result') { var r = say('result', '→ ' + (e.text.length > 600 ? e.text.slice(0, 600) + '…' : e.text), { tool: e.tool || '' }); if (e.failed || /^Error running tool/.test(e.text)) { r.classList.add('bad'); r.dataset.failed = '1'; } }
     // what really happened, looked up by the app after a pick or a place (not something the agent said)
@@ -46,7 +90,7 @@
     rpc('agent', 'chat_since', [seen]).then(function (r) {
       if (mine !== run) return;
       r.entries.forEach(function (e) { show(e); seen = e.n + 1; });
-      setBusy(!r.idle);
+      setBusy(!r.idle); takeStatus(r);
     }).catch(function () {}).then(function () { if (mine === run) timer = setTimeout(function () { poll(mine); }, 600); });
   }
   function ask(text) {
@@ -54,15 +98,19 @@
     if (C.replay) { say('me', text); say('ai', 'A recording is playing. Go back to live first.'); return; }
     if (C.estop) { say('me', text); say('ai', 'E-STOP is on. Clear it and I can move again.'); return; }
     // one request at a time: a second one would be queued behind the first by DimOS's agent and answered out of order
-    if (C.agentBusy) { var note = say('ai', 'Still working on your last request. Wait for the answer, or press E-STOP to halt the arm.'); note.dataset.local = 'busy'; return; }
-    rpc('agent', 'say', [text]).then(function () { setBusy(true); }).catch(function (e) { say('ai', 'The agent did not get that: ' + e.message); });
+    // A message sent while a turn is still out: a turn that hangs on a tool is ended first (the tools that wait answer
+    // "stopped by the person"), then the new message is sent. While the arm moves the old rule stays: wait, or E-STOP.
+    var doing = status && status.working && status.doing;
+    if (C.agentBusy && doing && doing.what === 'arm') { var note = say('ai', 'The arm is still moving for your last request. Wait for the answer, or press E-STOP to halt the arm.'); note.dataset.local = 'busy'; return; }
+    (C.agentBusy && doing && doing.what === 'tool' ? giveUp() : Promise.resolve()).then(function () { return rpc('agent', 'say', [text]); }).then(function () { setBusy(true); }).catch(function (e) { say('ai', 'The agent did not get that: ' + e.message); });
   }
   function agentOn(on, why) {
-    $('keyask').hidden = on; $('chat').hidden = !on; $('sugg').hidden = !on; $('say').hidden = !on; $('key-err').hidden = true;
+    $('keyask').hidden = on; $('chat').hidden = !on; $('sugg').hidden = !on; $('say').hidden = !on; $('key-err').hidden = true; if (!on) $('agent-line').hidden = true;
     if (!on && why) $('key-why').textContent = why;
   }
   function onProject(p) {
     run++; clearTimeout(timer); seen = 0; calls = []; $('chat').innerHTML = ''; setBusy(false);
+    status = null; turnMsg = {}; summed = {}; $('agent-line').hidden = true;   // a new run: the figures start again
     if (tulip.mods().agent) {
       agentOn(true); suggest(); poll(run);
     } else {
@@ -87,4 +135,6 @@
     wasStopped = on;
   }, 200);
   tulip.agent = { ask: ask, calls: function () { return calls.slice(); }, seen: function () { return seen; } };
+  clearInterval(lineTimer); lineTimer = setInterval(function () { if (status && status.working) drawLine(); }, 500);   // the timers run between two polls
+  tulip.agentStatus = function () { return { status: status, line: $('agent-line').hidden ? null : { state: $('agent-line').dataset.state, doing: $('agent-doing').textContent, figures: $('agent-fig').textContent, title: $('agent-line').title } }; };
 })();

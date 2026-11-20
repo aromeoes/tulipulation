@@ -1,0 +1,168 @@
+"""The Agent panel's chat on a stand-in (no DimOS, no model, no cost): the status line under the messages shows what
+the agent is doing, for how long and the provider's token counts; every finished turn's figures stay under its last
+message; Stop makes waiting tools answer; a quiet wallpaper of the Dimensional symbol lies behind the messages and
+never behind words; in Camera only the panel carries no notice."""
+
+from __future__ import annotations
+
+import json
+import re
+
+import pytest
+
+from test_home import BENCH_MODULES, SHOTS as HOME_SHOTS, arrive, chrome, stand  # noqa: F401  (fixtures)
+
+SHOTS = HOME_SHOTS.parent / "chat"
+AGENT = [
+    {"id": "agentchat", "class": "AgentChat", "rpcs": [{"name": n} for n in ("tulip_agent_status", "chat_since", "say", "set_look_for", "look_for")]},
+    {"id": "agent", "class": "Agent", "rpcs": []},
+    {"id": "objectsceneregistrationmodule", "class": "ObjectSceneRegistrationModule", "rpcs": [{"name": n} for n in ("try_words", "describe", "tried", "tester_status", "give_up", "get_detected_objects")]},
+]
+SESSION = {"in": 0, "out": 0, "cached": 0, "model_calls": 0, "unknown_calls": 0, "tools": 0, "tools_in": 0, "tools_out": 0, "turns": 0}
+# one finished turn, with the figures of test_turns.py (three replies of the model: 3412+3688+3790 in, 58+21+74 out)
+TURN = {"n": 1, "seconds": 6.5, "in": 10890, "out": 153, "cached": 10112, "model_calls": 3, "unknown_calls": 0, "tools": 3, "failed_tools": 0, "tools_in": 0, "tools_out": 0}
+TALK = [
+    {"n": 0, "kind": "human", "text": "What do you see?"},
+    {"n": 1, "kind": "call", "text": "detect", "tool": "detect", "args": {"prompts": ["power bank", "red box"]}},
+    {"n": 2, "kind": "call", "text": "describe_picture", "tool": "describe_picture", "args": {}},
+    {"n": 3, "kind": "result", "text": "Detected 2 object(s):\n  - power bank (object_id='a637')\n  - red box (object_id='ca7b')", "tool": "detect"},
+    {"n": 4, "kind": "result", "text": "The items on the table include a black power adapter, a red rectangular case and a black device with a USB port. (described by Moondream, the project's own detector)", "tool": "describe_picture"},
+    {"n": 5, "kind": "ai", "text": "Picture: a black power adapter, a red rectangular case and several black devices on a white desk.\n\nDetector: it found 1 power bank and 1 red box.", "usage": {"in": 3790, "out": 74, "cached": 3584}, "turn": 1},
+]
+
+
+def open_chat(chrome, stand, entries: list[dict], status: dict, ended: list[dict], modules: list[dict] | None = None, width: int = 1440, height: int = 900, mode: str = "sim"):
+    made = stand.projects(1)
+    stand.modules([*BENCH_MODULES, *AGENT, *(modules or [])])
+    stand.rpc("mujocosimmodule", "scene_things", {"things": {}, "words": ["red box"], "running": True})
+    stand.rpc("agentchat", "tulip_agent_status", {"idle": not status["working"]})
+    first = {"entries": entries, "idle": not status["working"], "count": len(entries), "status": status, "ended": ended}
+    stand.rpc("agentchat", "chat_since", results=[first, {**first, "entries": []}])
+    stand.rpc("objectsceneregistrationmodule", "give_up", {"doing": "detect", "for_s": 12.0, "waiting": []})
+    stand.says(running=made[0]["id"], mode=mode, since_s=60)
+    page = arrive(chrome, stand, width, height)
+    page.click("#hrun-open")
+    page.wait_js("tulip.ready && !document.getElementById('chat').hidden", 40, "the project with its chat")
+    page.wait_js(f"document.querySelectorAll('#chat .msg, #chat .call').length >= {len(entries)}", 10, "the conversation")
+    page.pump(0.8)
+    return page
+
+
+def line(page) -> dict:
+    return page.js("(() => { const l = document.getElementById('agent-line'); return {shown: !l.hidden, state: l.dataset.state, doing: document.getElementById('agent-doing').textContent, figures: document.getElementById('agent-fig').textContent, title: l.title, stop: !document.getElementById('agent-stop').hidden, below: l.getBoundingClientRect().top >= document.getElementById('chat').getBoundingClientRect().bottom - 1, above: l.getBoundingClientRect().bottom <= document.getElementById('say').getBoundingClientRect().top + 1} })()")
+
+
+def test_a_finished_turn_shows_the_providers_figures_under_the_chat_and_under_its_message(chrome, stand):
+    SHOTS.mkdir(parents=True, exist_ok=True)
+    status = {"working": False, "doing": None, "turn": None, "last": TURN, "session": {**SESSION, "in": 10890, "out": 153, "cached": 10112, "model_calls": 3, "tools": 3, "turns": 1}}
+    page = open_chat(chrome, stand, TALK, status, [TURN])
+    try:
+        said = line(page)
+        assert said["shown"] and said["below"] and said["above"], f"the line is not between the messages and the field: {said}"
+        assert said["state"] == "idle" and said["doing"] == "Last turn" and not said["stop"], said
+        # exactly the provider's numbers of that turn, nothing rounded away or added
+        assert said["figures"] == "6.5 s · 10,890 in (10,112 cached) / 153 out tokens · 3 tool calls", said["figures"]
+        assert "10,890 in, 153 out" in said["title"] and "11,043 tokens in 1 turn" in said["title"] and "Counted by the model provider" in said["title"], said["title"]
+        assert "$" not in said["figures"] + said["title"] and "USD" not in said["title"], "no money is shown"
+        # the same figures stay under the turn's last message
+        under = page.js("[...document.querySelectorAll('#chat .msg.ai .mfig')].map(f => f.textContent)")
+        assert under == [said["figures"]], under
+        page.shot(SHOTS / "chat-short.png")
+        # maximised: the same line, the wallpaper behind the messages only
+        page.click('#dock .panel[data-id="agent"] [data-act="max"]')
+        page.pump(0.5)
+        assert line(page)["figures"] == said["figures"]
+        page.shot(SHOTS / "chat-short-maximised.png")
+    finally:
+        stand.says()
+        chrome.close_tab(page.ident)
+
+
+def test_while_it_works_the_line_says_what_it_is_doing_and_stop_ends_the_waiting(chrome, stand):
+    doing = {"what": "tool", "tool": "detect", "for_s": 12.0, "more": 1, "tools": ["describe_picture", "detect"]}
+    turn = {"n": 1, "seconds": 14.0, "in": 3412, "out": 58, "cached": 3200, "model_calls": 1, "unknown_calls": 0, "tools": 2, "failed_tools": 0, "tools_in": 0, "tools_out": 0}
+    status = {"working": True, "doing": doing, "turn": turn, "last": None, "session": dict(SESSION)}
+    page = open_chat(chrome, stand, TALK[:3], status, [])
+    try:
+        said = line(page)
+        assert said["state"] == "working" and re.fullmatch(r"Calling detect and 1 more · 0:1[2-9]", said["doing"]), said
+        assert re.fullmatch(r"turn 0:1[4-9] · 3,412 in \(3,200 cached\) / 58 out tokens", said["figures"]), said["figures"]
+        # (the stand-in answers the same 12 s at every poll, so the clocks cannot be seen running here: they add the time
+        # since the last answer, and the live check sees them count)
+        page.shot(SHOTS / "chat-working.png")
+        # a tool that has been out for a while can be given up: the tools answer and the turn ends
+        assert said["stop"]
+        page.click("#agent-stop")
+        page.pump(0.6)
+        assert any(c["module"] == "objectsceneregistrationmodule" and c["name"] == "give_up" for c in stand.calls()), stand.calls()[-4:]
+    finally:
+        stand.says()
+        chrome.close_tab(page.ident)
+
+
+def test_thinking_a_reply_without_counts_and_tokens_inside_a_tool(chrome, stand):
+    doing = {"what": "thinking", "tool": None, "for_s": 2.0, "more": 0, "tools": []}
+    turn = {"n": 2, "seconds": 2.0, "in": 0, "out": 0, "cached": 0, "model_calls": 0, "unknown_calls": 0, "tools": 0, "failed_tools": 0, "tools_in": 0, "tools_out": 0}
+    last = {**TURN, "unknown_calls": 1, "tools_in": 812, "tools_out": 64, "failed_tools": 1}
+    status = {"working": True, "doing": doing, "turn": turn, "last": last, "session": {**SESSION, "turns": 1}}
+    page = open_chat(chrome, stand, [*TALK, {"n": 6, "kind": "human", "text": "And now?"}], status, [last])
+    try:
+        said = line(page)
+        assert said["state"] == "working" and said["doing"] == "Thinking" and not said["stop"], said
+        assert re.fullmatch(r"turn 0:0[2-5] · 0 in / 0 out tokens", said["figures"]), said["figures"]
+        # the earlier turn's message: what a tool spent itself, what is not counted, what failed
+        under = page.js("[...document.querySelectorAll('#chat .msg.ai .mfig')].map(f => f.textContent)")
+        assert under == ["6.5 s · 10,890 in (10,112 cached) / 153 out + 876 inside tools · 1 reply not counted tokens · 3 tool calls (1 failed)"], under
+    finally:
+        stand.says()
+        chrome.close_tab(page.ident)
+
+
+def test_the_wallpaper_is_the_symbol_quiet_and_never_behind_words(chrome, stand):
+    long_talk = []
+    for k in range(14):
+        base = k * 6
+        long_talk += [{**e, "n": base + e["n"], **({"turn": k + 1} if e["kind"] == "ai" else {})} for e in TALK]
+    status = {"working": False, "doing": None, "turn": None, "last": {**TURN, "n": 14}, "session": {**SESSION, "in": 10890 * 14, "out": 153 * 14, "turns": 14}}
+    page = open_chat(chrome, stand, long_talk, status, [{**TURN, "n": k + 1} for k in range(14)])
+    try:
+        look = page.js("(() => { const c = document.getElementById('chat'), cs = getComputedStyle(c); const solid = sel => [...document.querySelectorAll(sel)].every(e => { const m = getComputedStyle(e).backgroundColor.match(/rgba?\\(([^)]+)\\)/)[1].split(',').map(Number); return m.length === 3 || m[3] === 1 }); return {image: cs.backgroundImage, size: cs.backgroundSize, repeat: cs.backgroundRepeat, attachment: cs.backgroundAttachment, ground: cs.backgroundColor, bubbles: solid('#chat .msg'), calls: solid('#chat .call'), line: getComputedStyle(document.getElementById('agent-line')).backgroundImage, field: getComputedStyle(document.getElementById('say')).backgroundImage, sugg: getComputedStyle(document.getElementById('sugg')).backgroundImage, head: getComputedStyle(document.querySelector('#dock .panel[data-id=agent] .ph')).backgroundImage, scrolls: c.scrollHeight > c.clientHeight + 200, children: c.children.length} })()")
+        assert "assets/chat-wallpaper.svg" in look["image"] and look["size"] == "132px 92px" and look["repeat"] == "repeat" and look["attachment"] == "scroll", look
+        assert look["bubbles"] and look["calls"], "a message or a tool block lets the wallpaper through"
+        assert look["line"] == look["field"] == look["sugg"] == look["head"] == "none", "the wallpaper is only behind the messages"
+        assert look["scrolls"] and look["children"] == len(long_talk), "one tiled image: the chat holds the messages and nothing else"
+        # the tile: the supplied artwork's own shapes, evenly scaled, twice, at 5 % of ink (4.5 % darker than white)
+        tile = page.js("fetch('assets/chat-wallpaper.svg').then(r => r.text())")
+        art = page.js("fetch('assets/dimensional-symbol.svg').then(r => r.text())")
+        shapes = "".join(part.strip() for part in art.splitlines() if part.strip().startswith(("<path", "<rect")))
+        assert shapes in tile and tile.count("<use ") == 2 and 'fill-opacity="0.05"' in tile, "the tile is not the supplied symbol as it is"
+        scales = re.findall(r"scale\(([\d.]+)\)", tile)
+        assert len(scales) == 2 and scales[0] == scales[1] and "rotate" not in tile and "scale(" + scales[0] + ")" in tile and "," not in scales[0], "the symbol is stretched or turned"
+        darker = 0.05 * (255 - 26) / 255
+        assert 0.04 <= darker <= 0.06, darker
+        page.js("document.getElementById('chat').scrollTop = 1e6")
+        page.pump(0.4)
+        page.shot(SHOTS / "chat-long.png")
+        page.click('#dock .panel[data-id="agent"] [data-act="max"]')
+        page.pump(0.5)
+        page.shot(SHOTS / "chat-long-maximised.png")
+    finally:
+        stand.says()
+        chrome.close_tab(page.ident)
+
+
+def test_an_empty_chat_and_camera_only_without_a_notice(chrome, stand):
+    camera_only = [{"id": "mockjointconnection", "class": "MockJointConnection", "rpcs": []}, {"id": "oakcamera", "class": "OakCamera", "rpcs": [{"name": "oak_status"}]}]
+    status = {"working": False, "doing": None, "turn": None, "last": None, "session": dict(SESSION)}
+    page = open_chat(chrome, stand, [], status, [], modules=camera_only, mode="camera")
+    try:
+        seen = page.js("({only: tulip.cameraOnly, band: document.getElementById('band-what').textContent, notice: !document.getElementById('calib-need').hidden, text: document.getElementById('calib-need-txt').textContent, chat: !document.getElementById('chat').hidden, chips: [...document.querySelectorAll('#sugg .chip')].map(c => [c.textContent, c.disabled]), key: !document.getElementById('keyask').hidden})")
+        assert seen["only"] and seen["band"] == "CAMERA ONLY" and seen["chat"] and not seen["key"], seen
+        assert not seen["notice"], f"the Agent panel shows a notice in Camera only: {seen['text']}"
+        assert "No arm is connected in this mode" not in page.js("document.querySelector('#dock .panel[data-id=agent]').textContent")
+        said = line(page)
+        assert said["shown"] and said["doing"] == "Idle" and said["figures"] == "", said
+        page.shot(SHOTS / "chat-empty-camera-only.png")
+    finally:
+        stand.says()
+        chrome.close_tab(page.ident)
