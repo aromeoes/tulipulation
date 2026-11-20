@@ -416,14 +416,16 @@ body{font-size:14px}
 .home[data-state="boot"] .hlist,.home[data-state="boot"] .hnew{visibility:hidden}   /* nothing but the mark until the page knows what to show */
 .home .hlist,.home .hnew{flex:1 1 0;min-height:0;display:flex;flex-direction:column}
 .home .hnew[hidden],.home .hlist[hidden]{display:none}
-.home .hrun{position:relative;flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px 16px;flex-wrap:wrap;padding:10px 12px 12px;margin-bottom:14px;background:var(--raise);border:1px solid var(--ink)}
+/* two lines, always: what runs, then what to do. (Side by side when they fitted, the notice lost a line the moment the
+   countdown was answered, the list jumped up under the pointer, and a press on a project's row landed nowhere.) */
+.home .hrun{position:relative;flex:none;display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:10px 12px 12px;margin-bottom:14px;background:var(--raise);border:1px solid var(--ink)}
 .home .hrun[hidden]{display:none}
 .home .hrun-say{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;min-width:0}
 .home .hrun-say b{font-weight:600;font-size:15px}
 .home .hrun-dot{width:8px;height:8px;border-radius:50% !important;background:var(--ok);align-self:center;flex:none}
 .home .hrun[data-mode="real"]{border-color:var(--real)}
 .home .hrun[data-mode="real"] .hrun-dot{background:var(--real)}
-.home .hrun-act{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.home .hrun-act{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-height:var(--h)}
 .home #hrun-count{color:var(--muted);min-width:11ch;text-align:right;font-variant-numeric:tabular-nums}
 .home .hrun-bar{position:absolute;left:0;right:0;bottom:0;height:2px;background:transparent}
 .home .hrun-bar i{display:block;height:100%;width:0;background:var(--accent)}

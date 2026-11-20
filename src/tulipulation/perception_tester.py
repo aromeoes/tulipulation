@@ -38,6 +38,7 @@ import numpy as np
 
 from dimos.agents.annotation import skill
 from dimos.core.core import rpc
+from dimos.core.stream import Out
 from dimos.msgs.sensor_msgs.Image import Image, ImageFormat
 from dimos.perception.experimental.object_scene_registration import ObjectSceneRegistrationConfig
 from dimos.perception.experimental.object_scene_registration import ObjectSceneRegistrationModule as StockSceneRegistration
@@ -286,6 +287,11 @@ class ObjectSceneRegistrationModule(StockSceneRegistration):
 
     config: SceneRegistrationConfig
 
+    #: Who answered each look of this module, as it ran ("Perception module · OWLv2 + YOLOE"): the chat labels the
+    #: detection with it also when the look came through DimOS's own pick skills (scan_objects), whose result this
+    #: module does not write.
+    answered_by: Out[str]
+
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
         self._init_tries()
@@ -345,7 +351,9 @@ class ObjectSceneRegistrationModule(StockSceneRegistration):
                                     self._segmenter if segmenter == "project" else segmenter)
 
     def _stock_detect(self, prompts: list[str]) -> str:
-        return StockSceneRegistration.detect(self, prompts)
+        said = StockSceneRegistration.detect(self, prompts)
+        self._say_who()
+        return said
 
     @rpc
     def scan_scene(self, text: list[str] | None = None) -> Any:
@@ -356,7 +364,17 @@ class ObjectSceneRegistrationModule(StockSceneRegistration):
             raise RuntimeError(str(busy)) from None
 
     def _stock_scan(self, text: list[str] | None) -> Any:
-        return StockSceneRegistration.scan_scene(self, text)
+        found = StockSceneRegistration.scan_scene(self, text)
+        self._say_who()
+        return found
+
+    def _say_who(self) -> None:
+        """Tell who answered the look that was just made (never a reason for a look to fail)."""
+        try:
+            if self.answered_by.transport is not None:
+                self.answered_by.publish(self._by())
+        except Exception:
+            pass
 
     @rpc
     def give_up(self) -> dict[str, Any]:

@@ -49,14 +49,16 @@ def ask(page, dimos, text: str, during=None) -> dict:
 
 def both_parts_named_as_the_tools_report(page, dimos, got: dict, where: str) -> dict:
     assert got["took_s"] < LONGEST_S, f"{where}: the chat took {got['took_s']} s"
-    assert "detect" in got["calls"] and "describe_picture" in got["calls"], f"{where}: the agent called {got['calls']}"
+    # the look itself: DimOS's detect where the camera's place is not known, its pick skills' scan where it is
+    look = next((tool for tool in ("detect", "scan_objects") if tool in got["calls"]), None)
+    assert look and "describe_picture" in got["calls"], f"{where}: the agent called {got['calls']}"
     assert got["answer"], f"{where}: no answer"
     answer = got["answer"][0]
     results = {e["tool"]: e for e in got["entries"] if e["kind"] == "result"}
     assert not any(e.get("failed") for e in results.values()), f"{where}: a tool failed: {[(t, e['text'][:120]) for t, e in results.items() if e.get('failed')]}"
     # who answered, as each tool's own result says it
-    detection_by, description_by = results["detect"].get("by"), results["describe_picture"].get("by")
-    assert detection_by and detection_by.startswith("Perception module · "), f"{where}: detect did not say who answered: {results['detect']}"
+    detection_by, description_by = results[look].get("by"), results["describe_picture"].get("by")
+    assert detection_by and detection_by.startswith("Perception module · "), f"{where}: {look} did not say who answered: {results[look]}"
     assert description_by, f"{where}: no description: {results['describe_picture']['text'][:200]}"
     # the module says the same of itself, read from the models in memory now
     status = dimos.rpc(SCENE, "tester_status")

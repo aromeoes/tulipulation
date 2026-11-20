@@ -45,6 +45,8 @@ class AgentChat(Module):
     human_input: Out[str]
     #: the simulator's object poses (BenchSim); not connected on real hardware
     body_poses: In[TFMessage]
+    #: who answered the scene registration's last look (its own words, read from the models that ran)
+    answered_by: In[str]
 
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
@@ -74,6 +76,15 @@ class AgentChat(Module):
         self.register_disposable(Disposable(self.agent_idle.subscribe(self._on_idle)))
         if self.body_poses.transport is not None:
             self.register_disposable(Disposable(self.body_poses.subscribe(self._on_bodies)))
+        if self.answered_by.transport is not None:
+            self.register_disposable(Disposable(self.answered_by.subscribe(self._on_answered_by)))
+
+    #: DimOS's own tools that look with the camera and whose results this app does not write.
+    LOOKS = ("scan_objects",)
+
+    def _on_answered_by(self, label: str) -> None:
+        with self._lock:
+            self._looked_by = (str(label), time.time())
 
     def _on_bodies(self, message: TFMessage) -> None:
         bodies = {}
@@ -167,6 +178,11 @@ class AgentChat(Module):
             by, text = answered.unsigned(text)      # who gave this answer, if the tool says so
             extra: dict[str, Any] = {}
             with self._lock:
+                # a look made through DimOS's pick skills: the scene registration said who answered it, in this turn
+                seen = getattr(self, "_looked_by", None)
+                started = self._turns.turn["started"] if self._turns.turn else None
+                if by is None and tool in self.LOOKS and not failed and seen and started is not None and seen[1] >= started:
+                    by = seen[0]
                 self._turns.tool_result(time.time(), getattr(message, "tool_call_id", None), tool, text, failed)
                 if by and tool == "describe_picture":
                     self._by["description"] = by

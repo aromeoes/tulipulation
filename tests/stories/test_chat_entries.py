@@ -30,6 +30,7 @@ def chat():
     sent: list[str] = []
     object.__setattr__(c, "human_input", SimpleNamespace(publish=sent.append))
     object.__setattr__(c, "body_poses", SimpleNamespace(transport=None))
+    object.__setattr__(c, "answered_by", SimpleNamespace(transport=None))
     object.__setattr__(c, "config", SimpleNamespace(objects=[], look_for=["power bank", "red box"]))
     return c, sent
 
@@ -94,6 +95,34 @@ def test_when_the_fallback_answers_the_label_is_the_fallbacks_and_its_tokens_are
     assert second["by"] == "gpt-4o" and second["text"] == "A white desk with a red case.", second
     assert said["ended"][-1]["tools_in"] == 812 and said["ended"][-1]["tools_out"] == 64 and said["ended"][0]["tools_in"] == 0
     assert said["status"]["session"]["turns"] == 2
+
+
+def test_a_look_through_dimos_own_pick_skills_is_labelled_by_what_the_scene_registration_said():
+    """In simulation the agent looks with scan_objects (DimOS's pick skills): its result is not this app's to sign.
+    The scene registration says who answered each look on a stream; the chat takes it for that turn only."""
+    c, _ = chat()
+    c._on_answered_by("Perception module · Moondream + EdgeTAM")      # an earlier look, before this turn: not this turn's
+    import time as clock
+
+    clock.sleep(0.02)
+    agent_chat.AgentChat.say(c, "What do you see?")
+    c._on_message(HumanMessage(content="What do you see?"))
+    c._on_message(AIMessage(content="", tool_calls=[{"id": "c1", "name": "scan_objects", "args": {"prompts": ["red can"]}}, {"id": "c2", "name": "describe_picture", "args": {}}], usage_metadata=usage(100, 10)))
+    c._on_message(ToolMessage(content=answered.signed("gpt-4o", "A bench."), name="describe_picture", tool_call_id="c2"))
+    early = [e for e in agent_chat.AgentChat.chat_since(c, 0)["entries"] if e["kind"] == "result"]
+    assert c._by["detection"] is None and len(early) == 1
+    c._on_answered_by("Perception module · OWLv2 + YOLOE")            # the scan ran
+    c._on_message(ToolMessage(content="Detected 1 object(s): red can", name="scan_objects", tool_call_id="c1"))
+    c._on_message(AIMessage(content="Picture: a bench.\nDetector: 1 red can.", usage_metadata=usage(120, 12)))
+    c._on_idle(True)
+    said = agent_chat.AgentChat.chat_since(c, 0)["entries"]
+    scan = next(e for e in said if e["kind"] == "result" and e["tool"] == "scan_objects")
+    assert scan["by"] == "Perception module · OWLv2 + YOLOE" and scan["kind_of"] == "detection", scan
+    assert [(p["kind"], p["by"]) for p in said[-1]["parts"]] == [("description", "gpt-4o"), ("detection", "Perception module · OWLv2 + YOLOE")], said[-1]
+    # a failed scan is not labelled
+    agent_chat.AgentChat.say(c, "Again?")
+    c._on_message(ToolMessage(content="Error running tool 'scan_objects': timeout", name="scan_objects", tool_call_id="c9"))
+    assert "by" not in agent_chat.AgentChat.chat_since(c, 0)["entries"][-1]
 
 
 def test_no_description_in_the_turn_leaves_that_part_without_a_name():

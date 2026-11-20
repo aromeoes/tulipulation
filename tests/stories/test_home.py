@@ -366,6 +366,32 @@ def test_arriving_while_a_project_runs_says_so_and_opens_it_after_five_seconds(c
         chrome.close_tab(page.ident)
 
 
+def test_a_press_on_a_projects_row_during_the_countdown_lands_on_that_row(chrome, stand):
+    """Seen live (2026-11-20): answering the countdown made the notice one line shorter, the list jumped up under the
+    pointer, and the first press on a project's row did nothing."""
+    made = stand.projects(14)
+    stand.modules(BENCH_MODULES)
+    stand.rpc("mujocosimmodule", "scene_things", {"things": {}, "words": [], "running": True})
+    stand.says(running=made[2]["id"], mode="sim", since_s=42)
+    page = arrive(chrome, stand)
+    try:
+        assert notice(page)["counting"]
+        other = made[5]
+        row = f'[data-project="{other["id"]}"]'
+        boxes = {"notice": page.rect("#hrun"), "list": page.rect("#plist"), "row": page.rect(row)}
+        page.click(row)
+        page.pump(0.4)
+        after = notice(page)
+        assert not after["counting"], after
+        assert {"notice": page.rect("#hrun"), "list": page.rect("#plist"), "row": page.rect(row)} == boxes, "the home moved when the countdown was answered"
+        asked = page.js("({shown: !document.getElementById('leave').hidden, then: document.getElementById('leave').dataset.then || null, title: document.getElementById('leave-h').textContent})")
+        assert asked == {"shown": True, "then": "open-other", "title": f"Open {other['name']}?"}, f"the press on the row did not ask to open it: {asked}"
+        page.click("#leave-no")
+    finally:
+        stand.says()
+        chrome.close_tab(page.ident)
+
+
 @pytest.mark.parametrize("how", ["stay", "wheel", "key", "pointer", "open"])
 def test_the_countdown_is_answered_by_a_button_or_by_doing_something_else(chrome, stand, how):
     made = stand.projects(14)

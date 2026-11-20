@@ -62,7 +62,15 @@ def test_P7_the_home_card_a_running_project_and_close_project(page, dimos):
     assert page.js("!tulip.ready"), "the page joined the running project without showing the home"
     point(page, "#hrun", 2.0, "a project is running: it opens in five seconds")
     page.shot(SHOTS / "live-running.png")
-    page.click("#hrun-stay")
+    # a press on another project's row during the countdown lands on that row: the home does not move under the pointer
+    other = next(p for p in api("GET", "projects")["projects"] if p["id"] != project["id"])
+    boxes = [page.rect("#hrun"), page.rect(f'[data-project="{other["id"]}"]')]
+    page.click(f'[data-project="{other["id"]}"]')
+    page.pump(0.4)
+    assert [page.rect("#hrun"), page.rect(f'[data-project="{other["id"]}"]')] == boxes, "the home moved when the countdown was answered"
+    assert page.js("!document.getElementById('leave').hidden && document.getElementById('leave').dataset.then") == "open-other", "the press on another project's row did nothing"
+    assert project["name"] in page.js("document.getElementById('leave-say').textContent")
+    page.click("#leave-no")
     page.pump(6.5)
     stayed = notice(page)
     assert stayed["shown"] and not stayed["counting"] and page.js("!tulip.ready && !document.getElementById('setup').hidden"), stayed
