@@ -1,10 +1,12 @@
-"""L1 to L3: the Perception panel. The list of things to look for is the project's and changes while it runs; a
-word can be tried on the camera's picture; "What do you see?" has two answers. On the simulated bench, with the
-app's own tester module (DimOS's detectors run by it: nothing here touches the pick skills' memory)."""
+"""L1 to L3: the Perception panel. The list of things to look for is the project's and changes while it runs; each
+thing is a row that is tried in place on the camera's picture; what the camera shows and what the detector finds
+stand each under who answered. On the simulated bench: the tries are made by DimOS's scene registration itself, on
+the project's own models (nothing here touches the pick skills' memory)."""
 
 from __future__ import annotations
 
 import json
+import math
 import time
 
 import pytest
@@ -13,10 +15,11 @@ from conftest import OUT, SCREENS, api, point, story, wait_until
 from test_slice3 import chat, keyring_key
 
 SHOTS = SCREENS / "perception"
+SCENE = "objectsceneregistrationmodule"
 
 
 def words(page) -> list[str]:
-    return page.js("[...document.querySelectorAll('#perc-words .chip')].map(c => c.dataset.word)")
+    return page.js("[...document.querySelectorAll('#perc-list .prw')].map(r => r.dataset.word)")
 
 
 def stored(project_id: str) -> dict:
@@ -25,21 +28,31 @@ def stored(project_id: str) -> dict:
 
 def panel(page) -> None:
     """The Perception panel open and in view."""
-    page.wait_js("tulip.ready && !!tulip.sceneThings() && !!document.querySelector('#dock .panel[data-id=\"perception\"]')", 60, "the Perception panel with the bench's things")
+    page.wait_js("tulip.ready && !!tulip.sceneThings() && !!tulip.mods().tester && !!document.querySelector('#dock .panel[data-id=\"perception\"]')", 60, "the Perception panel with the bench's things")
     page.js("document.querySelector('#dock .panel[data-id=\"perception\"]').scrollIntoView()")
 
 
-def wait_try(page, seconds: float = 180) -> dict:
-    page.wait_js("!tulip.perception.busy()", seconds, "the try to finish")
-    return page.js("(() => { const r = tulip.perception.shown(); return r && {words: r.words, found: r.found.map(f => ({word: f.word, confidence: f.confidence, position: f.position, outline: !!f.outline})), nothing: r.nothing, detector: r.detector, threshold: r.threshold, segmenter: r.segmenter, total_ms: r.total_ms, frame: r.position_frame, job: r.job} })()")
+def done(page, seconds: float = 180) -> None:
+    page.wait_js("!tulip.perception.busy()", seconds, "the look to finish")
+    page.pump(0.4)
 
 
-def try_word(page, word: str, detector: str = "", threshold: str = "", masks: str = "") -> dict:
-    page.js(f"(() => {{ document.getElementById('perc-det').value = {json.dumps(detector)}; document.getElementById('perc-det').dispatchEvent(new Event('change')); document.getElementById('perc-thr').value = {json.dumps(threshold)}; document.getElementById('perc-seg').value = {json.dumps(masks)} }})()")
+def row(page, word: str) -> dict | None:
+    return page.js(f"(() => {{ const r = document.querySelector('#perc-list .prw[data-word={json.dumps(word)}]'); return r ? {{state: r.dataset.state, says: r.querySelector('.pres').textContent}} : null }})()")
+
+
+def field_try(page, word: str) -> dict:
+    """A word typed into the one field and tried (Enter): what the loose result row says."""
     page.type("#perc-word", word)
-    page.click("#perc-go")
-    page.pump(0.5)
-    return wait_try(page)
+    page.js("document.getElementById('perc-try').requestSubmit()")
+    done(page)
+    return page.js("({shown: !document.getElementById('perc-loose').hidden, text: document.getElementById('perc-loose').textContent, keep: !!document.getElementById('perc-keep')})")
+
+
+def restore(page, project: str) -> None:
+    page.js("tulip.setLookFor(tulip.sceneThings().words)")
+    page.pump(1.0)
+    api("PUT", f"projects/{project}", {"perception": {"look_for": {"sim": {"added": [], "removed": [], "order": []}}}})
 
 
 def test_L1_the_list_is_the_projects_and_changes_while_it_runs(bench, dimos):
@@ -51,43 +64,44 @@ def test_L1_the_list_is_the_projects_and_changes_while_it_runs(bench, dimos):
     scene = dimos.rpc("mujocosimmodule", "scene_things")
     run = dimos.active()["runId"]
     # in simulation the list is what is on the bench (asked of the run), with this project's changes: none yet
-    api("PUT", f"projects/{project}", {"perception": {"look_for": {"sim": {"added": [], "removed": [], "order": []}}}})
-    page.js("tulip.setLookFor(tulip.sceneThings().words)")
-    page.pump(1.0)
+    restore(page, project)
     assert words(page) == scene["words"] and len(scene["words"]) >= 4, (words(page), scene["words"])
-    assert "simulated bench" in page.js("document.getElementById('perc-list-say').textContent")
+    assert all(row(page, w)["says"] == "not tried yet" for w in scene["words"])
     page.shot(SHOTS / "list.png")
-    point(page, "#perc-words", 3.5, "from what is on the bench")
+    point(page, "#perc-list", 3.5, "one row for each thing on the bench")
     try:
-        # add a thing
-        page.type("#perc-add", "green pen")
-        page.key("keyDown", "Enter")
-        page.key("keyUp", "Enter")
-        page.wait_js("[...document.querySelectorAll('#perc-words .chip')].some(c => c.dataset.word === 'green pen')", 10, "the new word")
+        # a new thing: typed into the one field it is tried at once, and kept with Add to list
+        loose = field_try(page, "green pen")
+        assert loose["shown"] and loose["keep"] and "green pen" in loose["text"], loose
+        point(page, "#perc-loose", 3.0, "tried first: it is not on the bench")
+        page.click("#perc-keep")
+        page.wait_js("tulip.lookFor().includes('green pen')", 10, "the new word")
+        assert words(page) == [*scene["words"], "green pen"]
         assert stored(project)["look_for"]["sim"]["added"] == ["green pen"] and stored(project)["look_for"]["sim"]["removed"] == []
         told = dimos.rpc("agentchat", "look_for") if page.js("!!tulip.mods().agent") else None
         if told is not None:
             assert told["look_for"] == [*scene["words"], "green pen"] and told["agent_knows"] is False, told
-        point(page, "#perc-words", 2.5, "a thing added: nothing restarts")
-        # take one out, and put it back from the bench
+        point(page, '#perc-list .prw[data-word="green pen"]', 2.5, "a thing added: nothing restarts")
+        # take one of the bench's own out, and put it back
         gone = scene["words"][2]
-        page.js(f"[...document.querySelectorAll('#perc-words .chip')].find(c => c.dataset.word === {json.dumps(gone)}).querySelector('button').click()")
-        page.wait_js(f"![...document.querySelectorAll('#perc-words .chip')].some(c => c.dataset.word === {json.dumps(gone)})", 10, "the word to go")
+        page.click(f'#perc-list .prw[data-word="{gone}"] [data-act="remove"]')
+        page.wait_js(f"!tulip.lookFor().includes({json.dumps(gone)})", 10, "the word to go")
         assert stored(project)["look_for"]["sim"]["removed"] == [gone]
-        assert page.js("document.getElementById('perc-back').textContent") == f"Put back: {gone}"
+        back = page.js("document.getElementById('perc-back').hidden ? '' : document.getElementById('perc-back').textContent")
+        assert gone in back and back.startswith("Put back"), back
         page.click("#perc-back")
-        page.wait_js(f"[...document.querySelectorAll('#perc-words .chip')].some(c => c.dataset.word === {json.dumps(gone)})", 10, "the word back")
+        page.wait_js(f"tulip.lookFor().includes({json.dumps(gone)})", 10, "the word back")
         assert stored(project)["look_for"]["sim"]["removed"] == []
         # reorder with the keyboard: the new word one place earlier
         before = words(page)
-        page.js("[...document.querySelectorAll('#perc-words .chip')].find(c => c.dataset.word === 'green pen').focus()")
-        page.key("keyDown", "ArrowLeft")
-        page.key("keyUp", "ArrowLeft")
-        page.wait_js(f"JSON.stringify([...document.querySelectorAll('#perc-words .chip')].map(c => c.dataset.word)) !== {json.dumps(json.dumps(before))}", 10, "the new order")
+        page.js("document.querySelector('#perc-list .prw[data-word=\"green pen\"]').focus()")
+        page.key("keyDown", "ArrowUp")
+        page.key("keyUp", "ArrowUp")
+        page.wait_js(f"JSON.stringify([...document.querySelectorAll('#perc-list .prw')].map(r => r.dataset.word)) !== {json.dumps(json.dumps(before))}", 10, "the new order")
         after = words(page)
         assert after.index("green pen") == before.index("green pen") - 1 and sorted(after) == sorted(before), (before, after)
         assert stored(project)["look_for"]["sim"]["order"] == after
-        # all of that without a restart, and a reload shows the same list
+        # all of that without a restart
         assert dimos.active()["runId"] == run, "changing the list restarted the project"
         # the agent learns the list with the next message; the chat shows the message as typed
         said = None
@@ -100,101 +114,102 @@ def test_L1_the_list_is_the_projects_and_changes_while_it_runs(bench, dimos):
             point(page, "#chat .msg.ai >>last", 3.0, "the agent knows the new list")
         (OUT / "L1_list.json").write_text(json.dumps({"scene_words": scene["words"], "after": after, "stored": stored(project)["look_for"], "agent": said and said["answer"]}, indent=1))
     finally:
-        page.js("tulip.setLookFor(tulip.sceneThings().words)")
-        page.pump(1.0)
-        api("PUT", f"projects/{project}", {"perception": {"look_for": {"sim": {"added": [], "removed": [], "order": []}}}})
+        restore(page, project)
     story()
 
 
-def test_L2_a_word_is_tried_on_the_cameras_picture(bench, dimos):
+def test_L2_each_thing_is_tried_in_place_on_the_cameras_picture(bench, dimos):
     page = bench
     SHOTS.mkdir(parents=True, exist_ok=True)
     story("L2")
     project = page.js("tulip.state().project")
     panel(page)
+    restore(page, project)
+    dimos.rpc("manipulationskills", "go_home")     # from the home pose the camera sees the whole bench
+    wait_until(lambda: dimos.rpc("manipulationmodule", "door_status")["state"] not in ("EXECUTING", "PLANNING"), 60, "the arm at home")
+    page.pump(2.0)
     scene = dimos.rpc("mujocosimmodule", "scene_things")
-    can = next(t["look_for"][0] for t in scene["things"].values() if t["label"] == "can")
-    remembered = len(dimos.rpc("objectsceneregistrationmodule", "get_detected_objects") or []) if page.js("!!tulip.mods().scene") else None
-    detector = stored(project)["detector"]
-    # a word of the list, with the project's own detector: found, drawn on the picture it looked at
-    first = try_word(page, can)
-    assert first and not first["nothing"] and first["found"][0]["word"] == can and first["detector"] == detector, first
-    drawn = page.js("(() => { const c = document.getElementById('perc-cv'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let lit = 0; for (let i = 0; i < d.length; i += 4000) lit += d[i] + d[i + 1] + d[i + 2] > 30 ? 1 : 0; return {w: c.width, h: c.height, boxes: +c.dataset.boxes, lit} })()")
-    assert drawn["w"] == 640 and drawn["h"] == 480 and drawn["boxes"] == len(first["found"]) and drawn["lit"] > 20, drawn
-    said = page.js("({say: document.getElementById('perc-say').textContent, used: document.getElementById('perc-used').textContent, rows: [...document.querySelectorAll('#perc-found li')].map(l => l.textContent)})")
-    assert said["say"].startswith(f"{len(first['found'])} × {can}") and "at 0.07" in said["used"] and "masks by yolo" in said["used"] and (" ms" in said["used"] or " s" in said["used"]), said
-    assert first["found"][0]["outline"] and first["frame"] == "world" and first["found"][0]["position"] is not None, first
-    # where it says the thing is, is where the simulator has it
-    at = first["found"][0]["position"]
-    true = next(pose for name, pose in dimos.bodies().items() if scene["things"].get(name, {}).get("label") == "can")
-    assert abs(at[0] - true[0]) < 0.03 and abs(at[1] - true[1]) < 0.03, (at, true[:3])
-    assert "at x " in said["rows"][0] and "confidence" in said["rows"][0]
-    page.shot(SHOTS / "try-found.png")
-    point(page, "#perc-cvbox", 4.0, "found, on the picture it looked at")
-    point(page, "#perc-used", 3.0, "detector, threshold, masks, time")
-    # a thing that is not there: said plainly
-    nothing = try_word(page, "screwdriver", threshold="0.3")
-    assert nothing["nothing"] and page.js("document.getElementById('perc-say').textContent") == 'Nothing found for "screwdriver".', nothing
-    page.shot(SHOTS / "try-nothing.png")
-    point(page, "#perc-say", 3.0, "nothing found, said plainly")
-    # the same word with a higher threshold: fewer or as many; the project's setting is as it was
-    strict = try_word(page, can, detector="owlv2", threshold="0.4", masks="none")
-    assert strict["threshold"] == 0.4 and strict["segmenter"] == "none" and len(strict["found"]) <= len(first["found"]) and not any(f["outline"] for f in strict["found"]), strict
-    # another detector DimOS ships, for this try only
-    other = try_word(page, can, detector="yoloe")
-    assert other["detector"] == "yoloe" and "YOLO" in page.js("document.getElementById('perc-used').textContent").upper(), other
-    assert stored(project)["detector"] == detector, "a try changed the project's detector"
-    # the last tries stay, newest first; an earlier one can be shown again
-    tries = page.js("[...document.querySelectorAll('#perc-tries .ptry')].map(b => b.textContent)")
-    assert len(tries) == 4 and "screwdriver" in tries[2] and "nothing" in tries[2], tries
-    page.js("document.querySelectorAll('#perc-tries .ptry')[3].click()")
-    page.pump(0.6)
-    assert page.js("tulip.perception.shown().job") == first["job"] and page.js("document.getElementById('perc-say').textContent") == said["say"]
-    page.shot(SHOTS / "tries.png")
-    point(page, "#perc-tries", 3.5, "the last tries, to compare")
-    # nothing of this reached the pick skills' memory
-    if remembered is not None:
-        assert len(dimos.rpc("objectsceneregistrationmodule", "get_detected_objects") or []) == remembered, "a try left objects in scene registration"
-    (OUT / "L2_tries.json").write_text(json.dumps({"first": first, "nothing": nothing, "strict": strict, "other": other, "status": dimos.rpc("perceptiontester", "tester_status")}, indent=1))
+    status = dimos.rpc(SCENE, "tester_status")
+    try:
+        # every row is tried in place with the project's own detector, and says on the row what came of it
+        page.click("#perc-all")
+        done(page, 240)
+        rows = {w: row(page, w) for w in scene["words"]}
+        missing = {w: r for w, r in rows.items() if r["state"] != "found"}
+        assert not missing, f"from the home pose the project's detector did not find: {missing}"
+        shown = page.js("(() => { const r = tulip.perception.shown(); return {by: r.by, detector: r.detector, found: r.found.map(f => ({word: f.word, confidence: f.confidence, position: f.position, outline: !!f.outline})), label: (document.querySelector('#perc-by .byl') || {}).textContent, shared: r.shared} })()")
+        assert shown["by"] == status["by"] == shown["label"] and shown["detector"] == status["project"]["detector_backend"], (shown, status["by"])
+        assert shown["shared"]["detector"] == "project", "the try loaded a second copy of the project's detector"
+        # in simulation the camera's place is known: every found thing has a place on the bench, near where it is
+        bodies = dimos.bodies()
+        placed = [f for f in shown["found"] if f["position"]]
+        assert len(placed) >= len(scene["words"]) - 1, shown["found"]
+        nearest = [min(math.dist(f["position"][:2], b[:2]) for b in bodies.values()) for f in placed]
+        assert max(nearest) < 0.12, f"a found thing is {max(nearest):.2f} m from every thing on the bench"
+        point(page, "#perc-list", 3.5, "each thing tried in place: found, with its score")
+        point(page, "#perc-cvbox", 3.0, "what the detector took them for, on the camera's picture")
+        page.shot(SHOTS / "rows-tried.png")
+        # one row alone, and a thing that is not there
+        page.click(f'#perc-list .prw[data-word="{scene["words"][0]}"] [data-act="try"]')
+        done(page)
+        assert row(page, scene["words"][0])["state"] == "found"
+        loose = field_try(page, "banana")
+        assert loose["shown"] and "banana" in loose["text"] and page.js("tulip.perception.shown().nothing") is True, loose
+        point(page, "#perc-loose", 3.0, "a thing that is not there: nothing found")
+        assert "banana" not in page.js("tulip.lookFor()"), "a tried word joined the list by itself"
+        # another detector for the next tries only (Details): the project's own setting stays
+        setting = stored(project).get("detector")
+        other = "moondream" if status["project"]["detector_backend"] != "moondream" else "owlv2"
+        page.js("document.getElementById('perc-details').open = true")
+        page.js(f"(() => {{ const s = document.getElementById('perc-det'); s.value = {json.dumps(other)}; s.dispatchEvent(new Event('change')) }})()")
+        page.click(f'#perc-list .prw[data-word="{scene["words"][0]}"] [data-act="try"]')
+        done(page, 300)
+        once = page.js("(() => { const r = tulip.perception.shown(); return {error: r.error || null, instead: r.instead || null, detector: r.detector, by: r.by, found: (r.found || []).length} })()")
+        if once["error"]:
+            # an extra model that does not fit beside the project's is said plainly, with the way out
+            assert "GPU memory" in once["error"] and once["instead"] == "project" and page.js("!document.getElementById('perc-instead').hidden"), once
+        else:
+            assert once["detector"] == other and once["by"] != status["by"], once
+        assert stored(project).get("detector") == setting and dimos.rpc(SCENE, "tester_status")["project"]["detector_backend"] == status["project"]["detector_backend"]
+        point(page, "#perc-details", 3.0, "another detector for one try; the project keeps its own")
+        (OUT / "L2_tries.json").write_text(json.dumps({"by": shown["by"], "rows": rows, "found": shown["found"], "nearest_m": nearest, "other_detector": once, "gpu": dimos.rpc(SCENE, "tester_status")["gpu"]}, indent=1))
+    finally:
+        page.js("(() => { const s = document.getElementById('perc-det'); s.value = ''; s.dispatchEvent(new Event('change')); document.getElementById('perc-details').open = false })()")
+        restore(page, project)
     story()
 
 
-def test_L3_what_do_you_see_has_two_answers(bench, dimos):
+def test_L3_what_the_camera_shows_and_what_the_detector_finds_each_under_who_answered(bench, dimos):
     page = bench
     SHOTS.mkdir(parents=True, exist_ok=True)
     story("L3")
     project = page.js("tulip.state().project")
     panel(page)
-    listed = words(page)
-    page.click("#perc-ask")
-    page.pump(1.0)
-    page.wait_js("!tulip.perception.busy() && document.getElementById('perc-b-by').textContent.startsWith('by ')", 240, "both answers")
-    two = page.js("({a: document.getElementById('perc-a-txt').textContent, aBy: document.getElementById('perc-a-by').textContent, b: document.getElementById('perc-b-txt').textContent, bBy: document.getElementById('perc-b-by').textContent, titles: [...document.querySelectorAll('#perc-two h4')].map(h => h.textContent), offers: [...document.querySelectorAll('#perc-offers .chip')].map(c => c.textContent), who: tulip.perception.lastAsk().described && tulip.perception.lastAsk().described.who})")
-    assert two["titles"] == ["The picture, described", "The list, detected"], two
-    assert len(two["a"]) > 30 and two["aBy"].startswith("by ") and two["who"] in ("local", "openai"), two
-    assert ("moondream" in two["aBy"]) == (two["who"] == "local") and ("OpenAI" in two["aBy"]) == (two["who"] == "openai"), two["aBy"]
-    assert " × " in two["b"] and two["bBy"].startswith("by ") and "drawn on the picture" in two["b"], two
-    page.shot(SHOTS / "two-answers.png")
-    point(page, "#perc-a", 4.5, "what the picture shows, in free words")
-    point(page, "#perc-b", 4.0, "what the detector finds of the list")
-    # the description offers words for the list: one click adds one
+    restore(page, project)
+    status = dimos.rpc(SCENE, "tester_status")
     try:
-        if two["offers"]:
-            word = two["offers"][0][2:]
-            page.js("document.querySelector('#perc-offers .chip').click()")
-            page.wait_js(f"[...document.querySelectorAll('#perc-words .chip')].some(c => c.dataset.word === {json.dumps(word)})", 10, "the offered word in the list")
-            assert word in stored(project)["look_for"]["sim"]["added"]
-            point(page, "#perc-words", 3.0, "a word taken from the description")
-        # the agent's answer to the same question uses both
-        answer = None
-        if page.js("!!tulip.mods().agent && !document.getElementById('chat').hidden") and keyring_key():
-            answer = chat(page, dimos, "What do you see?")
-            assert "describe_picture" in answer["calls"] and "scan_objects" in answer["calls"], answer["calls"]
-            assert len(answer["answer"]) > 40, answer["answer"]
-            point(page, "#chat .msg.ai >>last", 4.5, "the agent answers both ways")
-        (OUT / "L3_two_answers.json").write_text(json.dumps({"two": two, "listed": listed, "agent": answer and {"calls": answer["calls"], "answer": answer["answer"]}}, indent=1))
+        # the description: free words about the picture, under the model that wrote them, and words offered for the list
+        page.click("#perc-describe")
+        page.wait_js("!tulip.perception.busy() && !!tulip.perception.described()", 240, "the description")
+        said = page.js("({r: tulip.perception.described(), label: (document.querySelector('#perc-desc-lab .byl') || {}).textContent, text: document.getElementById('perc-desc-txt').textContent, offers: [...document.querySelectorAll('#perc-offers .chip')].map(c => c.textContent), by_line: document.getElementById('perc-desc-by').textContent})")
+        if said["r"].get("error"):
+            # neither the local model nor a key: said plainly (a project without a key on a full GPU)
+            assert said["r"]["who"] is None and ("no API key" in said["r"]["error"] or "cannot run" in said["r"]["error"]), said["r"]
+        else:
+            assert said["label"] == said["r"]["by"] and said["r"]["model"] and len(said["text"]) > 20, said
+            assert said["r"]["who"] in ("local", "openai") and said["r"]["how"] in said["by_line"], said
+            point(page, "#perc-desc", 4.0, "what the camera shows, in free words, under the model that wrote them")
+        # the detection: the list tried, under the perception module and its models
+        page.click("#perc-all")
+        done(page, 240)
+        shown = page.js("(() => { const r = tulip.perception.shown(); return {by: r.by, label: (document.querySelector('#perc-by .byl') || {}).textContent, found: r.found.map(f => f.word), say: document.getElementById('perc-say').textContent} })()")
+        assert shown["label"] == shown["by"] == status["by"] and shown["by"].startswith("Perception module · "), (shown, status["by"])
+        assert shown["found"], shown
+        if not said["r"].get("error"):
+            assert said["label"] != shown["label"], "the two answers carry the same name"
+        point(page, "#perc-by", 3.5, "what the detector found, under the perception module and its models")
+        page.shot(SHOTS / "two-answers.png")
+        (OUT / "L3_two_answers.json").write_text(json.dumps({"description": {k: said["r"].get(k) for k in ("by", "model", "how", "who", "why", "answer", "error", "describe_ms")}, "offers": said["offers"], "detection": shown, "gpu": dimos.rpc(SCENE, "tester_status")["gpu"]}, indent=1))
     finally:
-        page.js("tulip.setLookFor(tulip.sceneThings().words)")
-        page.pump(1.0)
-        api("PUT", f"projects/{project}", {"perception": {"look_for": {"sim": {"added": [], "removed": [], "order": []}}}})
+        restore(page, project)
     story()

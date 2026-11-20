@@ -488,6 +488,11 @@ def open_project(page: Page, dimos: Dimos, project: dict, timeout: float = 300) 
         show_projects(page)
         page.wait_js(f"!!document.querySelector('[data-project=\"{project['id']}\"]')", 20)
         page.click(f'[data-project="{project["id"]}"]')
+        page.pump(0.4)
+        # another project runs (the home announces it and does not join it by itself): opening this one says that it
+        # stops the other, and the check agrees
+        if page.js("!document.getElementById('leave').hidden && document.getElementById('leave').dataset.then === 'open-other'"):
+            page.click("#leave-yes")
         in_simulation(page)
     waiting = not page.js("!!tulip.ready")
     if waiting:
