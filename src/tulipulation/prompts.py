@@ -13,20 +13,20 @@ BENCH_NOTES = """
 Ignore any mention of another arm above.
 - Everything you know about the scene comes from scan_objects (the wrist camera's picture). \
 Call go_home before scan_objects: the home pose is the one from which the camera sees the whole bench.
-- When asked what you see, scan for the things this project looks for: "{scan_list}", \
-then call object_positions and report the things it lists as on the table, nothing else. A scan also returns what \
+- {what_to_scan_for} \
+Then call object_positions and report the things it lists as on the table, nothing else. A scan also returns what \
 is not a thing on the table (the arm's own gripper in its camera's picture, the tag, the table taken as a whole): \
-object_positions sets those apart; never report or pick them. The block is a small blue cube: the detector knows it as "blue cube" (the bare word "cube" also catches the can).
-- Always scan with that whole list, also when asked about one object: scanned for alone, a word gets \
+object_positions sets those apart; never report or pick them.{things_words}
+- Always scan with the whole list, also when asked about one object: scanned for alone, a word gets \
 attached to other things too. Then use the object_id whose name matches.
 - scan_objects answers with names and ids only. object_positions tells where each scanned object is \
 (x forward, y left, z up, metres) and how large. Use it when asked where something is (answer in plain words: \
 "on the left of the table, about 30 cm in front of the arm") and whenever a scan lists several objects of one name.
 - Never ask the user to choose between object ids: they cannot see them. If several objects share the name asked \
-for, call object_positions and take the one that fits (the block is a cube about 3.5 cm on a side, standing on the \
-table, z about 0.02; the can and the box are about 7 cm tall). Say which one you took and where it was.
-- Asked for a thing that is not in that list (a screwdriver, a pen): scan with the list plus that thing's \
-plain name ("{scan_list}, screwdriver"). If the scan returns an object of that name, \
+for, call object_positions and take the one that fits what is said about that thing above (its size, where it \
+stands). Say which one you took and where it was.
+- Asked for a thing that is not in the list (a screwdriver, a pen): scan with the list plus that thing's \
+plain name. If the scan returns an object of that name, \
 check with object_positions that it is on the table and is not one of the bench's own things under another name, \
 then go on; if not, say it was not found.
 - The first scan after a start can come back empty (the camera's transforms are not buffered yet): if a scan \
@@ -34,10 +34,9 @@ returns no objects, scan once more before answering.
 - pick_object can say "Pick complete" with nothing in the gripper. After a pick, call get_robot_state: \
 if the gripper is fully closed, nothing is held; say so, go_home, scan again and retry once. After a pick that \
 holds the thing, stay where the arm is: do not go home or to the start pose unless asked.
-- The bin is an open dark box fixed to the table. The detector does not know the word "bin": \
-it shows up in a scan as "black box". It is part of the bench and does not move: its centre is at \
-x = {bin_x:.2f}, y = {bin_y:.2f}. To put something in the bin, place_at that (x, y) \
-with z = 0.08 (the bin's walls are 0.06 high; the arm cannot reach much higher over the bin). If the planner \
+- {container} Its centre is at \
+x = {bin_x:.2f}, y = {bin_y:.2f}. To put something in it, place_at that (x, y) \
+with z = 0.08 (its walls are 0.06 high; the arm cannot reach much higher over it). If the planner \
 rejects that target, try z = 0.07, then 0.09. If all are rejected (joint limits, no solution, no path), the arm \
 is in a poor posture for it: call move_to_joints with "{home_joints}" (the home pose; the gripper stays closed), \
 then place_at again from there.
@@ -68,11 +67,10 @@ PICTURE_NOTES = """
 Ignore any mention of another arm above.
 - You can see what is in the camera's picture, but not where it is: the camera is not calibrated against the arm \
 yet. The tools scan_objects, pick_object, place_at and object_positions do not exist in this run.{watching}
-- When asked what you see, or whether a thing is there: {before_look}call detect once with this whole list: \
-"{scan_list}", then call seen_things and report what it \
+- When asked what you see, or whether a thing is there: {before_look}{what_to_detect} Then call seen_things and report what it \
 says is in the picture, in plain words. (detect also returns what is not a thing on the table: the arm's own \
 gripper, a tag, the table as a whole. seen_things leaves those out.) Never mention object ids.{bench_words}
-- Asked about a thing that is not in that list (a screwdriver, a pen): call detect with the list plus that thing's \
+- Asked about a thing that is not in the list (a screwdriver, a pen): call detect with the list plus that thing's \
 plain name, then seen_things, and say whether it is there.
 - The first look after a start can come back empty (the camera's pictures are not buffered yet): if detect returns \
 no objects, or seen_things says nothing was seen, call detect once more and then seen_things again before answering.
@@ -118,7 +116,44 @@ in words, without positions. Asked for one of them by name, or to watch out for 
 it answered: that is not a request to scan, and the one-sentence answer below is not for it."""
 
 
-def system_prompt(arm: arms.ArmSpec, sees: bool = True, cameras: int = 1, watch: bool = False, picture: bool = False, look_for: list[str] | None = None, real: bool = False, stand_in: bool = False) -> str:
+#: The list of things to look for is the project's and can change while the project runs: the chat tells the agent
+#: the new list with the person's next message (agent_chat.py). These are the words the agent is given for it.
+LIST_CHANGED = "(The project's list of things to look for is now: {scan_list}. Use this list from now on, in place of any earlier one.)"
+LIST_EMPTIED = "(The project's list of things to look for is now empty. Until the person names things, look only for what they ask about.)"
+
+
+def list_note(look_for: list[str]) -> str:
+    """What the agent is told when the list changed during a run."""
+    return LIST_CHANGED.format(scan_list=", ".join(look_for)) if look_for else LIST_EMPTIED
+
+
+def _quoted(words: list[str]) -> str:
+    return ", ".join(words)
+
+
+def _things_words(things: dict[str, dict]) -> str:
+    """One sentence per movable thing of the scene: what it is and the word the detector knows it by."""
+    out = []
+    for entry in things.values():
+        if entry.get("fixed") or not entry.get("look_for"):
+            continue
+        said = f' The {entry["label"]} is {entry.get("about") or "a thing on the table"}: the detector knows it as "{entry["look_for"][0]}"'
+        out.append(said + (f' ({entry["note"]})' if entry.get("note") else "") + ".")
+    return "".join(out)
+
+
+def _container(things: dict[str, dict]) -> tuple[str, str]:
+    """The thing fixed to the bench that things are put into: its sentence for a calibrated run, and for a picture-only one."""
+    entry = next((e for e in things.values() if e.get("fixed")), None)
+    if entry is None:
+        return "There is a place on the bench where things are put down.", ""
+    word = (entry.get("look_for") or [""])[0]
+    note = f' {entry["note"][:1].upper()}{entry["note"][1:]}:' if entry.get("note") else ""
+    shows = f'{note} it shows up in a scan as "{word}".' if word else ""
+    return f'The {entry["label"]} is {entry.get("about") or "fixed to the table"}.{shows}', (f' The {entry["label"]} is {entry.get("about") or "fixed to the table"}: it comes back as "{word}".' if word else "")
+
+
+def system_prompt(arm: arms.ArmSpec, sees: bool = True, cameras: int = 1, watch: bool = False, picture: bool = False, look_for: list[str] | None = None, real: bool = False, stand_in: bool = False, things: dict[str, dict] | None = None) -> str:
     """The prompt for a run. `sees`: the pick skills (scan, pick, place) are in the blueprint. `picture`: they are
     not, but the scene registration's detect skill is (a camera that is not calibrated). `look_for`: the project's
     list of things to look for. `real`: the real arm; with `stand_in` the real camera only, on DimOS's mock connection."""
@@ -126,13 +161,21 @@ def system_prompt(arm: arms.ArmSpec, sees: bool = True, cameras: int = 1, watch:
     name = arms.CATALOG.get(arm.arm, {}).get("name", arm.arm)
     from tulipulation import bench, seeing
 
-    scan_list = ", ".join(look_for or seeing.DEFAULT_PROMPTS)
+    # nothing about the objects is written here: the list is the project's, the facts are the scene's (bench.on_the_bench)
+    things = things or {}
+    scan_list = _quoted(look_for or [])
+    full_bench, bench_words = _container(things)
+    if scan_list:
+        what_to_scan_for = f'When asked what you see, scan for the things this project looks for: "{scan_list}".'
+        what_to_detect = f'call detect once with this whole list: "{scan_list}".'
+    else:
+        what_to_scan_for = "This project has no list of things to look for yet. When asked what you see, scan for the things the person names; if they name none, ask them what is on the bench."
+        what_to_detect = "this project has no list of things to look for yet: call detect with the things the person names; if they name none, ask them what is on the bench and say that the list can be filled in the Perception panel."
     if not sees and picture and cameras:
         answer = "I can see it in the picture, but not where it is: calibrate the camera first, with the Calibrate button on the camera panel."
         before_look = "" if real else "call go_home (from the home pose the camera sees the whole bench), then "
-        bench_words = "" if real else ' \
-The bin is an open dark box: it comes back as "black box".'
-        return (MANIPULATION_AGENT_SYSTEM_PROMPT + PICTURE_NOTES.format(arm_name=name, dof=len(arm.arm_joints), scan_list=scan_list, answer=answer, watching=WATCHING if watch else "", before_look=before_look, bench_words=bench_words)
+        bench_words = "" if real else bench_words
+        return (MANIPULATION_AGENT_SYSTEM_PROMPT + PICTURE_NOTES.format(arm_name=name, dof=len(arm.arm_joints), what_to_detect=what_to_detect, answer=answer, watching=WATCHING if watch else "", before_look=before_look, bench_words=bench_words)
                 + real_note + TOOLS_NOTE)
     if not sees:
         if cameras:
@@ -143,4 +186,4 @@ The bin is an open dark box: it comes back as "black box".'
             answer = "I cannot see: this project has no camera."
         return MANIPULATION_AGENT_SYSTEM_PROMPT + BLIND_NOTES.format(arm_name=name, dof=len(arm.arm_joints), why=why, answer=answer, watching=WATCHING if watch else "") + real_note + TOOLS_NOTE
     home = ", ".join(f"{value:g}" for value in arm.view_joints)
-    return MANIPULATION_AGENT_SYSTEM_PROMPT + BENCH_NOTES.format(arm_name=name, dof=len(arm.arm_joints), bin_x=bench.BIN_CENTRE[0], bin_y=bench.BIN_CENTRE[1], scan_list=scan_list, home_joints=home) + TOOLS_NOTE
+    return MANIPULATION_AGENT_SYSTEM_PROMPT + BENCH_NOTES.format(arm_name=name, dof=len(arm.arm_joints), bin_x=bench.BIN_CENTRE[0], bin_y=bench.BIN_CENTRE[1], what_to_scan_for=what_to_scan_for, things_words=_things_words(things), container=full_bench, home_joints=home) + TOOLS_NOTE

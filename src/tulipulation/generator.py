@@ -177,8 +177,9 @@ def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
         picture = bool(has_camera and features["perception"])
         parts += [
             McpServer.blueprint(port=MCP_PORT),
-            Agent.blueprint(system_prompt=system_prompt(arm, sees=False, cameras=1 if has_camera else 0, picture=picture, look_for=seeing.prompts(project.get("perception") or {}), real=True, stand_in=bool(asked.get("camera_only")))),
-            AgentChat.blueprint(objects={}, bin_inner=[[0.0, 0.0], [0.0, 0.0]]),
+            Agent.blueprint(system_prompt=system_prompt(arm, sees=False, cameras=1 if has_camera else 0, picture=picture, look_for=seeing.look_for(project.get("perception"), None), real=True, stand_in=bool(asked.get("camera_only")))),
+            # a real bench: the list is only what the user said is on it (it starts empty), never the simulated bench's words
+            AgentChat.blueprint(objects={}, bin_inner=[[0.0, 0.0], [0.0, 0.0]], look_for=seeing.look_for(project.get("perception"), None)),
         ]
     # The recorder and the episode monitor, as in the simulated project: the same streams, the real camera's size.
     if features["recorder"] and project.get("session_dir"):
@@ -294,6 +295,7 @@ def build(project: dict[str, Any]) -> Blueprint:
             base_frame_id="world",  # the simulator's own camera pose, in the planning frame
             reset_joint_positions=list(arm.ready_joints),
             tracked_bodies=bench.tracked(bench.layout_for(arm.arm)),
+            things=bench.on_the_bench(bench.layout_for(arm.arm)),   # the scene's own data: the page reads the list's start from the run
         ),
         Primer.blueprint(),
         # The stock planner, with JSON RPCs over its operator facade for the app's Planner tab.
@@ -335,6 +337,8 @@ def build(project: dict[str, Any]) -> Blueprint:
     # Real hardware always needs the calibration.
     sees = bool(features["perception"] and cameras and (calibrated or project.get("trust_mount")))
     seen_with = project.get("perception") or {}
+    # what this run looks for: the words of the things on its simulated bench, with the user's changes (seeing.py)
+    looked_for = seeing.look_for(seen_with, bench.words(bench.layout_for(arm.arm)))
     # ... and until then DimOS's scene registration still says what is in the picture (below)
     picture = bool(features["perception"] and cameras and not sees)
     if cameras:
@@ -407,8 +411,8 @@ def build(project: dict[str, Any]) -> Blueprint:
 
         parts += [
             McpServer.blueprint(port=MCP_PORT),
-            Agent.blueprint(system_prompt=system_prompt(arm, sees=sees, cameras=len(cameras), watch=bool(features.get("watch")), picture=picture, look_for=seeing.prompts(seen_with))),
-            AgentChat.blueprint(objects={name: entry["label"] for name, entry in bench.CATALOG.items()}, bin_inner=[list(bench.BIN_INNER[0]), list(bench.BIN_INNER[1])]),
+            Agent.blueprint(system_prompt=system_prompt(arm, sees=sees, cameras=len(cameras), watch=bool(features.get("watch")), picture=picture, look_for=looked_for, things=bench.on_the_bench(bench.layout_for(arm.arm)))),
+            AgentChat.blueprint(objects=bench.labels(bench.layout_for(arm.arm)), look_for=looked_for, bin_inner=[list(bench.BIN_INNER[0]), list(bench.BIN_INNER[1])]),
         ]
         if features.get("watch") and cameras:
             # DimOS's skills that watch the camera: look_out_for / stop_looking_out (a local moondream model,

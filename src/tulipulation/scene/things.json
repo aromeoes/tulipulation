@@ -1,0 +1,32 @@
+{
+  "_about": "What the simulated bench holds, as data: for each body of bench.xml that can stand on the table, what the app calls it (label), the words a detector knows it by (look_for), what it is in plain words for the agent (about), and anything the agent has to know about its words (note). `placed` says where the bodies stand, per arm where it differs. The list of things a simulated project looks for is made from this at run time: nothing about these objects is written in the code.",
+  "things": {
+    "block35": {
+      "label": "block",
+      "look_for": ["blue cube"],
+      "about": "a cube about 3.5 cm on a side, standing on the table (its centre at z about 0.02)",
+      "note": "the bare word \"cube\" is also attached to other things on the bench"
+    },
+    "box_tall": {
+      "label": "box",
+      "look_for": ["brown box"],
+      "about": "a box about 7 cm tall"
+    },
+    "can_small": {
+      "label": "can",
+      "look_for": ["red can"],
+      "about": "a can about 7 cm tall"
+    },
+    "bin": {
+      "label": "bin",
+      "look_for": ["black box"],
+      "fixed": true,
+      "about": "an open dark box fixed to the table: part of the bench, it does not move",
+      "note": "the detector does not know the word \"bin\""
+    }
+  },
+  "placed": {
+    "default": {"block35": [0.36, 0.0, 30.0], "box_tall": [0.30, 0.15], "can_small": [0.30, -0.15]},
+    "openyam": {"block35": [0.38, 0.0, 30.0], "box_tall": [0.33, 0.12], "can_small": [0.33, -0.12]}
+  }
+}

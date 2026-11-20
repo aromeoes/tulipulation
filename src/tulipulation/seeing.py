@@ -18,9 +18,6 @@ from __future__ import annotations
 
 from typing import Any
 
-#: What a new project looks for: the four things on the bench, by the words the detectors know them by.
-DEFAULT_PROMPTS = ["blue cube", "brown box", "red can", "black box"]
-
 DEFAULT_DETECTOR = "owlv2"
 
 #: Per detector: the scene registration module's settings.
@@ -39,22 +36,59 @@ def detector(perception: dict | None) -> str:
     return chosen if chosen in PRESETS else DEFAULT_DETECTOR
 
 
-def prompts(perception: dict | None) -> list[str]:
-    """The project's list of things to look for (its own, or the bench's four)."""
-    listed = (perception or {}).get("prompts")
-    if not isinstance(listed, list):
-        return list(DEFAULT_PROMPTS)
+#: At most this many words are asked for in one look (each word costs detector time, and long lists blur).
+MOST_WORDS = 12
+
+
+def clean(listed: Any) -> list[str]:
+    """A list of words as typed, tidied: trimmed, no doubles (whatever the case), no more than MOST_WORDS."""
     out: list[str] = []
-    for word in listed:
+    for word in listed if isinstance(listed, (list, tuple)) else []:
         word = " ".join(str(word).split())[:40]
         if word and word.lower() not in [w.lower() for w in out]:
             out.append(word)
-    return out[:12] or list(DEFAULT_PROMPTS)
+    return out[:MOST_WORDS]
+
+
+def look_for(perception: dict | None, scene_words: list[str] | None) -> list[str]:
+    """The things a run looks for. There is no list in the code: it is the project's data and the scene's.
+
+    In simulation (`scene_words`: the words of the things that are on the simulated bench, bench.words()) it is
+    those words, less the ones the user took out, plus the ones the user added: when the scene's objects change,
+    the list follows. On real hardware and in Camera only (`scene_words` None) it is only what the user said is
+    on the bench: it starts empty and never takes the simulated bench's words.
+
+    The project stores the user's changes, not the list: perception.look_for = {"sim": {"added": [...],
+    "removed": [...]}, "real": [...]}. A project from before stored one whole list (`prompts`): it is read as
+    that many changes to the simulated bench's words."""
+    perception = perception or {}
+    edits = perception.get("look_for") if isinstance(perception.get("look_for"), dict) else {}
+    if scene_words is None:
+        return clean(edits.get("real"))
+    scene = clean(scene_words)
+    sim = edits.get("sim") if isinstance(edits.get("sim"), dict) else None
+    if sim is None and isinstance(perception.get("prompts"), list):
+        whole = clean(perception["prompts"])
+        lowered = [w.lower() for w in whole]
+        sim = {"added": [w for w in whole if w.lower() not in [x.lower() for x in scene]], "removed": [w for w in scene if w.lower() not in lowered]}
+    sim = sim or {}
+    removed = [w.lower() for w in clean(sim.get("removed"))]
+    return clean([w for w in scene if w.lower() not in removed] + clean(sim.get("added")))
+
+
+def changes(wanted: list[str], scene_words: list[str] | None) -> dict[str, Any] | list[str]:
+    """What to store for a list the user made: for a simulated bench the changes to the scene's words, else the list."""
+    wanted = clean(wanted)
+    if scene_words is None:
+        return wanted
+    scene = clean(scene_words)
+    lowered = [w.lower() for w in wanted]
+    return {"added": [w for w in wanted if w.lower() not in [x.lower() for x in scene]], "removed": [w for w in scene if w.lower() not in lowered]}
 
 
 #: DimOS's own setting on real hardware (the not-simulated branch of its grasp blueprint, and its xArm blueprints):
 #: synthetic pictures score far lower than real ones, so the simulated default (owlv2 at 0.07) calls a real desk
-#: full of things (12 "black boxes" on the owner's desk, 2026-11-19).
+#: full of things (one word came back 12 times on the owner's desk, 2026-11-19).
 REAL_DEFAULT = {"detector_backend": "moondream", "segmentation_backend": "edgetam"}
 
 
