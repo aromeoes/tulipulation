@@ -58,11 +58,15 @@ def real_request(project: dict[str, Any]) -> dict[str, Any] | None:
     return asked
 
 
-def _tester(perception: dict[str, Any], real: bool, target_frame: str) -> Any:
-    """The Perception panel's tester, with the project's detector and its choice of who describes a picture."""
-    from tulipulation.perception_tester import PerceptionTester
+def _scene_registration(perception: dict[str, Any], real: bool, knows_pose: bool, **settings: Any) -> Any:
+    """DimOS's scene registration with the Perception panel's tries in it (perception_tester.py): the same module the
+    pick skills use, under its own name, so a try runs on the models the project already has in memory."""
+    from tulipulation.perception_tester import SceneRegistration
 
-    return PerceptionTester.blueprint(detector=seeing.detector(perception), real=real, target_frame=target_frame, describe_with=str(perception.get("describe_with") or "auto"))
+    return SceneRegistration.blueprint(
+        instance_name="ObjectSceneRegistrationModule", real=real, knows_pose=knows_pose, describe_with=str(perception.get("describe_with") or "auto"),
+        **seeing.module_settings(perception, real=real), **settings,
+    )
 
 
 def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
@@ -160,16 +164,15 @@ def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
             seen_with = project.get("perception") or {}
             parts += [
                 PictureFacts.blueprint(),
-                ObjectSceneRegistrationModule.blueprint(
+                # a real camera's place is not known: the camera's own frame, and tries give no positions
+                _scene_registration(
+                    seen_with, real=True, knows_pose=False,
                     target_frame=f"{name}_color_optical_frame",
-                    **seeing.module_settings(seen_with, real=True),
                     distance_threshold=0.05,
                     detect_on_request=True,
                     max_distance=1.5,
                     min_detections_for_permanent=1,
                 ),
-                # the Perception panel's tester (perception_tester.py): a real camera's place is not known, so no positions
-                _tester(seen_with, real=True, target_frame=""),
             ]
     features = {**DEFAULT_FEATURES, **(project.get("features") or {})}
     has_camera = bool(asked.get("camera") == "oak" and cameras and (cameras[0].get("mount") or {}).get("parent") == "gripper")
@@ -375,9 +378,9 @@ def build(project: dict[str, Any]) -> Blueprint:
             StandingGrasp.blueprint(instance_name="HeuristicGraspModule", **arm.grasp_aim),
             # DimOS's scene registration, with the project's detector (seeing.py: the default is DimOS's own
             # setting for a simulated grasp bench, dimos/robot/manipulators/xarm/blueprints/grasp.py).
-            ObjectSceneRegistrationModule.blueprint(
+            _scene_registration(
+                seen_with, real=False, knows_pose=True,
                 target_frame="world",
-                **seeing.module_settings(seen_with),
                 distance_threshold=0.05,
                 detect_on_request=True,
                 # DimOS's own filter: nothing whose centre is further than this from the arm's base is an object.
@@ -386,8 +389,6 @@ def build(project: dict[str, Any]) -> Blueprint:
                 max_distance=float(seen_with.get("max_distance") or 0.8),
                 min_detections_for_permanent=1,
             ),
-            # the Perception panel's tester (perception_tester.py): the camera's place is known here, so it also says where
-            _tester(seen_with, real=False, target_frame="world"),
         ]
     elif picture:
         # A camera whose place on the arm is not known (not calibrated, and the mount is not taken for it): the same
@@ -402,11 +403,10 @@ def build(project: dict[str, Any]) -> Blueprint:
 
         # what the look found, counted by name, without what is not a thing on the table (scene_facts.py)
         parts.append(PictureFacts.blueprint())
-        parts.append(_tester(seen_with, real=False, target_frame=""))   # the Perception panel's tester: picture only
         parts.append(
-            ObjectSceneRegistrationModule.blueprint(
+            _scene_registration(
+                seen_with, real=False, knows_pose=False,
                 target_frame=f"{bench.CAMERA_NAMES[0]}_color_optical_frame",
-                **seeing.module_settings(seen_with),
                 distance_threshold=0.05,
                 detect_on_request=True,
                 max_distance=1.5,   # from the camera here: the bench is within a metre of it
