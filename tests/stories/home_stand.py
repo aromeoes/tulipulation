@@ -26,7 +26,14 @@ os.environ.setdefault("TULIP_DESKTOP", "http://127.0.0.1:1")   # no Desktop: the
 import api  # noqa: E402
 import main  # noqa: E402
 
-SAYS = {"running": "", "slow_ms": 0}
+SAYS = {"running": "", "slow_ms": 0, "mode": "sim", "since_s": 754}
+#: Every request that would start, stop or change something on a real Desktop, as it arrived (GET /__stand/acts).
+ACTS: list[dict] = []
+#: A running project's modules as the gateway lists them, and what their RPCs answer: set by the check
+#: (POST /__stand/modules [...], POST /__stand/rpc {"module", "name", "result" | "results": [...]}).
+MODULES: list[dict] = []
+RPCS: dict[tuple[str, str], list] = {}
+CALLS: list[dict] = []
 
 
 class Stand(main.Handler):
@@ -35,20 +42,53 @@ class Stand(main.Handler):
         if url.path == "/__stand":
             for key, values in parse_qs(url.query, keep_blank_values=True).items():
                 if key in SAYS:
-                    SAYS[key] = int(values[-1] or 0) if key == "slow_ms" else values[-1]
+                    SAYS[key] = int(values[-1] or 0) if key in ("slow_ms", "since_s") else values[-1]
             return self._json(200, SAYS)
+        if self.command != "GET" and (url.path.startswith("/apps/@launcher/") or url.path == "/gateways/dimos/active/stop" or url.path.endswith("/activate")):
+            ACTS.append({"method": self.command, "path": url.path})
+            if url.path == "/gateways/dimos/active/stop":
+                SAYS["running"] = ""
+                return self._json(200, {"output": "stopped (stand-in)"})
+            if url.path.startswith("/apps/@launcher/"):
+                return self._json(200, {"phase": "starting"})
+        if url.path.startswith("/__stand/"):
+            length = int(self.headers.get("content-length") or 0)
+            body = json.loads(self.rfile.read(length)) if length else {}
+            if url.path == "/__stand/modules":
+                MODULES[:] = body
+            elif url.path == "/__stand/rpc":
+                RPCS[(body["module"], body["name"])] = list(body["results"]) if "results" in body else [body.get("result")]
+            elif url.path == "/__stand/calls":
+                return self._json(200, CALLS)
+            elif url.path == "/__stand/acts":
+                acts = list(ACTS)
+                if body.get("clear"):
+                    ACTS.clear()
+                return self._json(200, acts)
+            return self._json(200, {"ok": True})
+        if "/rpcs/" in url.path and url.path.startswith("/gateways/dimos/active/modules/"):
+            module, _, name = url.path[len("/gateways/dimos/active/modules/"):].partition("/rpcs/")
+            length = int(self.headers.get("content-length") or 0)
+            body = json.loads(self.rfile.read(length)) if length else {}
+            CALLS.append({"module": module, "name": name, **body})
+            answers = RPCS.get((module, name))
+            if answers is None:
+                return self._json(200, {"ok": False, "error": f"the stand-in has no answer for {module}.{name}"})
+            return self._json(200, {"ok": True, "result": answers.pop(0) if len(answers) > 1 else answers[0]})
         if url.path.startswith("/gateways/dimos/active"):
             if url.path.rstrip("/").endswith("/active") and self.command == "GET":
                 if SAYS["running"]:
-                    return self._json(200, {"running": True, "runId": "stand-run", "blueprint": api.BLUEPRINT, "pid": 1, "launch": {"phase": "running", "blueprint": api.BLUEPRINT, "output": ""}})
+                    since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - SAYS["since_s"]))
+                    return self._json(200, {"running": True, "runId": "stand-run", "blueprint": api.BLUEPRINT, "pid": 1, "startedAt": since, "launch": {"phase": "running", "blueprint": api.BLUEPRINT, "output": "", "startedAt": since}})
                 return self._json(200, {"running": False, "runId": None, "launch": None})
             if url.path.endswith("/modules"):
-                return self._json(200, {"modules": []})
+                return self._json(200, {"modules": MODULES})
             return self._json(404, {"error": "the stand-in has no such gateway route"})
         if url.path.startswith("/gateways/") or url.path.startswith("/apps/"):
             return self._json(404, {"error": "the stand-in is not a Desktop"})
         if url.path == "/api/active" and SAYS["running"]:
-            return self._json(200, {"id": SAYS["running"]})
+            real = {"real": {"connection": "b601_dm", "can_port": "/dev/ttyACM0"}, "camera": {"connection": "mock", "can_port": None, "camera_only": True, "camera": "oak"}}.get(SAYS["mode"])
+            return self._json(200, {"id": SAYS["running"], **({"real": real} if real else {})})
         if SAYS["slow_ms"] and url.path == "/api/state":
             time.sleep(SAYS["slow_ms"] / 1000.0)
         return super()._handle()

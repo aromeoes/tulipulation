@@ -75,8 +75,21 @@ class Stand:
                     raise RuntimeError("the stand-in did not start")
                 time.sleep(0.1)
 
-    def says(self, running: str = "", slow_ms: int = 0) -> None:
-        get(f"{self.url}/__stand?running={running}&slow_ms={slow_ms}")
+    def says(self, running: str = "", slow_ms: int = 0, mode: str = "sim", since_s: int = 754) -> None:
+        get(f"{self.url}/__stand?running={running}&slow_ms={slow_ms}&mode={mode}&since_s={since_s}")
+
+    def acts(self, clear: bool = False) -> list[dict]:
+        """What the page asked for that would start, stop or change a run on a real Desktop."""
+        return get(f"{self.url}/__stand/acts", "POST", {"clear": clear})
+
+    def modules(self, modules: list[dict]) -> None:
+        get(f"{self.url}/__stand/modules", "POST", modules)
+
+    def rpc(self, module: str, name: str, result=None, results: list | None = None) -> None:
+        get(f"{self.url}/__stand/rpc", "POST", {"module": module, "name": name, **({"results": results} if results is not None else {"result": result})})
+
+    def calls(self) -> list[dict]:
+        return get(f"{self.url}/__stand/calls", "POST", {})
 
     def projects(self, count: int) -> list[dict]:
         """Exactly `count` projects, with different arms, cameras, last uses and last modes."""
@@ -256,22 +269,251 @@ def test_a_slow_server_shows_skeleton_rows_in_the_lists_own_place(chrome, stand)
         chrome.close_tab(page.ident)
 
 
-def test_a_running_project_is_joined_without_the_home_showing_first(chrome, stand):
-    made = stand.projects(3)
-    stand.says(running=made[1]["id"], slow_ms=0)
-    page, ident = chrome.new_tab("about:blank", 1440, 900)
+BENCH_MODULES = [
+    {"id": "mujocosimmodule", "class": "BenchSim", "rpcs": [{"name": n} for n in ("scene_path", "scene_things", "camera_views", "sim_status")]},
+    {"id": "controlcoordinator", "class": "ControlCoordinator", "rpcs": [{"name": "set_estop"}, {"name": "task_invoke"}]},
+]
+
+
+def arrive(chrome, stand, width: int = 1440, height: int = 900):
+    """A fresh visit, to the point where the page has decided what to show."""
+    page, ident = chrome.new_tab("about:blank", width, height)
+    page.guard = None
+    page.call("Page.addScriptToEvaluateOnNewDocument", {"source": RECORDER})
+    page.goto(stand.url + "/")
+    page.wait_js("!!window.tulip && tulip.booted", 30, "the page to have decided")
+    page.ident = ident
+    return page
+
+
+def notice(page) -> dict:
+    return page.js("(() => { const h = document.getElementById('hrun'); return {shown: !h.hidden, mode: h.dataset.mode, counting: h.dataset.count === 'on', name: document.getElementById('hrun-name').textContent, arm: document.getElementById('hrun-arm').textContent, tag: document.getElementById('hrun-mode').textContent, real: document.getElementById('hrun-mode').classList.contains('real'), since: document.getElementById('hrun-for').textContent, count: document.getElementById('hrun-count').textContent, open: document.getElementById('hrun-open').textContent, stay: !document.getElementById('hrun-stay').hidden, stop: !document.getElementById('hrun-stop').hidden, home: !document.getElementById('setup').hidden, joined: tulip.launching || tulip.state().project || null} })()")
+
+
+def test_arriving_while_a_project_runs_says_so_and_opens_it_after_five_seconds(chrome, stand):
+    made = stand.projects(4)
+    stand.modules(BENCH_MODULES)
+    stand.rpc("mujocosimmodule", "scene_things", {"things": {}, "words": [], "running": True})
+    stand.says(running=made[1]["id"], mode="sim", since_s=754)
+    stand.acts(clear=True)
+    page = arrive(chrome, stand)
     try:
-        page.guard = None
-        page.call("Page.addScriptToEvaluateOnNewDocument", {"source": RECORDER})
-        page.goto(stand.url + "/")
-        page.wait_js("!!window.tulip && tulip.booted", 30, "the page to have decided")
-        page.pump(1.0)
-        seen = frames(page)
-        assert all(f["start"] is None and f["list"] is None and f["form"] is None for f in seen), "the home's action or list was on the screen before the running project"
-        assert {f["home"]["state"] for f in seen if f["home"] and not f["home"]["hidden"]} <= {"boot"}
-        now = page.js("({home: document.getElementById('setup').hidden, joining: tulip.launching, project: tulip.state().project, overlay: document.getElementById('lov-h').textContent})")
-        assert now["home"] and made[1]["id"] in (now["joining"], now["project"]), f"the running project was not joined: {now}"
-        assert now["project"] == made[1]["id"] or now["overlay"] == f"Joining {made[1]['name']}", now
+        began = time.time()
+        first = notice(page)
+        assert first["shown"] and first["home"] and first["joined"] is None, f"the running project was opened without a word: {first}"
+        assert first["name"] == made[1]["name"] and first["arm"] == "UFACTORY xArm7" and first["tag"] == "SIMULATION" and first["since"] == "for 13 min", first
+        assert first["counting"] and first["count"].startswith("Opening in ") and first["open"] == "Open now" and first["stay"] and not first["stop"], first
+        page.shot(SHOTS / "home-running-countdown.png")
+        # the home is there meanwhile, with the running project first in the list and marked
+        rows = page.js("[...document.querySelectorAll('#plist .prow')].map(r => [r.children[0].textContent, r.children[4].textContent])")
+        assert rows[0] == [made[1]["name"], "running"], rows[:2]
+        # it counts down in words, second by second, and a thin line fills
+        seen = set()
+        while time.time() - began < 9 and not notice(page)["joined"]:
+            seen.add(notice(page)["count"])
+            page.pump(0.2)
+        took = time.time() - began
+        assert {"Opening in 3…", "Opening in 2…", "Opening in 1…"} <= seen, seen
+        assert 3.5 < took < 7.5, f"it opened after {took:.1f} s"
+        page.wait_js(f"tulip.state().project === {json.dumps(made[1]['id'])} || tulip.launching === {json.dumps(made[1]['id'])}", 10, "the project to be joined")
+        assert page.js("document.getElementById('setup').hidden")
+        # joining started and stopped nothing
+        assert stand.acts() == [], f"arriving asked the Desktop to act: {stand.acts()}"
+        assert page.js("getComputedStyle(document.querySelector('.hrun-bar i')).animationName") in ("hcount", "none")
     finally:
-        stand.says(running="", slow_ms=0)
-        chrome.close_tab(ident)
+        stand.says()
+        chrome.close_tab(page.ident)
+
+
+@pytest.mark.parametrize("how", ["stay", "wheel", "key", "pointer", "open"])
+def test_the_countdown_is_answered_by_a_button_or_by_doing_something_else(chrome, stand, how):
+    made = stand.projects(14)
+    stand.modules(BENCH_MODULES)
+    stand.rpc("mujocosimmodule", "scene_things", {"things": {}, "words": [], "running": True})
+    stand.says(running=made[2]["id"], mode="camera", since_s=42)
+    stand.acts(clear=True)
+    page = arrive(chrome, stand)
+    try:
+        first = notice(page)
+        assert first["counting"] and first["tag"] == "CAMERA ONLY" and first["since"] in ("for 42 s", "for 43 s", "for 44 s"), first
+        if how == "open":
+            page.click("#hrun-open")
+            page.wait_js(f"tulip.state().project === {json.dumps(made[2]['id'])} || tulip.launching === {json.dumps(made[2]['id'])}", 10, "Open now to join at once")
+            assert stand.acts() == []
+            return
+        if how == "stay":
+            page.click("#hrun-stay")
+        elif how == "wheel":
+            rect = page.rect("#plist")
+            page.wheel(rect["x"] + rect["w"] / 2, rect["y"] + rect["h"] / 2, 200)
+        elif how == "key":
+            page.key("keyDown", "Tab")   # into the home: towards Start new project or the list
+            page.key("keyUp", "Tab")
+            page.js("document.getElementById('tab-new').focus()")
+        else:
+            rect = page.rect("#hopen-h")
+            page.mouse("mousePressed", rect["x"] + 5, rect["y"] + 5, button="left", clickCount=1)
+            page.mouse("mouseReleased", rect["x"] + 5, rect["y"] + 5, button="left", clickCount=1)
+        page.pump(0.4)
+        after = notice(page)
+        assert after["shown"] and not after["counting"] and after["count"] == "" and after["open"] == "Open" and after["stop"] and not after["stay"], (how, after)
+        page.pump(6.5)   # well past the five seconds: nothing opens by itself any more
+        still = notice(page)
+        assert still["home"] and still["joined"] is None and still["shown"], (how, still)
+        assert stand.acts() == []
+        if how == "stay":
+            page.shot(SHOTS / "home-running-stayed.png")
+    finally:
+        stand.says()
+        chrome.close_tab(page.ident)
+
+
+def test_a_real_run_is_only_ever_joined_and_stopping_it_or_opening_another_warns(chrome, stand):
+    made = stand.projects(5)
+    stand.modules(BENCH_MODULES)
+    stand.says(running=made[0]["id"], mode="real", since_s=7300)
+    stand.acts(clear=True)
+    page = arrive(chrome, stand)
+    try:
+        first = notice(page)
+        assert first["shown"] and first["mode"] == "real" and first["tag"] == "REAL" and first["real"] and first["since"] == "for 2.0 h" and first["counting"], first
+        page.shot(SHOTS / "home-running-real.png")
+        page.click("#hrun-stay")
+        page.pump(0.3)
+        # opening another project says that it stops the running one, with the real arm's warning, before doing anything
+        other = made[3]
+        page.click(f'[data-project="{other["id"]}"]')
+        page.wait_js("!document.getElementById('leave').hidden", 5, "the question before another project stops the running one")
+        asked = page.js("({h: document.getElementById('leave-h').textContent, say: document.getElementById('leave-say').textContent, yes: document.getElementById('leave-yes').textContent})")
+        assert asked["h"] == f"Open {other['name']}?" and f"{made[0]['name']} is running. Opening {other['name']} stops it." in asked["say"], asked
+        assert "motors off" in asked["say"] and "DROPS" in asked["say"] and asked["yes"] == f"Stop it and open {other['name']}", asked
+        page.shot(SHOTS / "home-open-other-real.png")
+        page.click("#leave-no")
+        page.pump(0.3)
+        assert stand.acts() == [] and notice(page)["shown"] and page.js("document.getElementById('modeask').hidden && document.getElementById('lov').hidden")
+        # Stop asks with the same words, and only then stops
+        page.click("#hrun-stop")
+        page.wait_js("!document.getElementById('leave').hidden", 5, "the question before stopping")
+        asked = page.js("({h: document.getElementById('leave-h').textContent, say: document.getElementById('leave-say').textContent, yes: document.getElementById('leave-yes').textContent})")
+        assert asked["h"] == f"Stop {made[0]['name']}?" and "motors off" in asked["say"] and "DROPS" in asked["say"] and asked["yes"] == "Stop project", asked
+        assert stand.acts() == []
+        page.click("#leave-yes")
+        wait = time.time() + 5
+        while not stand.acts() and time.time() < wait:
+            page.pump(0.2)
+        assert stand.acts() == [{"method": "POST", "path": "/gateways/dimos/active/stop"}], stand.acts()
+        page.wait_js("document.getElementById('hrun').hidden", 10, "the notice to go with the run")
+        assert page.js("!document.getElementById('setup').hidden") and notice(page)["joined"] is None
+        # the real run counted down too, and five seconds of it would only have joined: wait it out on a fresh visit
+        stand.says(running=made[0]["id"], mode="real", since_s=30)
+        stand.acts(clear=True)
+        again = arrive(chrome, stand)
+        try:
+            again.wait_js(f"tulip.state().project === {json.dumps(made[0]['id'])} || tulip.launching === {json.dumps(made[0]['id'])}", 12, "the real run to be joined after the countdown")
+            again.pump(1.0)
+            assert stand.acts() == [], f"joining a real run asked the Desktop to act: {stand.acts()}"
+        finally:
+            chrome.close_tab(again.ident)
+    finally:
+        stand.says()
+        chrome.close_tab(page.ident)
+
+
+def test_close_project_is_in_the_top_bar_and_lands_on_the_home_without_a_countdown(chrome, stand):
+    made = stand.projects(3)
+    stand.modules(BENCH_MODULES)
+    stand.rpc("mujocosimmodule", "scene_things", {"things": {}, "words": [], "running": True})
+    stand.says(running=made[0]["id"], mode="sim", since_s=60)
+    page = arrive(chrome, stand)
+    try:
+        page.click("#hrun-open")
+        page.wait_js("tulip.ready", 40, "the project")
+        page.pump(0.5)
+        bar = page.js("(() => { const c = document.getElementById('setup-btn'), e = document.getElementById('stop'), s = document.getElementById('pset-btn'); const rc = c.getBoundingClientRect(), re = e.getBoundingClientRect(); return {text: c.textContent.trim(), title: c.title, visible: !!c.offsetParent && rc.width > 60, tab: c.tabIndex, disabled: c.disabled, gap: Math.round(re.left - rc.right), chip: s.textContent.trim(), chipTitle: s.title} })()")
+        assert bar["text"] == "Close project" and bar["visible"] and bar["tab"] == 0 and not bar["disabled"] and "back to the projects" in bar["title"], bar
+        assert bar["gap"] > 300, f"Close project is {bar['gap']} px from E-STOP"
+        assert bar["chip"].startswith("Project") and made[0]["name"] in bar["chip"] and bar["chipTitle"] == "Project settings", bar
+        page.shot(SHOTS / "close-project.png")
+        # by keyboard: Tab reaches it from the project's chip, Enter opens the question
+        page.js("document.getElementById('pset-btn').focus()")
+        for _ in range(4):
+            page.key("keyDown", "Tab")
+            page.key("keyUp", "Tab")
+            if page.js("document.activeElement.id") == "setup-btn":
+                break
+        assert page.js("document.activeElement.id") == "setup-btn", page.js("document.activeElement.id")
+        page.key("keyDown", "Enter")
+        page.key("keyUp", "Enter")
+        page.wait_js("!document.getElementById('leave').hidden", 5, "the Leave dialog")
+        assert page.js("document.getElementById('leave-h').textContent") == f"Leave {made[0]['name']}?"
+        # the chip opens the settings, not the way out
+        page.click("#leave-no")
+        page.click("#pset-btn")
+        page.wait_js("!document.getElementById('pset').hidden", 5, "the project's settings")
+        page.click("#pset-no")
+        # closing lands on the home; the project that winds down is not announced or counted down
+        stand.acts(clear=True)
+        page.click("#setup-btn")
+        page.click("#leave-yes")
+        page.wait_js("!document.getElementById('setup').hidden && document.getElementById('setup').dataset.view === 'list'", 10, "the home")
+        page.pump(2.5)
+        after = notice(page)
+        assert not after["shown"] and after["home"] and after["joined"] is None, after
+        assert stand.acts() == [{"method": "POST", "path": "/gateways/dimos/active/stop"}], stand.acts()
+        assert page.js("document.querySelectorAll('#plist .prow').length") == 3
+    finally:
+        stand.says()
+        chrome.close_tab(page.ident)
+
+
+def test_a_minimised_panel_offers_to_open_it_and_a_maximised_one_to_put_it_back(chrome, stand):
+    made = stand.projects(1)
+    stand.modules(BENCH_MODULES)
+    stand.rpc("mujocosimmodule", "scene_things", {"things": {}, "words": [], "running": True})
+    stand.says(running=made[0]["id"], mode="sim")
+    page = arrive(chrome, stand)
+    try:
+        page.click("#hrun-open")
+        page.wait_js("tulip.ready", 40, "the project")
+        page.pump(0.5)
+        panels = page.js("[...document.querySelectorAll('#dock .panel')].map(p => [p.dataset.id, p.dataset.title])")
+        assert {"teleop", "view", "recs", "agent", "perception", "poses"} <= {i for i, _ in panels}, panels
+        head = "(() => {{ const p = document.querySelector('#dock .panel[data-id=\"{id}\"]'); const mn = p.querySelector('[data-act=min]'), mx = p.querySelector('[data-act=max]'); return {{min: p.classList.contains('min'), mnLabel: mn.getAttribute('aria-label'), mnTitle: mn.title, mnIcon: mn.innerHTML, mnExpanded: mn.getAttribute('aria-expanded'), mxLabel: mx.getAttribute('aria-label'), mxTitle: mx.title, mxIcon: mx.innerHTML, mxHidden: mx.hidden, height: Math.round(p.getBoundingClientRect().height), alone: document.querySelectorAll('#dock .panel').length === 1}} }})()"
+        for ident, title in panels:
+            if ident == "view":
+                continue   # the middle column keeps one panel open: checked through the others
+            before = page.js(head.format(id=ident))
+            assert not before["min"] and before["mnLabel"] == f"Minimise {title}" and before["mnTitle"] == "Minimise" and before["mxLabel"] == f"Maximise {title}" and before["mnExpanded"] == "true", (ident, before)
+            # minimised: the same place now offers to open it again, with another icon, tooltip and name
+            page.click(f'#dock .panel[data-id="{ident}"] [data-act="min"]')
+            page.pump(0.2)
+            small = page.js(head.format(id=ident))
+            assert small["min"] and small["height"] <= 32 and small["mnLabel"] == f"Restore {title}" and small["mnTitle"] == "Restore" and small["mnIcon"] != before["mnIcon"] and small["mnExpanded"] == "false" and small["mxHidden"], (ident, small)
+            if ident == "perception":
+                page.shot(SHOTS / "panel-minimised.png")
+            # by keyboard: the button has the focus after the press, Enter opens the panel again
+            assert page.js("document.activeElement.getAttribute('aria-label')") == f"Restore {title}"
+            page.key("keyDown", "Enter")
+            page.key("keyUp", "Enter")
+            page.pump(0.2)
+            again = page.js(head.format(id=ident))
+            assert not again["min"] and again["mnLabel"] == f"Minimise {title}" and again["mnIcon"] == before["mnIcon"] and not again["mxHidden"], (ident, again)
+            # pressing the header of a minimised panel opens it too
+            page.click(f'#dock .panel[data-id="{ident}"] [data-act="min"]')
+            rect = page.rect(f'#dock .panel[data-id="{ident}"] .ph .t')
+            page.mouse("mousePressed", rect["x"] + 4, rect["y"] + rect["h"] / 2, button="left", clickCount=1)
+            page.mouse("mouseReleased", rect["x"] + 4, rect["y"] + rect["h"] / 2, button="left", clickCount=1)
+            page.pump(0.3)
+            assert not page.js(head.format(id=ident))["min"], f"pressing the header of the minimised {title} did not open it"
+            # maximised: the maximise button now puts it back
+            page.click(f'#dock .panel[data-id="{ident}"] [data-act="max"]')
+            page.pump(0.2)
+            big = page.js(head.format(id=ident))
+            assert big["alone"] and big["mxLabel"] == f"Restore {title}" and big["mxTitle"] == "Restore" and big["mxIcon"] != before["mxIcon"], (ident, big)
+            page.click(f'#dock .panel[data-id="{ident}"] [data-act="max"]')
+            page.pump(0.2)
+            back = page.js(head.format(id=ident))
+            assert not back["alone"] and back["mxLabel"] == f"Maximise {title}" and back["mxIcon"] == before["mxIcon"], (ident, back)
+    finally:
+        stand.says()
+        chrome.close_tab(page.ident)

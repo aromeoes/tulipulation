@@ -10,6 +10,8 @@
   var ICON = {
     max: '<svg viewBox="0 0 16 16"><path d="M3 6V3h3M13 6V3h-3M3 10v3h3M13 10v3h-3"/></svg>',
     min: '<svg viewBox="0 0 16 16"><path d="M4 8h8"/></svg>',
+    open: '<svg viewBox="0 0 16 16"><path d="M3.5 4.5h9v7h-9z"/><path d="M3.5 6.5h9"/></svg>',                  // a minimised panel: open it again
+    unmax: '<svg viewBox="0 0 16 16"><path d="M6 3v3H3M10 3v3h3M6 13v-3H3M10 13v-3h3"/></svg>',                // a maximised panel: back to its place
     up: '<svg viewBox="0 0 16 16"><path d="M4.6 12.5h6.9a2.9 2.9 0 0 0 .4-5.8 4 4 0 0 0-7.7 1.1 2.4 2.4 0 0 0 .4 4.7z"/><path d="M8 11V7.6M6.6 9L8 7.6 9.4 9"/></svg>',
     done: '<svg viewBox="0 0 16 16"><path d="M4.6 12.5h6.9a2.9 2.9 0 0 0 .4-5.8 4 4 0 0 0-7.7 1.1 2.4 2.4 0 0 0 .4 4.7z"/><path d="M6.4 9.3l1.2 1.2 2.1-2.4"/></svg>',
     x: '<svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></svg>',
@@ -267,19 +269,65 @@
     if (PROJECTS.length) { var head = el('div', 'hcols'); head.setAttribute('aria-hidden', 'true'); ['Name', 'Arm', 'Cameras', 'Last used', 'Last run'].forEach(function (t) { head.appendChild(el('span', '', t)); }); list.appendChild(head); }
     if (!PROJECTS.length) list.appendChild(el('div', 'hempty', 'No projects yet. Start a new one above: a project can run in simulation, so nothing needs to be plugged in.'));
     // most recently used first; each row opens its project (and asks where to run it when there is a choice)
-    PROJECTS.slice().sort(function (a, b) { return (b.opened_at || b.created_at || 0) - (a.opened_at || a.created_at || 0); }).forEach(function (p) {
+    PROJECTS.slice().sort(function (a, b) { var ra = homeRun && homeRun.p.id === a.id ? 1 : 0, rb = homeRun && homeRun.p.id === b.id ? 1 : 0; return rb - ra || (b.opened_at || b.created_at || 0) - (a.opened_at || a.created_at || 0); }).forEach(function (p) {
       var b = el('button', 'prow'); b.type = 'button'; b.dataset.project = p.id; b.setAttribute('role', 'listitem');
-      var isCur = proj && proj.id === p.id, cams = p.cameras.length ? p.cameras.map(function (c) { return camOf(c.type).name; }).join(', ') : 'no camera';
-      var mode = isCur ? 'open now' : p.last_mode === 'real' ? 'real hardware' : p.last_mode === 'camera' ? 'camera only' : p.last_mode === 'sim' ? 'simulation' : 'not run yet';
+      var isCur = proj && proj.id === p.id, isRun = !!(homeRun && homeRun.p.id === p.id), cams = p.cameras.length ? p.cameras.map(function (c) { return camOf(c.type).name; }).join(', ') : 'no camera';
+      var mode = isCur ? 'open now' : isRun ? 'running' : p.last_mode === 'real' ? 'real hardware' : p.last_mode === 'camera' ? 'camera only' : p.last_mode === 'sim' ? 'simulation' : 'not run yet';
       b.appendChild(el('b', '', p.name));
       b.appendChild(el('span', 'c-arm', armOf(p.arm).name)); b.appendChild(el('span', 'c-cams', cams));
       b.appendChild(el('span', 'c-used', p.opened_at ? ago(p.opened_at) : 'never'));
-      var m = el('span', isCur ? 'c-mode cur' : 'c-mode', mode); m.dataset.mode = p.last_mode === 'real' ? 'real' : p.last_mode || ''; b.appendChild(m);
+      var m = el('span', isCur ? 'c-mode cur' : isRun ? 'c-mode run' : 'c-mode', mode); m.dataset.mode = p.last_mode === 'real' ? 'real' : p.last_mode || ''; b.appendChild(m);
       b.title = p.name + ' · ' + armOf(p.arm).name + ' · ' + cams + ' · ' + p.tasks.length + (p.tasks.length === 1 ? ' task' : ' tasks') + ' · ' + (p.episodes || 0) + ((p.episodes || 0) === 1 ? ' episode' : ' episodes');
-      b.addEventListener('click', function () { if (isCur) { resetSetupFooter(); $('setup').hidden = true; } else openChoice(p); });
+      b.addEventListener('click', function () { if (isCur) { resetSetupFooter(); $('setup').hidden = true; } else openOther(p); });
       list.appendChild(b);
     });
   }
+  /* A project that is running while the home shows. On arriving at the app it is announced with a five second
+     countdown and then joined ("Open now" joins at once, "Stay here" or doing anything else on the home cancels).
+     After that it stays at the top with Open and Stop. Joining never starts or stops anything. */
+  var homeRun = null;
+  function runMode(act) { var r = act && act.real; return !r ? 'sim' : r.connection !== 'mock' ? 'real' : r.camera_only ? 'camera' : 'mock'; }
+  var MODE_WORDS = { sim: 'SIMULATION', camera: 'CAMERA ONLY', mock: 'MOCK CONNECTION', real: 'REAL' };
+  function runFor(st) { var t = Date.parse(st.startedAt || (st.launch && st.launch.startedAt) || ''); if (!t) return ''; var s = Math.max(0, (Date.now() - t) / 1000); return s < 90 ? 'for ' + Math.round(s) + ' s' : s < 5400 ? 'for ' + Math.round(s / 60) + ' min' : 'for ' + (s / 3600).toFixed(1) + ' h'; }
+  function showRun(p, st, act, countdown) {
+    var mode = runMode(act), same = homeRun && homeRun.p.id === p.id;
+    if (!same) { stopCount(); homeRun = { p: p, mode: mode, timer: 0, left: 0, counting: false }; }
+    homeRun.st = st; homeRun.mode = mode;
+    $('hrun').hidden = false; $('hrun').dataset.mode = mode;
+    $('hrun-name').textContent = p.name; $('hrun-arm').textContent = armOf(p.arm).name; $('hrun-for').textContent = runFor(st);
+    $('hrun-mode').textContent = MODE_WORDS[mode]; $('hrun-mode').classList.toggle('real', mode === 'real');
+    if (countdown && !same) {
+      homeRun.counting = true; homeRun.left = 5; $('hrun').dataset.count = 'on';
+      $('hrun-stay').hidden = false; $('hrun-stop').hidden = true; $('hrun-open').textContent = 'Open now';
+      var tick = function () { if (!homeRun || !homeRun.counting) return; $('hrun-count').textContent = 'Opening in ' + homeRun.left + '…'; if (homeRun.left <= 0) { openRun(); return; } homeRun.left--; homeRun.timer = setTimeout(tick, 1000); };
+      tick();
+    } else if (!homeRun.counting) settled();
+    if (!$('pane-open').hidden) renderOpen();
+  }
+  function settled() { delete $('hrun').dataset.count; $('hrun-count').textContent = ''; $('hrun-stay').hidden = true; $('hrun-stop').hidden = false; $('hrun-open').textContent = 'Open'; }
+  function stopCount() { if (homeRun) { clearTimeout(homeRun.timer); homeRun.counting = false; } }
+  function stayHere() { if (!homeRun || !homeRun.counting) return; stopCount(); settled(); }
+  function hideRun() { stopCount(); homeRun = null; $('hrun').hidden = true; if (!$('pane-open').hidden && !$('setup').hidden) renderOpen(); }
+  function openRun() { if (!homeRun) return; var p = homeRun.p; stopCount(); homeRun = null; $('hrun').hidden = true; startLaunch(p, { attach: true }); }   // joining: nothing is started or stopped
+  $('hrun-open').addEventListener('click', openRun);
+  $('hrun-stay').addEventListener('click', stayHere);
+  // doing anything else on the home is an answer too: the countdown stops
+  ['pointerdown', 'keydown', 'wheel', 'focusin'].forEach(function (kind) {
+    $('setup').addEventListener(kind, function (e) { if (homeRun && homeRun.counting && !e.target.closest('#hrun')) stayHere(); }, { passive: true, capture: true });
+  });
+  /* Stopping it from the home, or opening another project while it runs, asks first with the words of leaving a project. */
+  function stopWords(mode, name) { return mode === 'real' ? 'The real arm is connected. Stopping ' + name + ' switches the motors off and the arm DROPS from where it is (it has no brakes). Bring it to rest first, in the project: Home folds it.' : name + ' stops: its blueprint ends and the arm holds. Saved recordings stay in the project.'; }
+  $('hrun-stop').addEventListener('click', function () {
+    if (!homeRun) return;
+    $('leave-h').textContent = 'Stop ' + homeRun.p.name + '?'; $('leave-say').textContent = stopWords(homeRun.mode, homeRun.p.name);
+    $('leave-yes').textContent = 'Stop project'; $('leave').dataset.then = 'stop-run'; $('leave').hidden = false; $('leave-no').focus();
+  });
+  function openOther(p) {
+    if (!homeRun || homeRun.p.id === p.id) { if (homeRun) openRun(); else openChoice(p); return; }
+    $('leave-h').textContent = 'Open ' + p.name + '?'; $('leave-say').textContent = homeRun.p.name + ' is running. Opening ' + p.name + ' stops it. ' + stopWords(homeRun.mode, homeRun.p.name);
+    $('leave-yes').textContent = 'Stop it and open ' + p.name; $('leave').dataset.then = 'open-other'; openOther.p = p; $('leave').hidden = false; $('leave-no').focus();
+  }
+
   function tab(which) {
     var nw = which === 'new'; $('setup').dataset.view = nw ? 'new' : 'list'; $('setup').dataset.state = 'home';
     $('tab-new').setAttribute('aria-selected', String(nw)); $('tab-open').setAttribute('aria-selected', String(!nw));   // the two were tabs once; the state is still read from here
@@ -590,6 +638,8 @@
   $('leave-no').addEventListener('click', function () { $('leave').hidden = true; delete $('leave').dataset.then; $('leave-yes').textContent = 'Leave project'; });
   $('leave-yes').addEventListener('click', function () {
     $('leave').hidden = true; var then = $('leave').dataset.then; delete $('leave').dataset.then; $('leave-yes').textContent = 'Leave project';
+    if (then === 'stop-run') { var was = homeRun; leaving = true; hideRun(); http('POST', GW + 'active/stop', {}).catch(function () {}).then(function () { if (was) notify('Tulipulation', was.p.name + ' was stopped.', 'info'); }); return; }
+    if (then === 'open-other') { var next = openOther.p; hideRun(); openChoice(next); return; }
     if (then === 'sim') { var p = proj.whole || proj; launched = false; stopLive(); tulip.ready = false; smooth.reset('Starting ' + p.name + '…'); tulip.real = ''; tulip.cameraOnly = false; startLaunch(p); return; }
     leaveProject();
   });
@@ -606,13 +656,29 @@
   var maxId = null;
   Object.keys(P).forEach(function (id) {
     var ph = P[id].querySelector('.ph');
-    var mn = el('button', 'ib'); mn.innerHTML = ICON.min; mn.dataset.act = 'min'; mn.setAttribute('aria-label', 'Minimise ' + P[id].dataset.title); mn.addEventListener('click', function () { var at = find(id); if (!at) return; maxId = null; var it = layout[at.c].items[at.i]; it.min = !it.min; renderDock(); });
+    var mn = el('button', 'ib'); mn.innerHTML = ICON.min; mn.dataset.act = 'min'; mn.setAttribute('aria-label', 'Minimise ' + P[id].dataset.title); mn.title = 'Minimise'; mn.addEventListener('click', function () { var at = find(id); if (!at) return; var it = layout[at.c].items[at.i]; if (maxId) { maxId = null; it.min = true; } else it.min = !it.min; renderDock(); mn.focus(); });
     ph.appendChild(mn);
-    var mx = el('button', 'ib'); mx.innerHTML = ICON.max; mx.dataset.act = 'max'; mx.setAttribute('aria-label', 'Maximise ' + P[id].dataset.title); mx.addEventListener('click', function () { maxId = maxId === id ? null : id; renderDock(); });
-    var cl = el('button', 'ib'); cl.innerHTML = ICON.x; cl.dataset.act = 'close'; cl.setAttribute('aria-label', 'Close ' + P[id].dataset.title); cl.addEventListener('click', function () { removePanel(id); maxId = null; renderDock(); });
+    var mx = el('button', 'ib'); mx.innerHTML = ICON.max; mx.dataset.act = 'max'; mx.setAttribute('aria-label', 'Maximise ' + P[id].dataset.title); mx.title = 'Maximise'; mx.addEventListener('click', function () { maxId = maxId === id ? null : id; renderDock(); mx.focus(); });
+    var cl = el('button', 'ib'); cl.innerHTML = ICON.x; cl.dataset.act = 'close'; cl.setAttribute('aria-label', 'Close ' + P[id].dataset.title); cl.title = 'Close (the Panels menu opens it again)'; cl.addEventListener('click', function () { removePanel(id); maxId = null; renderDock(); });
     ph.appendChild(mx); ph.appendChild(cl);
+    P[id]._min = mn; P[id]._max = mx;
     ph.addEventListener('pointerdown', function (e) { if (e.target.closest('button,select,input')) return; startDrag(id, e); });
+    // a minimised panel is only its header: pressing the header opens it again
+    ph.addEventListener('click', function (e) { if (e.target.closest('button,select,input') || P[id].classList.contains('dragging')) return; var at = find(id); if (at && layout[at.c].items[at.i].min && !maxId) { layout[at.c].items[at.i].min = false; renderDock(); } });
   });
+  /* The two buttons say what they will do now: a minimised panel offers to open it again (not to minimise it), a
+     maximised one to put it back. Icon, tooltip and name for screen readers change together. */
+  function headButtons() {
+    Object.keys(P).forEach(function (id) {
+      var at = find(id), it = at && layout[at.c].items[at.i], isMin = !!(it && it.min && !maxId), isMax = maxId === id, t = P[id].dataset.title;
+      var mn = P[id]._min, mx = P[id]._max;
+      mn.innerHTML = isMin ? ICON.open : ICON.min; mn.title = isMin ? 'Restore' : 'Minimise'; mn.setAttribute('aria-label', (isMin ? 'Restore ' : 'Minimise ') + t); mn.dataset.state = isMin ? 'min' : '';
+      mn.setAttribute('aria-expanded', String(!isMin));
+      mx.innerHTML = isMax ? ICON.unmax : ICON.max; mx.title = isMax ? 'Restore' : 'Maximise'; mx.setAttribute('aria-label', (isMax ? 'Restore ' : 'Maximise ') + t); mx.dataset.state = isMax ? 'max' : '';
+      mx.hidden = isMin;   // a minimised panel is opened first
+      P[id].querySelector('.ph').title = isMin ? 'Restore ' + t : '';
+    });
+  }
   /* a camera's mount: where it sits on the gripper or on the table. The simulated camera is placed from these six
      numbers when the blueprint starts, so applying a change restarts the project. */
   function mountMenu(i, anchor) {
@@ -652,6 +718,7 @@
       });
       dock.appendChild(col);
     });
+    headButtons();
     if (world3) world3.resize();
   }
   function splitter(node, ci, ii) {
@@ -1225,8 +1292,13 @@
         if (!running) return switchTo(act.id, 'restarting');             // being started again (from another page)
         if (shownRun === null) { if (act.id === proj.id) { shownRun = st.runId; return; } return switchTo(act.id, 'other project'); }
         if (st.runId !== shownRun || act.id !== proj.id) return switchTo(act.id, act.id !== proj.id ? 'other project' : 'restarted');
-      } else if ((running || (ours && starting)) && act.id && !$('setup').hidden && $('tab-open').getAttribute('aria-selected') === 'true' && $('lov').hidden && $('modeask').hidden && $('sheet').hidden) {
-        return switchTo(act.id, 'started elsewhere');                    // a project was started from another page
+      } else if (!$('setup').hidden && $('lov').hidden && $('modeask').hidden && $('sheet').hidden) {
+        // On the home: a project that is running (started from another page, or left running) is shown at the top,
+        // with Open and Stop. It is never opened by itself here: only on arriving at the app, after the countdown.
+        var up = (running || (ours && starting)) && act.id ? PROJECTS.find(function (x) { return x.id === act.id; }) : null;
+        if (up) showRun(up, st, act, false);
+        else if (running || (ours && starting)) loadCatalog();            // a project this page has not heard of yet
+        else if (homeRun) hideRun();
       }
     }).catch(function () {}).then(function () { followBusy = false; });
   }
@@ -1254,9 +1326,10 @@
       var p = act && act.id && PROJECTS.find(function (x) { return x.id === act.id; });
       // The first screen is decided here, once: a project that is already running is joined (the home never shows),
       // otherwise the home with its list, already filled. Until now only the mark was on the screen.
-      if (st.blueprint === tulip.blueprint && (st.running || (st.launch && st.launch.phase === 'starting')) && p) startLaunch(p, { attach: true });
-      else return homeFonts.then(function () { tab.fresh = true; tab('open'); tulip.booted = true; });
-      tulip.booted = true;
+      // Arriving while a project is already running: it is said first (the home, with the project at the top) and
+      // opened after five seconds unless the person says otherwise. Opening it here is only ever joining it.
+      var up = st.blueprint === tulip.blueprint && (st.running || (st.launch && st.launch.phase === 'starting')) && p;
+      return homeFonts.then(function () { tab.fresh = true; tab('open'); if (up) showRun(p, st, act, true); tulip.booted = true; });
     });
   }).catch(function (e) { showProgress(); launchFail(++launchRun, 'the app\'s server did not answer (' + e.message + ')'); });
 })();
