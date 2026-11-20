@@ -14,7 +14,7 @@ import time
 
 import pytest
 
-from conftest import APP, OUT, SCREENS, api, call, cut_wait, in_simulation, point, scene_rect, serial_ports_held, story, story_project, wait_until
+from conftest import APP, OUT, SCREENS, api, call, cut_wait, in_simulation, point, scene_rect, serial_ports_held, story, story_project, wait_until, show_projects
 
 SHOTS = SCREENS / "real"
 
@@ -74,7 +74,7 @@ def test_S3_opening_asks_where_to_run_and_every_launch_shows_over_the_workbench(
     story("S3")
     page.goto(APP)
     page.wait_js("!!window.tulip && tulip.booted && !document.getElementById('setup').hidden && !tulip.launching", 120, "the project dialog")
-    page.click("#tab-open")
+    show_projects(page)
     page.wait_js(f"!!document.querySelector('[data-project=\"{project['id']}\"]')", 20)
     page.click(f'[data-project="{project["id"]}"]')
     page.wait_js("!document.getElementById('modeask').hidden", 5, "the choice of mode")
@@ -267,7 +267,7 @@ def test_S7_camera_only_runs_the_real_camera_with_no_arm(page, dimos):
     story("S7")
     page.goto(APP)
     page.wait_js("!!window.tulip && tulip.booted && !document.getElementById('setup').hidden && !tulip.launching", 120, "the project dialog")
-    page.click("#tab-open")
+    show_projects(page)
     page.wait_js(f"!!document.querySelector('[data-project=\"{project['id']}\"]')", 20)
     page.click(f'[data-project="{project["id"]}"]')
     page.wait_js("!document.getElementById('modeask').hidden", 5, "the choice of mode")
@@ -410,7 +410,7 @@ def test_P4_a_launch_shows_only_the_project_being_started_and_cancel_cancels(pag
     story("P4")
     page.goto(APP)
     page.wait_js("!!window.tulip && tulip.booted && !document.getElementById('setup').hidden && !tulip.launching", 120, "the project dialog")
-    page.click("#tab-open")
+    show_projects(page)
     page.wait_js(f"!!document.querySelector('[data-project=\"{project['id']}\"]')", 20)
     page.click(f'[data-project="{project["id"]}"]')
     assert not in_simulation(page), "an arm that is not plugged in must not ask for a mode"
