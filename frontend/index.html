@@ -454,7 +454,7 @@ body{font-size:14px}
 .home .hempty{padding:28px 12px;color:var(--muted)}
 .home .hback{display:flex;align-items:center;gap:16px;flex:none;padding:0 0 14px;border-bottom:1px solid var(--line)}
 .home .hback .btn svg{width:12px;height:12px;stroke:currentColor;fill:none;stroke-width:1.6}
-.home .hform{flex:1 1 0;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:16px 0;display:flex;flex-direction:column;gap:14px}
+.home .hform{flex:1 1 0;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:12px 0 8px;display:flex;flex-direction:column;gap:12px}
 .home .hnew footer{flex:none;display:flex;gap:10px;align-items:center;justify-content:space-between;padding:14px 0 0;border-top:1px solid var(--line)}
 @media (max-width:760px){
   .home{padding:0}
@@ -826,10 +826,14 @@ details.adv .in{display:flex;flex-direction:column;gap:14px;padding-top:12px}
           <div class="fl"><label for="pname">Project name</label><input type="text" id="pname" placeholder="My first project" autocomplete="off"></div>
           <div class="fl"><label for="goal">What task are you trying to accomplish?</label><input type="text" id="goal" placeholder="Put the block in the bin" autocomplete="off"></div>
         </div>
-        <div class="fl"><label for="pkey">Agent API key <span>optional</span></label><input type="password" id="pkey" placeholder="Paste a key to use the agent, or add it later" autocomplete="off"></div>
+        <div class="two">
+          <div class="fl"><label for="pkey">Agent API key <span>optional</span></label><input type="password" id="pkey" placeholder="Paste a key, or add it later" autocomplete="off"></div>
+          <!-- the one setting that used to sit under "Advanced": which of DimOS's detectors finds things in the picture.
+               A plain field, always in sight; the project's settings show what was measured for each. -->
+          <div class="fl"><label for="np-det">Detector <span>finds things in the picture</span></label><select id="np-det"></select></div>
+        </div>
         <div class="fl"><span class="lab"><span>Arm</span></span><div class="arms" id="arms" role="radiogroup" aria-label="Arm"><div class="arm skel" aria-hidden="true"><div class="pvw"><div class="skbox"></div></div><div class="i"><span class="n skline">&nbsp;</span><span class="d skline short">&nbsp;</span></div></div><div class="arm skel" aria-hidden="true"><div class="pvw"><div class="skbox"></div></div><div class="i"><span class="n skline">&nbsp;</span><span class="d skline short">&nbsp;</span></div></div><div class="arm skel" aria-hidden="true"><div class="pvw"><div class="skbox"></div></div><div class="i"><span class="n skline">&nbsp;</span><span class="d skline short">&nbsp;</span></div></div></div></div>
         <div class="fl"><span class="lab"><span>Cameras</span><span id="cam-hint"></span></span><div class="arms" id="cams"><div class="arm skel" aria-hidden="true"><div class="pvw"><div class="skbox"></div></div><div class="i"><span class="n skline">&nbsp;</span><span class="d skline short">&nbsp;</span></div></div><div class="arm add skel" aria-hidden="true"></div></div></div>
-              <details class="adv" id="np-adv"><summary><span>Detector</span><span class="muted" id="np-adv-now"></span></summary><div class="in" id="np-seeing"></div></details>
         </div>
         <footer>
           <span class="bpn" id="bpn"></span>

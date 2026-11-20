@@ -520,9 +520,13 @@
   function sameSeeing(a, b) { return a.detector === b.detector; }
   function defaultSeeing() { var d = DETECTORS.filter(function (x) { return x.default; })[0] || DETECTORS[0] || { id: '' }; return { detector: d.id }; }
   var npSeeing = null;
-  // the form's one optional setting: which detector finds things (the summary line says the choice without opening it)
-  function npNow() { var d = DETECTORS.filter(function (x) { return npSeeing && x.id === npSeeing.value().detector; })[0]; $('np-adv-now').textContent = d ? d.name + (d.default ? ' (DimOS default)' : '') : ''; }
-  function newSeeing() { npSeeing = seeingForm($('np-seeing'), defaultSeeing(), npNow); npNow(); }
+  // the form's detector: a plain field (the project's settings show what was measured for each of them)
+  function newSeeing() {
+    var sel = $('np-det'); sel.textContent = '';
+    DETECTORS.forEach(function (d) { var o = el('option', '', d.name + (d.default ? ' (DimOS default)' : '')); o.value = d.id; o.title = d.what + ' ' + d.cost; sel.appendChild(o); });
+    sel.value = defaultSeeing().detector;
+    npSeeing = { value: function () { return { detector: sel.value || defaultSeeing().detector }; } };
+  }
   var psetForm = null;
   function openSettings() {
     if (!proj) return; var was = { detector: proj.perception.detector };
@@ -545,7 +549,7 @@
     var body = { name: $('pname').value.trim() || $('pname').placeholder, task: $('goal').value.trim() || $('goal').placeholder, arm: draft.arm, cameras: draft.cams.map(function (t) { return { type: t }; }), api_key: $('pkey').value.trim() };
     if (npSeeing && !sameSeeing(npSeeing.value(), defaultSeeing())) body.perception = npSeeing.value();
     $('pkey').value = ''; $('launch').disabled = true;
-    api.post('projects', body).then(function (p) { $('launch').disabled = false; PROJECTS.unshift(p); newSeeing(); $('np-adv').open = false; openChoice(p); }).catch(function (e) { $('launch').disabled = false; showProgress(); launchFail(++launchRun, e.message); });
+    api.post('projects', body).then(function (p) { $('launch').disabled = false; PROJECTS.unshift(p); newSeeing(); openChoice(p); }).catch(function (e) { $('launch').disabled = false; showProgress(); launchFail(++launchRun, e.message); });
   });
   // the overlay's ways on after a failure
   $('launch-again').addEventListener('click', function () { var then = cancelLaunch.then; cancelLaunch.then = null; if (then) { then(); return; } resetSetupFooter(); if (proj) dropProject(); renderSetup(); $('setup').hidden = false; tab('open'); });

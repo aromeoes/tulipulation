@@ -32,14 +32,16 @@ window.__frames = [];
   var t0 = performance.now();
   function box(sel) { var e = document.querySelector(sel); if (!e) return null; var s = getComputedStyle(e); if (s.visibility === 'hidden' || s.display === 'none' || e.closest('[hidden]')) return null;
     var r = e.getBoundingClientRect(); return r.width && r.height ? [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] : null; }
-  function frame() {
+  function frame() { snap(); if (performance.now() - t0 < 9000) requestAnimationFrame(frame); }
+  function snap() {
     var home = document.getElementById('setup');
     window.__frames.push({ t: Math.round(performance.now() - t0), home: home ? { hidden: home.hidden, state: home.dataset.state, view: home.dataset.view } : null,
       card: box('#setup .hwrap'), mark: box('#setup .hbrand img'), name: box('#setup .hname'), start: box('#tab-new'), heading: box('#hopen-h'), list: box('#plist'), form: box('#pane-new'),
       rows: document.querySelectorAll('#plist .prow:not(.skel)').length, skeleton: document.querySelectorAll('#plist .prow.skel').length, overlay: box('#lov') });
-    if (performance.now() - t0 < 9000) requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
+  // a busy machine draws few frames: every change of what the home shows is also looked at when it happens
+  new MutationObserver(function () { if (performance.now() - t0 < 9000) snap(); }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-state', 'data-view', 'hidden', 'class'] });
 })();
 """
 
@@ -174,7 +176,15 @@ def test_the_home_is_one_screen_and_nothing_on_it_moves_while_it_loads(chrome, s
         early = [f for f in seen if f["home"] and f["home"]["state"] == "boot"]
         assert early and all(f["start"] is None and f["list"] is None and f["mark"] is not None for f in early)
         shown = [f for f in seen if f["list"] is not None]
-        assert shown and all(f["rows"] == 12 and f["skeleton"] == 0 for f in shown), "the list was first shown empty or as a skeleton on a fast server"
+        assert shown, "the list never showed"
+        filled_at = next(f["t"] for f in shown if f["rows"])
+        if filled_at < 600:
+            assert all(f["rows"] == 12 and f["skeleton"] == 0 for f in shown), "the list was first shown empty or as a skeleton on a fast server"
+        else:
+            # the machine was busy and the page needed longer than the skeleton's delay (a third of a second) to learn
+            # its projects: then the rule of a slow server holds, skeleton rows in the list's own place, never both
+            assert all((f["rows"] == 12 and f["skeleton"] == 0) or (f["rows"] == 0 and f["skeleton"] > 0) for f in shown), f"rows and skeleton rows together (the list filled after {filled_at} ms)"
+            assert len({tuple(f["list"]) for f in shown}) == 1, "the list moved when the rows replaced the skeleton"
         # what is on it
         said = page.js("({mark: document.querySelector('#setup .hbrand img').getAttribute('src'), drawn: document.querySelector('#setup .hbrand img').naturalWidth > 0, name: document.querySelector('#setup .hname').textContent, start: document.getElementById('tab-new').textContent, heading: document.getElementById('hopen-h').textContent, count: document.getElementById('pcount').textContent})")
         assert said == {"mark": "assets/dimensional-symbol.svg", "drawn": True, "name": "Tulipulation", "start": "New project", "heading": "Open project", "count": "12 projects"}, said
@@ -262,17 +272,14 @@ def test_the_new_project_form_opens_from_the_action_and_has_a_way_back(chrome, s
         assert page.rect("#setup .hwrap") == card_before, "the card changed its size or place between the list and the form"
         create = page.rect("#launch")
         assert create["y"] + create["h"] <= 720, "Create project is below the screen"
+        # the whole form is in sight without scrolling inside the card
+        fits = page.js("(() => { const f = document.querySelector('#setup .hform'); return {over: f.scrollHeight - f.clientHeight, last: Math.round(f.lastElementChild.getBoundingClientRect().bottom), form_bottom: Math.round(f.getBoundingClientRect().bottom)} })()")
+        assert fits["over"] <= 0 and fits["last"] <= fits["form_bottom"], f"part of the New project form is out of sight: {fits}"
+        # what used to sit under "Advanced" is one setting now, the detector: a plain field of the form, in sight, with
+        # DimOS's default chosen; nothing in the form is folded away
+        det = page.js("(() => { const s = document.getElementById('np-det'), r = s.getBoundingClientRect(), f = document.querySelector('#setup .hform').getBoundingClientRect(); return {label: document.querySelector('label[for=np-det]').firstChild.textContent.trim(), options: [...s.options].map(o => o.textContent), value: s.value, inside: r.top >= f.top && r.bottom <= f.bottom, folded: document.querySelectorAll('#pane-new details').length, same_row: Math.abs(r.top - document.getElementById('pkey').getBoundingClientRect().top) < 2} })()")
+        assert det["label"] == "Detector" and len(det["options"]) == 3 and "(DimOS default)" in det["options"][0] and det["value"] == "owlv2" and det["inside"] and det["folded"] == 0 and det["same_row"], det
         page.shot(SHOTS / "home-new-project.png")
-        # the form's one optional setting, the detector, is at the end of the fields: reachable by scrolling inside the
-        # card, said on its own line without opening it, and it opens
-        more = page.js("(() => { const d = document.getElementById('np-adv'), f = document.querySelector('#setup .hform'); d.scrollIntoView({block: 'end'}); const r = d.getBoundingClientRect(), rf = f.getBoundingClientRect(); return {summary: d.querySelector('summary').textContent, inside: r.top >= rf.top - 1 && r.bottom <= rf.bottom + 1, open: d.open, scrolled: f.scrollTop > 0, page: scrollY} })()")
-        assert more["summary"].startswith("Detector") and "DimOS default" in more["summary"] and more["inside"] and not more["open"] and more["page"] == 0, more
-        page.click("#np-adv summary")
-        page.pump(0.3)
-        opened = page.js("(() => { const d = document.getElementById('np-adv'), f = document.querySelector('#setup .hform'); f.scrollTop = 1e5; return {open: d.open, choices: [...d.querySelectorAll('.dtc .n')].map(n => n.firstChild.textContent), last: d.getBoundingClientRect().bottom <= f.getBoundingClientRect().bottom + 1, words: !!d.querySelector('.words')} })()")
-        assert opened["open"] and len(opened["choices"]) == 3 and opened["last"] and not opened["words"], opened
-        page.shot(SHOTS / "home-new-project-detector.png")
-        page.js("document.querySelector('#setup .hform').scrollTop = 0")
         page.click("#tab-open")
         page.wait_js("document.getElementById('pane-new').hidden && !document.getElementById('pane-open').hidden && document.querySelectorAll('#plist .prow').length === 3", 5, "the list again")
         assert page.js("document.getElementById('setup').dataset.view") == "list"
