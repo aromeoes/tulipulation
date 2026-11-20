@@ -27,7 +27,9 @@ first load can take longer than a request may wait).
 from __future__ import annotations
 
 import base64
+from concurrent.futures import Future
 import itertools
+import queue
 import threading
 import time
 from typing import Any
@@ -158,6 +160,103 @@ def _plain_value(value: Any) -> Any:
     return value.value if hasattr(value, "value") else value
 
 
+class CameraBusy(Exception):
+    """A look that got no answer in its time, or was given up: the message is for the person or the agent."""
+
+
+class OneAtATime:
+    """Everything that uses the camera's models runs here, on one thread, one after the other.
+
+    The module's own scans (the agent's detect, the pick skills' scan), the panel's tries and the descriptions are
+    all jobs of this one queue: nothing is entered twice, no call waits on a lock another call holds, and no two
+    threads of the module are ever inside the models (or the picture conversions around them) at the same moment.
+    Whoever asks waits for its job's answer for a time of its own and no longer."""
+
+    def __init__(self) -> None:
+        self._jobs: queue.Queue = queue.Queue()
+        self._lock = threading.Lock()
+        self._doing: tuple[str, float] | None = None
+        self._waiting: list[str] = []
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+        self.gave_up_at = 0.0
+
+    def start(self) -> None:
+        if self._thread is None:
+            self._thread = threading.Thread(target=self._run, name="camera-one-at-a-time", daemon=True)
+            self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+        self._jobs.put(None)
+
+    def _run(self) -> None:
+        while not self._stop.is_set():
+            job = self._jobs.get()
+            if job is None:
+                continue
+            name, work, answer = job
+            with self._lock:
+                if name in self._waiting:
+                    self._waiting.remove(name)
+            if not answer.set_running_or_notify_cancel():
+                continue   # nobody waits for it any more
+            with self._lock:
+                self._doing = (name, time.time())
+            try:
+                answer.set_result(work())
+            except BaseException as error:  # the job's failure is its answer; the worker goes on
+                answer.set_exception(error)
+            finally:
+                with self._lock:
+                    self._doing = None
+
+    def submit(self, name: str, work: Any) -> Future:
+        answer: Future = Future()
+        with self._lock:
+            self._waiting.append(name)
+        self._jobs.put((name, work, answer))
+        return answer
+
+    def state(self) -> dict[str, Any]:
+        with self._lock:
+            doing = self._doing
+            return {"doing": doing[0] if doing else None, "for_s": round(time.time() - doing[1], 1) if doing else 0.0, "waiting": list(self._waiting)}
+
+    def ask(self, name: str, work: Any, seconds: float) -> Any:
+        """Run `work` in its turn and wait for it at most `seconds`. Raises CameraBusy with words for whoever asked
+        when there is no answer in time, when the person gave up, or when the worker has been on one job far too long."""
+        now = self.state()
+        if now["doing"] and now["for_s"] > STUCK_S:
+            raise CameraBusy(f"The camera's models have not answered for {now['for_s']:.0f} seconds (they are stuck on '{now['doing']}'). Nothing more can be looked at until the project is restarted.")
+        asked_at = time.time()
+        answer = self.submit(name, work)
+        while True:
+            try:
+                return answer.result(timeout=0.2)
+            except TimeoutError:
+                pass
+            if self.gave_up_at > asked_at:
+                answer.cancel()
+                raise CameraBusy("Stopped by the person before the camera answered.")
+            if time.time() - asked_at > seconds:
+                answer.cancel()
+                now = self.state()
+                on = f" (it is still on '{now['doing']}', for {now['for_s']:.0f} s)" if now["doing"] else ""
+                raise CameraBusy(f"The camera did not answer in {seconds:g} seconds{on}.")
+
+    def give_up(self) -> dict[str, Any]:
+        """Whoever waits for an answer stops waiting now (the person pressed Stop, or sent a new message)."""
+        self.gave_up_at = time.time()
+        return self.state()
+
+
+#: How long each kind of asker waits for its answer, seconds. The agent's tools answer well before the MCP
+#: server's own limit (120 s), so the agent always gets words back, never silence.
+WAIT_S = {"detect": 60.0, "scan": 75.0, "describe": 90.0}
+#: A job that has run this long is stuck: new asks are refused at once with the reason.
+STUCK_S = 150.0
+
 #: What each model is called in a sentence.
 NAMES = {"owlv2": "OWLv2", "moondream": "Moondream", "yoloe": "YOLO-E", "yolo": "the YOLO-E masks", "edgetam": "the EdgeTAM masks"}
 
@@ -182,8 +281,11 @@ class SceneRegistration(ObjectSceneRegistrationModule):
 
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
+        self._init_tries()
+
+    def _init_tries(self) -> None:
+        self._camera = OneAtATime()
         self._jobs_lock = threading.Lock()
-        self._busy = threading.Lock()
         self._jobs: dict[int, dict[str, Any]] = {}
         self._numbers = itertools.count(1)
         self._extra: dict[str, Any] = {}       # the one model loaded beside the project's: {"key", "detector", "segmenter"}
@@ -196,14 +298,58 @@ class SceneRegistration(ObjectSceneRegistrationModule):
     @rpc
     def start(self) -> None:
         super().start()
+        self._camera.start()
         threading.Thread(target=self._let_go_when_idle, name="perception-tester-idle", daemon=True).start()
 
     @rpc
     def stop(self) -> None:
         self._idle_stop.set()
-        with self._busy:
-            self._unload()
+        self._camera.stop()
+        self._unload()
         super().stop()
+
+    # ───────── the module's own looks, in the same queue ─────────
+    @skill
+    def detect(self, prompts: list[str]) -> str:
+        """Detect objects matching the given text prompts.
+
+        Do NOT call this tool multiple times for one query. Pass all objects in a single call.
+        For example, to detect a cup and mouse, pass ["cup", "mouse"] in one call.
+
+        Args:
+            prompts: Text descriptions of concrete object categories to detect.
+
+        Returns:
+            str: Detected objects with their object_id (stable UUID) and name.
+
+        Example:
+            detect(["person", "car", "dog"])
+            detect(["cup"])
+        """
+        try:
+            return self._camera.ask("detect", lambda: self._stock_detect(prompts), WAIT_S["detect"])
+        except CameraBusy as busy:
+            return f"No detection: {busy}"
+
+    def _stock_detect(self, prompts: list[str]) -> str:
+        return ObjectSceneRegistrationModule.detect(self, prompts)
+
+    @rpc
+    def scan_scene(self, text: list[str] | None = None) -> Any:
+        """DimOS's own scan (the pick skills call it), in its turn in the queue."""
+        try:
+            return self._camera.ask("scan", lambda: self._stock_scan(text), WAIT_S["scan"])
+        except CameraBusy as busy:
+            raise RuntimeError(str(busy)) from None
+
+    def _stock_scan(self, text: list[str] | None) -> Any:
+        return ObjectSceneRegistrationModule.scan_scene(self, text)
+
+    @rpc
+    def give_up(self) -> dict[str, Any]:
+        """Stop waiting for the camera: every look that is waiting for an answer answers "stopped" now. For the
+        chat's Stop, and for a new message sent while a turn hangs on a tool."""
+        return self._camera.give_up()
 
     # ───────── what the page calls ─────────
     @rpc
@@ -239,18 +385,13 @@ class SceneRegistration(ObjectSceneRegistrationModule):
         Needs no list of things to look for. Use it when asked what you see, together with the detector's answer:
         this says what the picture shows, the detector says which of the listed things it found.
         """
-        began = self.describe()
-        if began.get("error"):
-            return f"No description: {began['error']}"
-        end = time.time() + 120.0
-        while time.time() < end:
-            said = self.tried(began["job"])
-            if said.get("done"):
-                if said.get("error"):
-                    return f"No description: {said['error']}"
-                return f"{said.get('answer', '')} (described by {said.get('by')})"
-            time.sleep(0.5)
-        return "No description: the model did not answer within two minutes."
+        try:
+            said = self._camera.ask("describe", lambda: self._describe(None, self.config.describe_with, ""), WAIT_S["describe"])
+        except CameraBusy as busy:
+            return f"No description: {busy}"
+        if said.get("error"):
+            return f"No description: {said['error']}"
+        return f"{said.get('answer', '')} (described by {said.get('by')})"
 
     @rpc
     def tried(self, job: int) -> dict[str, Any]:
@@ -270,6 +411,7 @@ class SceneRegistration(ObjectSceneRegistrationModule):
             "describes_with_its_own": project["detector_backend"] == "moondream",
             "extra": self._extra.get("key"), "gpu": self._gpu(), "has_key": bool(os.environ.get("OPENAI_API_KEY")), "local_failed": self._local_failed,
             "has_picture": self._latest_aligned_frames is not None, "knows_pose": bool(self.config.knows_pose), "idle_unload_s": self.config.idle_unload_s,
+            "camera": self._camera.state(), "wait_s": dict(WAIT_S),
         }
 
     def _project(self) -> dict[str, Any]:
@@ -282,13 +424,16 @@ class SceneRegistration(ObjectSceneRegistrationModule):
 
     # ───────── jobs ─────────
     def _begin(self, kind: str, work: Any) -> dict[str, Any]:
+        """A try of the panel: it takes its turn in the queue and is asked for with `tried`."""
         if self._latest_aligned_frames is None:
             return {"error": "No picture from the camera yet."}
-        if not self._busy.acquire(blocking=False):
-            return {"error": "The tester is still on the last try."}
+        now = self._camera.state()
+        if now["doing"] and now["for_s"] > STUCK_S:
+            return {"error": f"The camera's models have not answered for {now['for_s']:.0f} seconds (they are stuck on '{now['doing']}'). Restart the project."}
         number = next(self._numbers)
+        waits = f"Waiting: the camera is on '{now['doing']}'" if now["doing"] else "Starting"
         with self._jobs_lock:
-            self._jobs[number] = {"job": number, "kind": kind, "done": False, "step": "Starting", "asked_at": time.time()}
+            self._jobs[number] = {"job": number, "kind": kind, "done": False, "step": waits, "asked_at": time.time()}
             for old in sorted(self._jobs)[: -self.config.keep_jobs]:
                 del self._jobs[old]
 
@@ -300,16 +445,15 @@ class SceneRegistration(ObjectSceneRegistrationModule):
                 result = {"error": self._plain(error)}
             finally:
                 self._last_use = time.time()
-                self._busy.release()
             with self._jobs_lock:
                 self._jobs[number] = {**self._jobs.get(number, {}), **result, "done": True, "step": "Done", "total_ms": round((time.time() - began) * 1000)}
 
-        threading.Thread(target=run, name=f"perception-try-{number}", daemon=True).start()
+        self._camera.submit(kind, run)
         return {"job": number}
 
-    def _step(self, job: int, words: str) -> None:
+    def _step(self, job: int | None, words: str) -> None:
         with self._jobs_lock:
-            if job in self._jobs:
+            if job is not None and job in self._jobs:
                 self._jobs[job]["step"] = words
 
     @staticmethod
@@ -495,11 +639,8 @@ class SceneRegistration(ObjectSceneRegistrationModule):
 
     def _let_go_when_idle(self) -> None:
         while not self._idle_stop.wait(5.0):
-            if self._extra and time.time() - self._last_use > self.config.idle_unload_s and self._busy.acquire(blocking=False):
-                try:
-                    self._unload()
-                finally:
-                    self._busy.release()
+            if self._extra and time.time() - self._last_use > self.config.idle_unload_s and not self._camera.state()["doing"]:
+                self._camera.submit("letting a model go", self._unload)   # in the queue too: models are only touched there
 
     @staticmethod
     def _gpu() -> dict[str, Any] | None:

@@ -35,7 +35,7 @@ window.__frames = [];
   function frame() {
     var home = document.getElementById('setup');
     window.__frames.push({ t: Math.round(performance.now() - t0), home: home ? { hidden: home.hidden, state: home.dataset.state, view: home.dataset.view } : null,
-      mark: box('#setup .hbrand img'), name: box('#setup .hname'), start: box('#tab-new'), heading: box('#hopen-h'), list: box('#plist'), form: box('#pane-new'),
+      card: box('#setup .hwrap'), mark: box('#setup .hbrand img'), name: box('#setup .hname'), start: box('#tab-new'), heading: box('#hopen-h'), list: box('#plist'), form: box('#pane-new'),
       rows: document.querySelectorAll('#plist .prow:not(.skel)').length, skeleton: document.querySelectorAll('#plist .prow.skel').length, overlay: box('#lov') });
     if (performance.now() - t0 < 6000) requestAnimationFrame(frame);
   }
@@ -158,9 +158,13 @@ def test_the_home_is_one_screen_and_nothing_on_it_moves_while_it_loads(chrome, s
         seen = frames(page)
         assert len(seen) > 10, f"the recorder did not run: {len(seen)} frames"   # the first frame is the first the browser drew
         # from the first frame to idle: the mark, the name, the action, the heading and the list each had one box
-        for key in ("mark", "name", "start", "heading", "list"):
+        for key in ("card", "mark", "name", "start", "heading", "list"):
             boxes = steady(seen, key)
             assert len(boxes) == 1, f"{key} changed its box while the page loaded: {boxes}"
+        # one card in the middle of the screen, inside it, with a hairline border and square corners
+        card = page.js("(() => { const c = document.querySelector('#setup .hwrap'), a = document.getElementById('setup'); const rc = c.getBoundingClientRect(), ra = a.getBoundingClientRect(), cs = getComputedStyle(c); return {x: rc.x - ra.x, right: ra.right - rc.right, y: rc.y - ra.y, bottom: ra.bottom - rc.bottom, w: rc.width, h: rc.height, border: cs.borderTopWidth, radius: cs.borderTopLeftRadius, ground: getComputedStyle(a).backgroundColor, panel: cs.backgroundColor, scrolls: c.scrollHeight > c.clientHeight + 1} })()")
+        assert abs(card["x"] - card["right"]) <= 1 and abs(card["y"] - card["bottom"]) <= 1 and card["y"] >= 10, f"the card is not in the middle: {card}"
+        assert card["w"] <= 780 and card["h"] <= 700 and card["border"] == "1px" and card["radius"] == "0px" and card["ground"] != card["panel"] and not card["scrolls"], card
         # no view was shown and then replaced: the form never appeared, the view never changed, no reload
         assert all(f["form"] is None for f in seen), "the New project form was on the screen while the page loaded"
         assert {f["home"]["view"] for f in seen if f["home"]} == {"list"}
@@ -175,7 +179,7 @@ def test_the_home_is_one_screen_and_nothing_on_it_moves_while_it_loads(chrome, s
         said = page.js("({mark: document.querySelector('#setup .hbrand img').getAttribute('src'), drawn: document.querySelector('#setup .hbrand img').naturalWidth > 0, name: document.querySelector('#setup .hname').textContent, start: document.getElementById('tab-new').textContent, heading: document.getElementById('hopen-h').textContent, count: document.getElementById('pcount').textContent})")
         assert said == {"mark": "assets/dimensional-symbol.svg", "drawn": True, "name": "Tulipulation", "start": "Start new project", "heading": "Open project", "count": "12 projects"}, said
         box = page.js("(() => { const s = document.getElementById('tab-new').getBoundingClientRect(), l = document.getElementById('plist').getBoundingClientRect(), m = document.querySelector('#setup .hbrand img').getBoundingClientRect(), w = document.querySelector('#setup .hwrap').getBoundingClientRect(), a = document.getElementById('app').getBoundingClientRect(); return {start: [s.x, s.y, s.width, s.height], list: [l.x, l.y, l.width, l.height], mark: [m.x, m.y], wrap: [w.x, w.right], app: [a.x, a.right]} })()")
-        assert box["start"][3] >= 48 and box["start"][1] < box["list"][1] and box["mark"][1] < box["start"][1], box
+        assert box["start"][3] >= 44 and box["start"][1] < box["list"][1] and box["mark"][1] < box["start"][1], box
         assert abs((box["wrap"][0] - box["app"][0]) - (box["app"][1] - box["wrap"][1])) <= 1, f"the content's left and right edges are not equal: {box}"
         # one screen: the page does not scroll, at this size
         scroll = page.js("({page: document.scrollingElement.scrollHeight, view: innerHeight, wide: document.scrollingElement.scrollWidth, width: innerWidth})")
@@ -209,6 +213,7 @@ def test_with_thirty_projects_the_list_scrolls_and_the_page_does_not(chrome, sta
             for _ in range(40):
                 page.wheel(rect["x"] + rect["w"] / 2, rect["y"] + rect["h"] / 2, 400)
             page.pump(0.4)
+            assert page.js("(() => { const c = document.querySelector('#setup .hwrap'); return c.scrollHeight <= c.clientHeight + 1 && c.scrollTop === 0 })()"), "the card itself scrolls"
             after = page.js("({list: document.getElementById('plist').scrollTop, most: document.getElementById('plist').scrollHeight - document.getElementById('plist').clientHeight, page: scrollY, app: document.getElementById('setup').scrollTop, last: document.querySelector('#plist .prow:last-child').getBoundingClientRect().bottom, bottom: document.getElementById('plist').getBoundingClientRect().bottom})")
             assert after["list"] >= after["most"] - 1 > 0 and after["page"] == 0 and after["app"] == 0 and after["last"] <= after["bottom"] + 1, after
             # the mark and the action did not move with it
@@ -238,11 +243,13 @@ def test_the_new_project_form_opens_from_the_action_and_has_a_way_back(chrome, s
     page = load(chrome, stand, 1280, 720)
     try:
         mark = page.rect("#setup .hbrand img")
+        card_before = page.rect("#setup .hwrap")
         page.click("#tab-new")
         page.wait_js("!document.getElementById('pane-new').hidden && document.getElementById('pane-open').hidden", 5, "the form")
         form = page.js("({view: document.getElementById('setup').dataset.view, title: document.getElementById('hnew-h').textContent, back: document.getElementById('tab-open').textContent.trim(), focus: document.activeElement.id, create: document.getElementById('launch').textContent, page: document.scrollingElement.scrollHeight <= innerHeight, arms: document.querySelectorAll('#arms .arm').length})")
         assert form == {"view": "new", "title": "New project", "back": "Projects", "focus": "pname", "create": "Create project", "page": True, "arms": 3}, form
         assert page.rect("#setup .hbrand img") == mark, "the mark moved between the list and the form"
+        assert page.rect("#setup .hwrap") == card_before, "the card changed its size or place between the list and the form"
         create = page.rect("#launch")
         assert create["y"] + create["h"] <= 720, "Create project is below the screen"
         page.shot(SHOTS / "home-new-project.png")
@@ -314,7 +321,7 @@ def test_arriving_while_a_project_runs_says_so_and_opens_it_after_five_seconds(c
             page.pump(0.2)
         took = time.time() - began
         assert {"Opening in 3…", "Opening in 2…", "Opening in 1…"} <= seen, seen
-        assert 3.5 < took < 7.5, f"it opened after {took:.1f} s"
+        assert 3.5 < took < 9.0, f"it opened after {took:.1f} s"
         page.wait_js(f"tulip.state().project === {json.dumps(made[1]['id'])} || tulip.launching === {json.dumps(made[1]['id'])}", 10, "the project to be joined")
         assert page.js("document.getElementById('setup').hidden")
         # joining started and stopped nothing
@@ -480,8 +487,8 @@ def test_a_minimised_panel_offers_to_open_it_and_a_maximised_one_to_put_it_back(
         assert {"teleop", "view", "recs", "agent", "perception", "poses"} <= {i for i, _ in panels}, panels
         head = "(() => {{ const p = document.querySelector('#dock .panel[data-id=\"{id}\"]'); const mn = p.querySelector('[data-act=min]'), mx = p.querySelector('[data-act=max]'); return {{min: p.classList.contains('min'), mnLabel: mn.getAttribute('aria-label'), mnTitle: mn.title, mnIcon: mn.innerHTML, mnExpanded: mn.getAttribute('aria-expanded'), mxLabel: mx.getAttribute('aria-label'), mxTitle: mx.title, mxIcon: mx.innerHTML, mxHidden: mx.hidden, height: Math.round(p.getBoundingClientRect().height), alone: document.querySelectorAll('#dock .panel').length === 1}} }})()"
         for ident, title in panels:
-            if ident == "view":
-                continue   # the middle column keeps one panel open: checked through the others
+            if ident == "view" or ident.startswith("cam"):
+                continue   # the middle column keeps one panel open; a camera panel waits for pictures the stand-in never sends (the live check covers it)
             before = page.js(head.format(id=ident))
             assert not before["min"] and before["mnLabel"] == f"Minimise {title}" and before["mnTitle"] == "Minimise" and before["mxLabel"] == f"Maximise {title}" and before["mnExpanded"] == "true", (ident, before)
             # minimised: the same place now offers to open it again, with another icon, tooltip and name

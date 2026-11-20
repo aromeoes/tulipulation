@@ -656,9 +656,9 @@
   var maxId = null;
   Object.keys(P).forEach(function (id) {
     var ph = P[id].querySelector('.ph');
-    var mn = el('button', 'ib'); mn.innerHTML = ICON.min; mn.dataset.act = 'min'; mn.setAttribute('aria-label', 'Minimise ' + P[id].dataset.title); mn.title = 'Minimise'; mn.addEventListener('click', function () { var at = find(id); if (!at) return; var it = layout[at.c].items[at.i]; if (maxId) { maxId = null; it.min = true; } else it.min = !it.min; renderDock(); mn.focus(); });
+    var mn = el('button', 'ib'); mn.innerHTML = ICON.min; mn.dataset.act = 'min'; mn.setAttribute('aria-label', 'Minimise ' + P[id].dataset.title); mn.title = 'Minimise'; mn.addEventListener('click', function (e) { e.stopPropagation(); var at = find(id); if (!at) return; var it = layout[at.c].items[at.i]; if (maxId) { maxId = null; it.min = true; } else it.min = !it.min; renderDock(); mn.focus(); });
     ph.appendChild(mn);
-    var mx = el('button', 'ib'); mx.innerHTML = ICON.max; mx.dataset.act = 'max'; mx.setAttribute('aria-label', 'Maximise ' + P[id].dataset.title); mx.title = 'Maximise'; mx.addEventListener('click', function () { maxId = maxId === id ? null : id; renderDock(); mx.focus(); });
+    var mx = el('button', 'ib'); mx.innerHTML = ICON.max; mx.dataset.act = 'max'; mx.setAttribute('aria-label', 'Maximise ' + P[id].dataset.title); mx.title = 'Maximise'; mx.addEventListener('click', function (e) { e.stopPropagation(); maxId = maxId === id ? null : id; renderDock(); mx.focus(); });
     var cl = el('button', 'ib'); cl.innerHTML = ICON.x; cl.dataset.act = 'close'; cl.setAttribute('aria-label', 'Close ' + P[id].dataset.title); cl.title = 'Close (the Panels menu opens it again)'; cl.addEventListener('click', function () { removePanel(id); maxId = null; renderDock(); });
     ph.appendChild(mx); ph.appendChild(cl);
     P[id]._min = mn; P[id]._max = mx;
