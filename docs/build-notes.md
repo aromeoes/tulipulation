@@ -366,3 +366,25 @@ The wallpaper stays in place while the messages move (`background-attachment: sc
 Telegram and WhatsApp do; the variant that moves with the messages (`local`) was tried and makes the marks slide
 under the text, which reads as noise. One tiled SVG of 132 by 92 px holds the supplied symbol twice, staggered,
 34 px wide, at 5 % of ink (4.5 % darker than the panel's white). Messages and tool blocks are solid.
+
+## 2026-11-20, with the app: planner poses, a launch race, the real-camera stories
+
+| What a person saw | Cause | Fix | Check that now holds it |
+|---|---|---|---|
+| "The planner is not working in sim": from the B601's start pose every target above the hand was infeasible, from its Home 8 of 12 small drags, from the OpenYAM's Home 2 | The poses held the wrist pitch within 0.07 rad of its limit; with the hand's orientation kept there is no joint solution (a search over the whole joint range finds none either). Not a regression: the poses were so since the first commit | New start and Home poses (`arms.py`), with every joint at least 0.12 rad inside its range; an infeasible target says why (`planner.why_no_solution`, shown under Feasibility) | `test_planner_reach.py` (offline, stock IK, start and Home of each arm), `test_planner_drags.py` (live, real mouse drags, each arm), T3 asserts "feasible" |
+| A project opened right after another one was stopped did not start ("unable to open database file") | The session keeper removed the whole `sessions` tree when a run had ended; a launch asked for in that moment lost the folder it had just made | The keeper removes only its own finished session, and only while it is still the one asked for last (`server/session.py`) | `test_session_limit.py` (offline part) |
+| The line under the chat said "Thinking" for ever after an answer | DimOS's Agent says "idle" on one stream and its replies on another; when the word overtook the last reply, the reply opened a turn of its own | A reply within 5 s after a turn ended, with no message of the person between, belongs to that turn (`turns.py`, `agent_chat.py`) | `test_turns.py`, `test_chat_entries.py`, A10 live |
+| The camera panel's header lost its tooltip (camera name and where its pose comes from) | The Restore work wrote the header's title on every layout change | The header keeps its own words (`app.js`) | S7, R1 |
+
+Why the old checks did not see the first two: T3 took its targets from a helper that tried a few offsets going
+down and sideways and stopped at the first reachable one, and accepted any verdict for its mouse drag; no check
+opened a project within seconds of stopping another one with a slow answer from the Desktop in between.
+
+The camera's view from the new Home poses was rendered offline with MuJoCo before choosing them (the app's own
+bench and camera mount): B601 5 cm forward, block, box, can and tag whole, the bin's near edge cut (85 % of its
+pixels stay); OpenYAM 6 cm forward, the three things whole, the bin 70 %, the tag mostly out. The xArm7 is unchanged.
+
+The real-camera stories R1 to R7 (`test_real_camera.py`) run in Camera only on the OAK on the desk, in a project
+made new for the run ("Desk camera"), with the words of what is on the owner's desk (power bank, red box) and one
+thing that is not there (banana). They never open the arm's port: each asserts DimOS's mock connection and that no
+process of the run holds a serial device.

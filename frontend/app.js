@@ -89,7 +89,7 @@
      tooltip, and the whole title in the title's data-full (other code reads the title from there). */
   function camHead(i, name, how) {
     var sub = $('camsub' + i), title = $('camt' + i), head = sub.parentNode, full = title.dataset.full = camTitle(i);
-    sub._says = [[full, name + ' (' + how + ')'], [full, name], [full, ''], [full.replace(/ camera$/, ''), '']]; head.title = full + ' · ' + name + ' (' + how + ')';
+    sub._says = [[full, name + ' (' + how + ')'], [full, name], [full, ''], [full.replace(/ camera$/, ''), '']]; head.dataset.own = full + ' · ' + name + ' (' + how + ')'; if (!/^Restore /.test(head.title)) head.title = head.dataset.own;   // the header's own words; a minimised panel's header says Restore instead
     if (!head._fits && window.ResizeObserver) { head._fits = new ResizeObserver(function () { fitHead(sub, title); }); head._fits.observe(head); }
     fitHead(sub, title);
   }
@@ -261,7 +261,8 @@
     $('bpn').textContent = a.name + ' · ' + (n ? n + (n === 1 ? ' camera' : ' cameras') : 'no camera'); $('cam-hint').textContent = n ? n + ' added' : '';
   }
   function ago(t) {
-    var s = Date.now() / 1000 - t; if (s < 90) return 'just now'; if (s < 3600) return Math.round(s / 60) + ' minutes ago'; if (s < 86400) return Math.round(s / 3600) + ' hours ago'; return Math.round(s / 86400) + ' days ago';
+    var s = Date.now() / 1000 - t, n = function (count, unit) { return count + ' ' + unit + (count === 1 ? '' : 's') + ' ago'; };
+    if (s < 90) return 'just now'; if (s < 3600) return n(Math.round(s / 60), 'minute'); if (s < 86400) return n(Math.round(s / 3600), 'hour'); return n(Math.round(s / 86400), 'day');
   }
   function renderOpen() {
     var list = $('plist'); list.innerHTML = ''; list.removeAttribute('aria-busy');
@@ -682,7 +683,7 @@
       mn.setAttribute('aria-expanded', String(!isMin));
       mx.innerHTML = isMax ? ICON.unmax : ICON.max; mx.title = isMax ? 'Restore' : 'Maximise'; mx.setAttribute('aria-label', (isMax ? 'Restore ' : 'Maximise ') + t); mx.dataset.state = isMax ? 'max' : '';
       mx.hidden = isMin;   // a minimised panel is opened first
-      P[id].querySelector('.ph').title = isMin ? 'Restore ' + t : '';
+      var ph = P[id].querySelector('.ph'); ph.title = isMin ? 'Restore ' + t : (ph.dataset.own || '');   // back to the header's own words (a camera's name and where its pose comes from)
     });
   }
   /* a camera's mount: where it sits on the gripper or on the table. The simulated camera is placed from these six

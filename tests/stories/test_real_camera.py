@@ -89,7 +89,7 @@ def row(page, word: str) -> dict | None:
 def test_R1_the_real_cameras_picture_and_where_it_sits(desk, dimos):
     page, project = desk
     story("R1")
-    shown = page.js("({only: tulip.cameraOnly, band: document.getElementById('band-what').textContent, say: document.getElementById('band-say').textContent, cam: document.querySelector('#dock .panel[data-id=cam0] .ph').textContent, rig: !!tulip.world().views[0] && tulip.world().views[0].rig.visible})")
+    shown = page.js("({only: tulip.cameraOnly, band: document.getElementById('band-what').textContent, say: document.getElementById('band-say').textContent, cam: document.querySelector('#dock .panel[data-id=cam0] .ph').title, rig: !!tulip.world().views[0] && tulip.world().views[0].rig.visible})")
     assert shown["only"] and shown["band"] == "CAMERA ONLY" and "OAK" in shown["cam"] and "(real)" in shown["cam"] and shown["rig"], shown
     size = page.js("(() => { const c = document.getElementById('camcv0'); return [c.width, c.height] })()")
     assert size == [1280, 720], f"the camera panel draws {size}: not the OAK's picture"
@@ -159,7 +159,7 @@ def test_R2_the_list_of_a_real_bench_starts_empty_and_each_thing_is_tried_in_pla
         page.click("#perc-keep")
         page.wait_js(f"tulip.lookFor().includes({json.dumps(word)})", 10, "the word in the list")
     assert page.js("tulip.lookFor()") == [*THERE, NOT_THERE]
-    assert api("GET", f"projects/{project['id']}")["perception"]["look_for"]["real"] == [*THERE, NOT_THERE], "the list is not the project's data"
+    wait_until(lambda: api("GET", f"projects/{project['id']}")["perception"]["look_for"]["real"] == [*THERE, NOT_THERE], 8, "the list to be saved as the project's data")
     # each row is tried in place, and says on the row what came of it
     rows = {}
     for word in [*THERE, NOT_THERE]:
@@ -203,7 +203,7 @@ def test_R3_the_free_description_offers_words_for_the_list(desk, dimos):
     page.wait_js(f"tulip.lookFor().includes({json.dumps(offered)})", 10, "the offered word in the list")
     page.pump(0.6)
     page.click(f'#perc-list .prw[data-word="{offered}"] [data-act="remove"]')
-    page.wait_js(f"JSON.stringify(tulip.lookFor()) === {json.dumps(json.dumps(before))}", 10, "the list as before")
+    page.wait_js(f"JSON.stringify(tulip.lookFor()) === {json.dumps(json.dumps(before, separators=(',', ':')))}", 10, "the list as before")
     no_arm(dimos)
     RESULTS["R3"] = {"by": said["r"]["by"], "model": said["r"]["model"], "how": said["r"].get("how"), "seconds": round(said["r"]["describe_ms"] / 1000, 1), "text": said["text"], "offers": said["offers"]}
 

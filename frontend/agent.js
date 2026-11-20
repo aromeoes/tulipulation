@@ -72,7 +72,12 @@
     status = r.status || null; statusAt = performance.now();
     // every finished turn's figures also go under that turn's last message, so that earlier turns can be compared
     var chat = $('chat'), atEnd = chat.scrollHeight - chat.scrollTop - chat.clientHeight < 60;
-    (r.ended || []).forEach(function (t) { if (summed[t.n] || !turnMsg[t.n]) return; summed[t.n] = true; var f = el('span', 'mfig', turnSay(t)); f.dataset.turn = t.n; turnMsg[t.n].appendChild(f); });
+    (r.ended || []).forEach(function (t) {
+      if (!turnMsg[t.n]) return;
+      // (a turn's figures can still grow by its last reply, and its last message can come after them: they follow)
+      var f = summed[t.n]; if (!f) { f = summed[t.n] = el('span', 'mfig'); f.dataset.turn = t.n; }
+      f.textContent = turnSay(t); if (f.parentNode !== turnMsg[t.n] || f !== turnMsg[t.n].lastChild) turnMsg[t.n].appendChild(f);
+    });
     drawLine();
     if (atEnd) chat.scrollTop = 1e6;   // the line under the chat takes room: the newest message stays in view
   }

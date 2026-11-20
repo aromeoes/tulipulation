@@ -77,7 +77,8 @@ def test_L1_the_list_is_the_projects_and_changes_while_it_runs(bench, dimos):
         page.click("#perc-keep")
         page.wait_js("tulip.lookFor().includes('green pen')", 10, "the new word")
         assert words(page) == [*scene["words"], "green pen"]
-        assert stored(project)["look_for"]["sim"]["added"] == ["green pen"] and stored(project)["look_for"]["sim"]["removed"] == []
+        wait_until(lambda: stored(project)["look_for"]["sim"]["added"] == ["green pen"], 8, "the list to be saved as the project's data")
+        assert stored(project)["look_for"]["sim"]["removed"] == []
         told = dimos.rpc("agentchat", "look_for") if page.js("!!tulip.mods().agent") else None
         if told is not None:
             assert told["look_for"] == [*scene["words"], "green pen"] and told["agent_knows"] is False, told
@@ -86,21 +87,21 @@ def test_L1_the_list_is_the_projects_and_changes_while_it_runs(bench, dimos):
         gone = scene["words"][2]
         page.click(f'#perc-list .prw[data-word="{gone}"] [data-act="remove"]')
         page.wait_js(f"!tulip.lookFor().includes({json.dumps(gone)})", 10, "the word to go")
-        assert stored(project)["look_for"]["sim"]["removed"] == [gone]
+        wait_until(lambda: stored(project)["look_for"]["sim"]["removed"] == [gone], 8, "the removal to be saved")
         back = page.js("document.getElementById('perc-back').hidden ? '' : document.getElementById('perc-back').textContent")
         assert gone in back and back.startswith("Put back"), back
         page.click("#perc-back")
         page.wait_js(f"tulip.lookFor().includes({json.dumps(gone)})", 10, "the word back")
-        assert stored(project)["look_for"]["sim"]["removed"] == []
+        wait_until(lambda: stored(project)["look_for"]["sim"]["removed"] == [], 8, "the return to be saved")
         # reorder with the keyboard: the new word one place earlier
         before = words(page)
         page.js("document.querySelector('#perc-list .prw[data-word=\"green pen\"]').focus()")
         page.key("keyDown", "ArrowUp")
         page.key("keyUp", "ArrowUp")
-        page.wait_js(f"JSON.stringify([...document.querySelectorAll('#perc-list .prw')].map(r => r.dataset.word)) !== {json.dumps(json.dumps(before))}", 10, "the new order")
+        page.wait_js(f"JSON.stringify([...document.querySelectorAll('#perc-list .prw')].map(r => r.dataset.word)) !== {json.dumps(json.dumps(before, separators=(',', ':')))}", 10, "the new order")
         after = words(page)
         assert after.index("green pen") == before.index("green pen") - 1 and sorted(after) == sorted(before), (before, after)
-        assert stored(project)["look_for"]["sim"]["order"] == after
+        wait_until(lambda: stored(project)["look_for"]["sim"]["order"] == after, 8, "the order to be saved")
         # all of that without a restart
         assert dimos.active()["runId"] == run, "changing the list restarted the project"
         # the agent learns the list with the next message; the chat shows the message as typed

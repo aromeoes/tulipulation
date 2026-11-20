@@ -26,6 +26,9 @@ from typing import Any
 MOVES = ("go_home", "go_init", "move_to_joints", "move_to_pose", "pick_object", "place_at", "open_gripper", "close_gripper", "set_gripper")
 #: What a tool that called a model itself says about that call, at the end of its answer.
 TOOL_TOKENS = re.compile(r"\[tokens in=(\d+) out=(\d+)\]")
+#: DimOS's Agent says "idle" on one stream and its replies on another: the word can overtake the last reply. A reply
+#: that comes this soon (s) after a turn ended, with no message of the person in between, is that turn's.
+LATE_S = 5.0
 
 
 def usage_of(message: Any) -> dict[str, int] | None:
@@ -55,6 +58,7 @@ class Turns:
     def __init__(self) -> None:
         self.turn: dict[str, Any] | None = None    # the one in progress
         self.last: dict[str, Any] | None = None    # the one that ended last
+        self._before: dict[str, Any] | None = None  # and the one before it
         self.count = 0
         self.session = {"in": 0, "out": 0, "cached": 0, "model_calls": 0, "unknown_calls": 0, "tools": 0, "tools_in": 0, "tools_out": 0, "turns": 0}
 
@@ -67,6 +71,8 @@ class Turns:
 
     def reply(self, ts: float, usage: dict[str, int] | None, tool_calls: list[tuple[str | None, str]]) -> dict[str, Any]:
         """One reply of the model. Returns what to keep with the message in the chat ({"usage": ..., "turn": n})."""
+        if self.turn is None and self.last is not None and 0 <= ts - self.last["ended"] <= LATE_S:
+            self._reopen()              # "idle" overtook this reply: it belongs to the turn that just ended
         if self.turn is None:           # the agent spoke without being asked (a tool stream, a start message)
             self.count += 1
             self.turn = _empty(self.count, ts)
@@ -102,11 +108,22 @@ class Turns:
             return self._end(ts)
         return None
 
+    def _reopen(self) -> None:
+        """The turn that ended last is in progress again (its figures leave the session's sums until it ends again)."""
+        turn = self.last
+        assert turn is not None
+        for key in ("in", "out", "cached", "model_calls", "unknown_calls", "tools", "tools_in", "tools_out"):
+            self.session[key] -= turn[key]
+        self.session["turns"] -= 1
+        turn["ended"] = None
+        self.turn, self.last = turn, self._before
+
     def _end(self, ts: float) -> dict[str, Any]:
         turn = self.turn
         assert turn is not None
         turn["ended"] = ts
         turn["running"] = {}
+        self._before = self.last
         self.turn, self.last = None, turn
         for key in ("in", "out", "cached", "model_calls", "unknown_calls", "tools", "tools_in", "tools_out"):
             self.session[key] += turn[key]

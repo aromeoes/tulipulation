@@ -139,6 +139,11 @@ class AgentChat(Module):
             named = [(call.get("id"), call.get("name") or call.get("function", {}).get("name", "")) for call in calls]
             with self._lock:
                 kept = self._turns.reply(time.time(), usage_of(message), named)   # the provider's own counts for this reply
+                if self._idle and self._seen_idle and not named:
+                    # the agent's "idle" came before this last reply (two streams): the turn ends here, with it counted
+                    late = self._turns.idle(time.time(), True)
+                    if late is not None:
+                        self._ended = [*[e for e in self._ended if e["n"] != late["n"]][-11:], late]
             if text:
                 from tulipulation import answered
 

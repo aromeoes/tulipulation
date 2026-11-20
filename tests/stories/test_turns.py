@@ -49,6 +49,26 @@ def test_the_figures_of_a_turn_are_what_the_provider_reported():
     assert after["session"]["in"] == summary["in"] and after["session"]["turns"] == 1 and after["session"]["model_calls"] == 3
 
 
+def test_the_idle_word_overtaking_the_last_reply_does_not_start_a_turn_of_its_own():
+    """DimOS's Agent says "idle" on one stream and its replies on another. Seen live (2026-11-20): idle came first, the
+    last reply after it, and the line under the chat said "Thinking" for ever with a turn nobody had asked for."""
+    t = turns.Turns()
+    t.human(100.0)
+    t.reply(101.0, turns.usage_of(FIRST), [("c1", "detect")])
+    t.tool_result(102.0, "c1", "detect", "Detected 1 object(s)", False)
+    early = t.idle(102.4, True)                       # the word, before the answer
+    assert early is not None and early["model_calls"] == 1 and t.state(102.5)["working"] is False
+    kept = t.reply(102.6, turns.usage_of(ANSWER), [])   # the answer, a moment later
+    assert kept["turn"] == 1 and t.count == 1, "the late reply opened a turn of its own"
+    whole = t.idle(102.6, True)
+    assert whole == {"n": 1, "seconds": 2.6, "in": 3412 + 3790, "out": 58 + 74, "cached": 3200 + 3584, "model_calls": 2, "unknown_calls": 0, "tools": 1, "failed_tools": 0, "tools_in": 0, "tools_out": 0}
+    after = t.state(110.0)
+    assert after["working"] is False and after["last"] == whole and after["session"]["turns"] == 1 and after["session"]["in"] == 3412 + 3790, after
+    # a reply long after a turn, unasked, is a turn of its own as before
+    t.reply(200.0, turns.usage_of(SECOND), [])
+    assert t.turn["n"] == 2
+
+
 def test_older_replies_and_replies_without_counts():
     assert turns.usage_of(OLDER) == {"in": 1200, "out": 30, "cached": 1024}
     assert turns.usage_of(SILENT) is None and turns.usage_of(SimpleNamespace()) is None

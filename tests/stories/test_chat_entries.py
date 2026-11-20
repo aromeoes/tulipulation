@@ -69,6 +69,20 @@ def test_the_two_parts_carry_who_answered_and_the_turn_carries_the_providers_fig
     assert said["status"]["working"] is False and said["status"]["last"] == ended and said["idle"] is True
 
 
+def test_idle_before_the_last_reply_still_gives_one_whole_turn():
+    c, _ = chat()
+    agent_chat.AgentChat.say(c, "What do you see?")
+    c._on_message(HumanMessage(content="What do you see?"))
+    c._on_message(AIMessage(content="", tool_calls=[{"id": "c1", "name": "detect", "args": {"prompts": ["red box"]}}], usage_metadata=usage(3412, 58, 3200)))
+    c._on_message(ToolMessage(content=answered.signed("Perception module · Moondream + EdgeTAM", "Detected 1 object(s):\n  - red box (object_id='ca7b')"), name="detect", tool_call_id="c1"))
+    c._on_idle(True)      # the word overtakes the answer
+    c._on_message(AIMessage(content="Detector: it found 1 red box.", usage_metadata=usage(3790, 74, 3584)))
+    said = agent_chat.AgentChat.chat_since(c, 0)
+    assert said["status"]["working"] is False and said["status"]["doing"] is None, said["status"]
+    assert [e["n"] for e in said["ended"]] == [1] and said["ended"][0]["in"] == 3412 + 3790 and said["ended"][0]["model_calls"] == 2, said["ended"]
+    assert [e for e in said["entries"] if e["kind"] == "ai"][-1]["turn"] == 1
+
+
 def test_when_the_fallback_answers_the_label_is_the_fallbacks_and_its_tokens_are_counted_apart():
     c, _ = chat()
     ask_what_it_sees(c, "Moondream", "A desk.")

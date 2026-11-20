@@ -346,10 +346,13 @@ def test_S7_camera_only_runs_the_real_camera_with_no_arm(page, dimos):
             chips = page.js("[...document.querySelectorAll('#sugg .chip')].map(c => c.textContent)")
             said = chat(page, dimos, "What do you see?")
             looked = [e for e in said["entries"] if e["kind"] == "call" and e["tool"] in ("detect", "seen_things", "scan_objects")]
-            assert looked and said["answer"].strip(), said
+            assert said["answer"].strip(), said
             words = [e["args"].get("prompts") for e in looked if e["args"].get("prompts")]
-            wanted = set(api("GET", f"projects/{project['id']}")["perception"]["prompts"])
-            assert words and all(wanted <= set(w) for w in words), (words, wanted)
+            wanted = set(page.js("tulip.lookFor()"))     # on a real bench: what the person listed (R4 and A10 look at the answer itself)
+            if wanted:
+                assert words and all(wanted <= set(w) for w in words), (words, wanted)
+            else:
+                assert not any("blue cube" in w or "red can" in w for w in words), f"with an empty list the agent looked for the simulated bench's things: {words}"
             point(page, "#chat .msg.ai >>last", 4.0, "what the real camera sees")
             said = {"chips": chips, "calls": said["calls"], "looked_for": words, "answer": said["answer"]}
         # the mount editor: 10 degrees more tilt; the project restarts in the same mode and the frustum is there

@@ -41,17 +41,20 @@ def test_detectors_offered_are_the_ones_dimos_ships_and_the_default_is_dimos_own
     # every preset is a setting the module takes
     for preset in seeing.PRESETS.values():
         ObjectSceneRegistrationConfig(**preset)
-    assert server["DEFAULT_PROMPTS"] == seeing.DEFAULT_PROMPTS
+    # no list of things is written in the server or in the module: it is the project's data and the scene's
+    assert "DEFAULT_PROMPTS" not in server and not hasattr(seeing, "DEFAULT_PROMPTS")
 
 
 def test_the_list_of_things_to_look_for_is_cleaned_and_reaches_the_agent():
     from tulipulation import arms, prompts, seeing
 
-    assert seeing.prompts(None) == seeing.DEFAULT_PROMPTS and seeing.prompts({"prompts": []}) == seeing.DEFAULT_PROMPTS
-    assert seeing.prompts({"prompts": ["  red   can ", "Red can", "", "pen"]}) == ["red can", "pen"]
+    assert seeing.clean(["  red   can ", "Red can", "", "pen"]) == ["red can", "pen"] and seeing.clean(None) == []
+    assert seeing.look_for({"look_for": {"real": ["  red   can ", "pen"]}}, None) == ["red can", "pen"] and seeing.look_for(None, None) == []
     text = prompts.system_prompt(arms.spec("b601"), look_for=["red can", "pen"])
-    assert '"red can, pen"' in text and '"red can, pen, screwdriver"' in text and "blue cube, brown box" not in text
+    assert '"red can, pen"' in text and "blue cube, brown box" not in text
     picture = prompts.system_prompt(arms.spec("b601"), sees=False, picture=True, look_for=["red can", "pen"])
     assert 'detect once with this whole list: "red can, pen"' in picture and "calibrate the camera first" in picture
+    # the two answers are marked, and no model is named by the prompt
+    assert '"Picture:"' in picture and '"Detector:"' in picture and "Moondream" not in picture and "OWL" not in picture
     blind = prompts.system_prompt(arms.spec("b601"), sees=False, cameras=0)
     assert "this project has no camera" in blind
