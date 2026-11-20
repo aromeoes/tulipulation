@@ -103,12 +103,15 @@ def test_the_tries_are_part_of_scene_registration_and_leave_no_trace_in_it():
 
     assert issubclass(pt.SceneRegistration, ObjectSceneRegistrationModule), "the tries run inside the module that holds the project's models"
     assert {"try_words", "describe", "tried", "tester_status", "describe_picture", "scan_scene", "get_detected_objects"} <= set(dir(pt.SceneRegistration))
+    import inspect
+
     source = (REPO / "src" / "tulipulation" / "perception_tester.py").read_text()
     body = source[source.index("class SceneRegistration("):]
     # a try asks the detector and the segmenter and stops there: no object list, no published detections, no scan
-    for trace in ("_object_db", ".publish(", "_process_images(", "scan_scene(", "_scan_scene_objects("):
-        assert trace not in body, f"a try touches {trace}"
-    assert "with self._processing_lock:" in body, "a try and the module's own pass never use a model at the same moment"
+    tries = "".join(inspect.getsource(getattr(pt.SceneRegistration, name)) for name in ("try_words", "_look", "_ask", "describe", "_describe", "_describe_openai", "_picture"))
+    for trace in ("_object_db", ".publish(", "_process_images(", "scan_scene(", "_scan_scene_objects(", "_stock_"):
+        assert trace not in tries, f"a try touches {trace}"
+    assert "with self._processing_lock:" in tries, "a try holds the module's lock around the models, as its own pass does"
     # when another model does not fit, the answer names what is in the way and the way on
     assert "try with it instead" in body and '"instead": "project"' in body
     # the description uses the project's own model when that is Moondream
