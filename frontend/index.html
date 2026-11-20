@@ -194,9 +194,9 @@ input::placeholder,textarea::placeholder{color:var(--faint)}
 .byl{display:inline-block;font-family:var(--sans,inherit);font-size:11px;font-weight:600;letter-spacing:.02em;color:var(--ink);padding:1px 6px;box-shadow:inset 0 0 0 1px var(--line);background:var(--panel);white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis;vertical-align:baseline}
 .byl[data-named=""]{color:var(--muted);font-weight:500}
 .msg.two{display:flex;flex-direction:column;gap:8px}
-.msg .mpart .byl{display:block;width:max-content;margin-bottom:3px}
+.msg .mpart .byl{display:block;width:fit-content;max-width:100%;white-space:normal;margin-bottom:3px}   /* a long name wraps in a narrow panel: it is never cut */
 .msg .mtxt{white-space:pre-wrap}
-.chat .call.res .byl{display:block;width:max-content;margin:1px 0 3px}
+.chat .call.res .byl{display:block;width:fit-content;max-width:100%;white-space:normal;margin:1px 0 3px}
 .chat .call.res[data-by]{max-height:none;overflow:visible}   /* an answer with a name is read whole */
 .plwhy{margin:2px 0 6px;font-size:12px;line-height:1.35;color:var(--stop)}   /* why a target has no answer */
 .msg .mfig{display:block;margin-top:4px;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
@@ -656,7 +656,7 @@ details.adv .in{display:flex;flex-direction:column;gap:14px;padding-top:12px}
     </div>
     <span class="sp" id="band-sp"></span>
     <span class="bmode" id="band-mode" title="Where this project runs">SIMULATION</span>
-    <span class="bhw" id="band-hw"><i></i><span id="band-hw-txt">Seeed B601-DM connected</span></span>
+    <span class="bhw" id="band-hw"><i></i><span id="band-hw-txt">Seeed B601-DM plugged in</span></span>
     <button class="btn" id="to-cam" hidden title="The real camera of this project, no arm is driven">Camera only</button>
     <button class="btn" id="to-real">Run on real hardware…</button>
     <button class="btn" id="to-sim" hidden>Back to simulation</button>

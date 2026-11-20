@@ -596,7 +596,8 @@
     var a = armOf(p.arm);
     $('setup-name').textContent = p.name;
     var can = p.arm === 'b601';   // the arms this version runs on real hardware (DimOS's stock connection for the B601-DM)
-    $('band-hw-txt').textContent = a.found ? a.name + ' connected' : 'No real ' + a.name + ' connected'; $('band-hw').classList.toggle('none', !a.found); $('to-real').disabled = !can || !a.found;
+    // "plugged in", not "connected": in simulation and in Camera only the real arm is not used, whatever is on the USB port
+    $('band-hw-txt').textContent = a.found ? a.name + ' plugged in' : 'No real ' + a.name + ' plugged in'; $('band-hw').title = a.found ? (tulip.real === 'real' ? 'This project is driving the real arm.' : 'The real arm is plugged into this computer. It is not used in this mode.') : 'The real arm is not plugged into this computer.'; $('band-hw').classList.toggle('none', !a.found); $('to-real').disabled = !can || !a.found;
     $('to-real').title = !can ? 'This version runs only the Seeed B601-DM on real hardware' : a.found ? 'Run this project on the real arm' : 'No real ' + a.name + ' is plugged in';
     for (var i = 0; i < 4; i++) { var on = i < p.cameras.length; removePanel('cam' + i); if (on) { camHead(i, camOf(p.cameras[i].type).name, mode ? 'real' : 'simulated'); P['cam' + i].dataset.title = camTitle(i); } }
     if (!layout.length) layout.push({ w: null, items: [] });
