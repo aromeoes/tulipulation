@@ -106,7 +106,7 @@ def test_the_tries_are_part_of_scene_registration_and_leave_no_trace_in_it():
     import inspect
 
     source = (REPO / "src" / "tulipulation" / "perception_tester.py").read_text()
-    body = source[source.index("class SceneRegistration("):]
+    body = source[source.index("class ObjectSceneRegistrationModule("):]
     # a try asks the detector and the segmenter and stops there: no object list, no published detections, no scan
     tries = "".join(inspect.getsource(getattr(pt.SceneRegistration, name)) for name in ("try_words", "_look", "_ask", "describe", "_describe", "_describe_openai", "_picture"))
     for trace in ("_object_db", ".publish(", "_process_images(", "scan_scene(", "_scan_scene_objects(", "_stock_"):

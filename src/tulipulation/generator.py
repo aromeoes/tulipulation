@@ -60,11 +60,12 @@ def real_request(project: dict[str, Any]) -> dict[str, Any] | None:
 
 def _scene_registration(perception: dict[str, Any], real: bool, knows_pose: bool, **settings: Any) -> Any:
     """DimOS's scene registration with the Perception panel's tries in it (perception_tester.py): the same module the
-    pick skills use, under its own name, so a try runs on the models the project already has in memory."""
+    pick skills use, and the same class name, so a try runs on the models the project already has in memory and the
+    agent's tools reach it (the MCP server calls a skill by its class's name)."""
     from tulipulation.perception_tester import SceneRegistration
 
     return SceneRegistration.blueprint(
-        instance_name="ObjectSceneRegistrationModule", real=real, knows_pose=knows_pose, describe_with=str(perception.get("describe_with") or "auto"),
+        real=real, knows_pose=knows_pose, describe_with=str(perception.get("describe_with") or "auto"),
         **seeing.module_settings(perception, real=real), **settings,
     )
 

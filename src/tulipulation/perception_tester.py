@@ -7,7 +7,7 @@ it runs, and remembers what it scanned in the pick skills' object list. A debugg
 boxes and masks on the very picture, how long it took, another detector or threshold for one try, and no trace
 left in the run.
 
-`SceneRegistration` is DimOS's ObjectSceneRegistrationModule with those tries added. It is the same module the pick
+The `ObjectSceneRegistrationModule` here is DimOS's own with those tries added (and under its name: see the class). It is the same module the pick
 skills use, so a try with the project's own detector runs on the model that is already in memory: nothing is loaded
 a second time (in Camera only the project's detector is Moondream with EdgeTAM, about 5 GB of an 8 GB card: a
 second copy could never fit). A try asks the detector and the segmenter exactly as the module's own pass does and
@@ -39,7 +39,8 @@ import numpy as np
 from dimos.agents.annotation import skill
 from dimos.core.core import rpc
 from dimos.msgs.sensor_msgs.Image import Image, ImageFormat
-from dimos.perception.experimental.object_scene_registration import ObjectSceneRegistrationConfig, ObjectSceneRegistrationModule
+from dimos.perception.experimental.object_scene_registration import ObjectSceneRegistrationConfig
+from dimos.perception.experimental.object_scene_registration import ObjectSceneRegistrationModule as StockSceneRegistration
 from tulipulation import seeing
 
 #: What the local model is asked for a free description, and for words to put on the list.
@@ -274,8 +275,14 @@ class SceneRegistrationConfig(ObjectSceneRegistrationConfig):
     keep_jobs: int = 12
 
 
-class SceneRegistration(ObjectSceneRegistrationModule):
-    """DimOS's scene registration, with tries that use its own models and leave no trace in it."""
+class ObjectSceneRegistrationModule(StockSceneRegistration):
+    """DimOS's scene registration, with tries that use its own models and leave no trace in it.
+
+    It carries the stock module's own name on purpose. DimOS's MCP server calls a skill at "<class name>/<skill>"
+    while a module answers at its instance name: a subclass under another class name, deployed with the stock
+    name as its instance name, serves its RPCs (the page reaches them) and none of its skills (the agent's detect
+    and describe_picture timed out after 120 s, 2026-11-20). With the same class name the two agree, and whatever
+    refers to scene registration by name finds this module."""
 
     config: SceneRegistrationConfig
 
@@ -332,7 +339,7 @@ class SceneRegistration(ObjectSceneRegistrationModule):
             return f"No detection: {busy}"
 
     def _stock_detect(self, prompts: list[str]) -> str:
-        return ObjectSceneRegistrationModule.detect(self, prompts)
+        return StockSceneRegistration.detect(self, prompts)
 
     @rpc
     def scan_scene(self, text: list[str] | None = None) -> Any:
@@ -343,7 +350,7 @@ class SceneRegistration(ObjectSceneRegistrationModule):
             raise RuntimeError(str(busy)) from None
 
     def _stock_scan(self, text: list[str] | None) -> Any:
-        return ObjectSceneRegistrationModule.scan_scene(self, text)
+        return StockSceneRegistration.scan_scene(self, text)
 
     @rpc
     def give_up(self) -> dict[str, Any]:
@@ -722,3 +729,7 @@ class SceneRegistration(ObjectSceneRegistrationModule):
         text = reply.content if isinstance(reply.content, str) else str(reply.content)
         answer, _, names = text.partition("THINGS:")
         return answer.strip(), names.strip(), round((time.time() - began) * 1000), model
+
+
+#: The app's scene registration under a name of its own, for code that wants to say which one it means.
+SceneRegistration = ObjectSceneRegistrationModule
