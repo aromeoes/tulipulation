@@ -337,6 +337,8 @@ def test_arriving_while_a_project_runs_says_so_and_opens_it_after_five_seconds(c
         assert first["shown"] and first["home"] and first["joined"] is None, f"the running project was opened without a word: {first}"
         assert first["name"] == made[1]["name"] and first["arm"] == "UFACTORY xArm7" and first["tag"] == "SIMULATION" and first["since"] == "for 13 min", first
         assert first["counting"] and first["count"].startswith("Opening in ") and first["open"] == "Open now" and first["stay"] and not first["stop"], first
+        # also with the notice, the screen has one primary button
+        assert page.js("[...document.querySelectorAll('#setup .btn.pri')].filter(b => b.offsetParent).map(b => b.textContent.trim())") == ["New project"]
         page.shot(SHOTS / "home-running-countdown.png")
         # the home is there meanwhile, with the running project first in the list and marked
         rows = page.js("[...document.querySelectorAll('#plist .prow')].map(r => [r.children[0].textContent, r.children[4].textContent])")

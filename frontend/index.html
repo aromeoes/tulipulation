@@ -434,6 +434,7 @@ body{font-size:14px}
 .home #hstart{display:block;height:auto;padding-bottom:6px}
 .home #hstart h2{margin-bottom:10px}
 .home .hbody{display:flex}
+.home #hrun-open{border-color:var(--ink);font-weight:600}   /* the notice's default action, in ink: the screen keeps one primary button */
 .home .hbig{height:40px;min-width:168px;padding:0 20px;font-size:14px;font-weight:600;transition:transform .12s ease,box-shadow .12s ease}
 .home .hbig:hover{transform:translateY(-1px);box-shadow:0 3px 0 rgba(27,58,255,.22)}
 .home .hbig:active{transform:translateY(1px);box-shadow:none}
@@ -810,7 +811,7 @@ details.adv .in{display:flex;flex-direction:column;gap:14px;padding-top:12px}
         <!-- a project that is already running when the app is opened: said first, opened after five seconds unless told otherwise -->
         <div class="hrun" id="hrun" hidden role="status" aria-live="polite">
           <div class="hrun-say"><span class="hrun-dot" aria-hidden="true"></span><span class="muted">Running now</span><b id="hrun-name"></b><span id="hrun-arm"></span><span class="tagm" id="hrun-mode"></span><span class="muted" id="hrun-for"></span></div>
-          <div class="hrun-act"><span id="hrun-count"></span><button class="btn pri" type="button" id="hrun-open">Open now</button><button class="btn" type="button" id="hrun-stay">Stay here</button><button class="btn" type="button" id="hrun-stop" hidden>Stop</button></div>
+          <div class="hrun-act"><span id="hrun-count"></span><button class="btn" type="button" id="hrun-open">Open now</button><button class="btn" type="button" id="hrun-stay">Stay here</button><button class="btn" type="button" id="hrun-stop" hidden>Stop</button></div>
           <div class="hrun-bar" aria-hidden="true"><i id="hrun-fill"></i></div>
         </div>
         <!-- two choices of equal standing: the same heading, the same left edge, the same space above and below. The first
