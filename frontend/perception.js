@@ -161,6 +161,8 @@
     shown = r;
     $('perc-res').hidden = false; $('perc-say').textContent = summary(r); $('perc-say').dataset.kind = r.error ? 'error' : r.nothing ? 'none' : 'found';
     $('perc-used').textContent = r.error ? '' : used(r);
+    // who answered: the perception module and the models this try ran, as the module names them
+    $('perc-by').hidden = !r.by; $('perc-by').textContent = ''; if (r.by) $('perc-by').appendChild(tulip.byLabel(r.by, 'detection'));
     // a try that could not load another model is not a dead end: the project's own detector is one press away
     $('perc-instead').hidden = r.instead !== 'project';
     $('perc-instead').onclick = function () { $('perc-det').value = ''; thresholdHint(); tryWords(r.words, { detector: '', threshold: '', segmenter: '' }); };
@@ -247,8 +249,10 @@
     state(true, 'Describing the picture');
     return job(rpc('tester', 'describe', [], { how: how })).then(function (r) {
       state(false); described = r;
-      if (r.error) { $('perc-desc').dataset.kind = 'error'; $('perc-desc-by').textContent = 'no description'; $('perc-desc-txt').textContent = r.error; offers([]); return r; }
-      $('perc-desc-by').textContent = 'by ' + r.by + ' · ' + secs(r.describe_ms);
+      if (r.error) { $('perc-desc').dataset.kind = 'error'; $('perc-desc-lab').textContent = 'The camera shows'; $('perc-desc-by').textContent = 'no description'; $('perc-desc-txt').textContent = r.error; offers([]); return r; }
+      // who answered: the model that described the picture in this very answer, as the module names it
+      $('perc-desc-lab').textContent = ''; $('perc-desc-lab').appendChild(tulip.byLabel(r.by, 'description')); $('perc-desc-lab').title = r.model || '';
+      $('perc-desc-by').textContent = (r.how ? r.how + ' · ' : '') + secs(r.describe_ms);
       $('perc-desc-txt').textContent = r.answer || 'It gave no description.';
       offers(r.offers || []);
       return r;
@@ -274,7 +278,7 @@
   function onProject() {
     tries = []; shown = null; described = null; busy = false; rows = {}; loose = null;
     $('perc-res').hidden = true; $('perc-step').textContent = ''; $('perc-word').value = ''; $('perc-tries').textContent = ''; $('perc-tries-h').hidden = true;
-    $('perc-desc-txt').textContent = ''; $('perc-desc-by').textContent = ''; $('perc-offers').textContent = ''; $('perc-desc').dataset.kind = '';
+    $('perc-desc-txt').textContent = ''; $('perc-desc-by').textContent = ''; $('perc-desc-lab').textContent = 'The camera shows'; $('perc-by').hidden = true; $('perc-offers').textContent = ''; $('perc-desc').dataset.kind = '';
     $('perc-how').value = (C.proj && C.proj.perception && C.proj.perception.describe_with) || 'auto';
     onReady(); renderList();
   }

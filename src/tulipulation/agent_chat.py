@@ -62,6 +62,9 @@ class AgentChat(Module):
 
         self._turns = Turns()
         self._ended: list[dict[str, Any]] = []
+        # who answered in this turn, as the tools' results said it (answered.py): the model that described the picture
+        # and the perception module with its models. The agent's two parts are labelled from this, not by the agent.
+        self._by: dict[str, str | None] = {"description": None, "detection": None}
         self._told: list[str] = list(self.config.look_for)
 
     @rpc
@@ -137,7 +140,11 @@ class AgentChat(Module):
             with self._lock:
                 kept = self._turns.reply(time.time(), usage_of(message), named)   # the provider's own counts for this reply
             if text:
-                self._add("ai", text, usage=kept["usage"], turn=kept["turn"])
+                from tulipulation import answered
+
+                with self._lock:
+                    parts = answered.parts_of(text, dict(self._by))
+                self._add("ai", text, usage=kept["usage"], turn=kept["turn"], **({"parts": parts} if parts else {}))
             for call in calls:
                 name = call.get("name") or call.get("function", {}).get("name", "")
                 args = call.get("args")
@@ -149,10 +156,27 @@ class AgentChat(Module):
                         self._before_pick = dict(self._bodies)
         elif isinstance(message, ToolMessage):
             tool = getattr(message, "name", None) or ""
+            from tulipulation import answered
+
             failed = text.startswith("Error running tool")
+            by, text = answered.unsigned(text)      # who gave this answer, if the tool says so
+            extra: dict[str, Any] = {}
             with self._lock:
                 self._turns.tool_result(time.time(), getattr(message, "tool_call_id", None), tool, text, failed)
-            self._add("result", text[:4000], tool=tool, call_id=getattr(message, "tool_call_id", None), failed=failed)
+                if by and tool == "describe_picture":
+                    self._by["description"] = by
+                elif by:
+                    self._by["detection"] = by
+            from tulipulation.turns import TOOL_TOKENS
+
+            text = TOOL_TOKENS.sub("", text).rstrip()      # counted above; not words for the person
+            if by:
+                extra["by"] = by
+                extra["kind_of"] = "description" if tool == "describe_picture" else "detection"
+                counted = answered.counted(text)
+                if counted:
+                    extra["counted"] = counted
+            self._add("result", text[:4000], tool=tool, call_id=getattr(message, "tool_call_id", None), failed=failed, **extra)
             if self.body_poses.transport is not None and self.config.objects:
                 if tool == "pick_object" and "Pick complete" in text:
                     threading.Thread(target=self._check_pick, daemon=True).start()
@@ -165,6 +189,7 @@ class AgentChat(Module):
             with self._lock:
                 if self._turns.turn is None:      # typed somewhere else than this chat (humancli)
                     self._turns.human(time.time())
+                    self._by = {"description": None, "detection": None}
             self._add("human", text)
 
     @rpc
@@ -175,6 +200,7 @@ class AgentChat(Module):
             with self._lock:
                 self._idle = False
                 self._turns.human(time.time())
+                self._by = {"description": None, "detection": None}     # a new turn: nobody has answered yet
                 changed = self._look_for != self._told
                 self._told = list(self._look_for)
             if changed:

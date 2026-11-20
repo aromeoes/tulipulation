@@ -190,10 +190,19 @@ input::placeholder,textarea::placeholder{color:var(--faint)}
 .chat > *{flex:none}   /* a long conversation scrolls; it never squeezes a tool's answer to a line */
 .chat .msg.ai{background-color:var(--panel)}   /* nothing of the wallpaper shows through words */
 .chat .call{background-color:var(--panel);padding:3px 8px;box-shadow:inset 0 0 0 1px var(--line);max-width:100%;overflow-wrap:anywhere}
+/* who answered: one label for the chat and the Perception panel */
+.byl{display:inline-block;font-family:var(--sans,inherit);font-size:11px;font-weight:600;letter-spacing:.02em;color:var(--ink);padding:1px 6px;box-shadow:inset 0 0 0 1px var(--line);background:var(--panel);white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis;vertical-align:baseline}
+.byl[data-named=""]{color:var(--muted);font-weight:500}
+.msg.two{display:flex;flex-direction:column;gap:8px}
+.msg .mpart .byl{display:block;width:max-content;margin-bottom:3px}
+.msg .mtxt{white-space:pre-wrap}
+.chat .call.res .byl{display:block;width:max-content;margin:1px 0 3px}
+.chat .call.res[data-by]{max-height:none;overflow:visible}   /* an answer with a name is read whole */
 .msg .mfig{display:block;margin-top:4px;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
-.aline{flex:none;display:flex;align-items:center;gap:8px;min-height:28px;padding:3px 10px;border-top:1px solid var(--line);font-size:12px;color:var(--muted);background:var(--panel)}
+.aline{flex:none;display:flex;align-items:center;flex-wrap:wrap;gap:2px 8px;min-height:28px;padding:4px 10px;border-top:1px solid var(--line);font-size:12px;color:var(--muted);background:var(--panel)}
 .aline .sp{flex:1}
-.aline .afig{font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.aline .afig{font-variant-numeric:tabular-nums}
+.aline #agent-doing{white-space:nowrap}
 .aline .adot{width:7px;height:7px;border-radius:50% !important;background:var(--faint);flex:none}
 .aline[data-state=working] .adot{background:var(--accent);animation:apulse 1.2s ease-in-out infinite}
 .aline[data-state=working] #agent-doing{color:var(--ink)}
@@ -422,8 +431,7 @@ body{font-size:14px}
 @media (prefers-reduced-motion: reduce){.home .hrun[data-count="on"] .hrun-bar i{animation:none;width:0}}   /* the seconds are still counted in words */
 .home .prow .c-mode.run{color:var(--ok);font-weight:600}
 .home .hblock{flex:none;display:flex;align-items:baseline;gap:12px;height:44px;padding:14px 0 10px;border-top:1px solid var(--line)}   /* one rhythm for both headings */
-.home .hblock:first-of-type,.home .hrun + .hblock{border-top:0;padding-top:4px;height:30px}
-.home #hstart{display:block;height:auto;padding-bottom:16px}
+.home #hstart{display:block;height:auto;padding-bottom:6px}
 .home #hstart h2{margin-bottom:10px}
 .home .hbody{display:flex}
 .home .hbig{height:40px;min-width:168px;padding:0 20px;font-size:14px;font-weight:600;transition:transform .12s ease,box-shadow .12s ease}
@@ -736,7 +744,7 @@ details.adv .in{display:flex;flex-direction:column;gap:14px;padding-top:12px}
         <div id="perc-on">
           <!-- what the camera shows now, in free words; the things it names can go on the list -->
           <div class="pdesc" id="perc-desc">
-            <div class="pline"><span class="plab">The camera shows</span><span class="pby" id="perc-desc-by"></span><span class="sp"></span><button class="btn pmini" type="button" id="perc-describe">Describe</button></div>
+            <div class="pline"><span class="plab" id="perc-desc-lab">The camera shows</span><span class="pby" id="perc-desc-by"></span><span class="sp"></span><button class="btn pmini" type="button" id="perc-describe">Describe</button></div>
             <p id="perc-desc-txt"></p>
             <div class="words" id="perc-offers" aria-label="Things the description names: press one to add it to the list"></div>
           </div>
@@ -754,6 +762,7 @@ details.adv .in{display:flex;flex-direction:column;gap:14px;padding-top:12px}
           <!-- the picture the detector looked at, with what it found -->
           <div id="perc-res" hidden>
             <div class="pcv" id="perc-cvbox"><canvas id="perc-cv" aria-label="The picture the detector looked at, with what it found"></canvas></div>
+            <p class="pline" id="perc-by" hidden></p>
             <p class="psay" id="perc-say"></p>
             <p><button class="btn" type="button" id="perc-instead" hidden>Try with the project's detector</button></p>
             <ul class="pfound" id="perc-found"></ul>

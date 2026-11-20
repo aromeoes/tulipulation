@@ -330,3 +330,39 @@ Still to do with the app: run every changed path on DimOS (the list at run time,
 the tester with each detector, both describers, the panel in a browser), adapt the checks that used the old dialog
 and the old word field (`test_seeing.py`, `test_seeing_settings.py`, the first-paint check in `test_scene_quiet.py`,
 P1 and P2), write the checks and record the videos of the new stories, measure the tester's memory.
+
+## The Agent panel: status line, who answered, wallpaper (2026-11-20, written offline)
+
+Written while the owner used the app: checked on the stand-in Desktop and with recorded messages only. The two live
+checks in `tests/stories/test_chat_sees.py` (A10) are written and have not run yet.
+
+| What | Where | How it is checked |
+|---|---|---|
+| A line under the messages: what the agent does (thinking, a tool by its name, waiting for the arm), the turn's clock, the tokens so far; afterwards the turn's summary, also under the turn's last message; the session's total in the line's tooltip and after the second turn | `src/tulipulation/turns.py`, `agent_chat.py` (`chat_since` returns `status` and `ended`), `frontend/agent.js` | `test_turns.py`, `test_chat_entries.py`, `test_chat_panel.py` |
+| Stop (shown once a tool has been out for 8 s) makes waiting tools answer through `give_up`; a message sent while a turn hangs on a tool does the same first; while the arm moves the old rule stays (wait, or E-STOP) | `frontend/agent.js` | `test_chat_panel.py` |
+| The two answers to "What do you see?" stand under who answered: the model that described the picture, and "Perception module · detector + masks" | `src/tulipulation/answered.py`, `perception_tester.py`, `agent_chat.py`, `prompts.py`, `frontend/agent.js`, `frontend/perception.js` | `test_answered.py`, `test_chat_entries.py`, `test_camera_queue.py`, `test_chat_panel.py` |
+| A wallpaper of the Dimensional symbol behind the messages only | `frontend/assets/chat-wallpaper.svg` (made by `tools/wallpaper.py`), `frontend/index.html` | `test_chat_panel.py` |
+| No notice in the Agent panel in Camera only | `frontend/calibrate.js` | `test_chat_panel.py`, S7 |
+
+Where the token figures come from. DimOS's stock Agent publishes every reply of the model on its `agent` stream as
+a LangChain `AIMessage`; the provider's count of that one call rides on it as `usage_metadata` (`input_tokens`,
+`output_tokens`, `input_token_details.cache_read`), or on older replies as `response_metadata["token_usage"]`.
+`AgentChat` already listens to that stream and adds the counts up per turn; DimOS is not patched. A turn's figure
+is the sum over its calls, so the prompt (system notes, conversation, tool results) is counted once per call, as the
+provider bills it. Not included: models a tool calls by itself. `describe_picture` answered through the OpenAI key
+reports its own count in its result and is shown as "inside tools"; the local Moondream and the detectors use no
+tokens; DimOS's watch memory is not seen from the chat module and is not counted (the tooltip says so). A reply
+that carries no count is shown as "1 reply not counted", never guessed. No money is shown.
+
+Who answered. The names are read from the objects that ran (`config.model_name` of DimOS's Hugging Face models, the
+checkpoint of its YOLO-E models, else the class name) and spelled by family (`answered.readable`). The tools put
+them on the first line of their results ("Answered by: ..."); `AgentChat` takes them from there per turn. The agent
+is told to mark its two parts with "Picture:" and "Detector:" and to name no model; the chat module cuts the answer
+at those marks and the page draws each part under the name from the tools' results. A part whose tool gave no
+answer in the turn gets no name. DimOS's "yolo" masks are its YOLO-E box segmenter (`yoloe-11s-seg.pt`), so the
+simulated default reads "Perception module · OWLv2 + YOLOE".
+
+The wallpaper stays in place while the messages move (`background-attachment: scroll` on the scrolling area), as
+Telegram and WhatsApp do; the variant that moves with the messages (`local`) was tried and makes the marks slide
+under the text, which reads as noise. One tiled SVG of 132 by 92 px holds the supplied symbol twice, staggered,
+34 px wide, at 5 % of ink (4.5 % darker than the panel's white). Messages and tool blocks are solid.

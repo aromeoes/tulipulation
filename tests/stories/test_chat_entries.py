@@ -1,0 +1,99 @@
+"""The chat module's own bookkeeping, fed with real LangChain messages as DimOS's Agent publishes them (no run, no
+model, no cost): a turn's figures are the provider's, and the two answers to "What do you see?" are labelled with
+who answered in that turn, taken from the tools' results and not from the agent's words."""
+
+from __future__ import annotations
+
+from pathlib import Path
+import sys
+import threading
+from types import SimpleNamespace
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO / "src"))
+
+agent_chat = pytest.importorskip("tulipulation.agent_chat")
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage  # noqa: E402
+
+from tulipulation import answered, turns  # noqa: E402
+
+
+def chat():
+    """AgentChat as it is after its start, without a DimOS run around it."""
+    c = object.__new__(agent_chat.AgentChat)
+    c._lock, c._entries, c._idle, c._seen_idle = threading.Lock(), [], True, False
+    c._bodies, c._before_pick, c._held = {}, {}, None
+    c._look_for, c._told = ["power bank", "red box"], ["power bank", "red box"]
+    c._turns, c._ended, c._by = turns.Turns(), [], {"description": None, "detection": None}
+    sent: list[str] = []
+    object.__setattr__(c, "human_input", SimpleNamespace(publish=sent.append))
+    object.__setattr__(c, "body_poses", SimpleNamespace(transport=None))
+    object.__setattr__(c, "config", SimpleNamespace(objects=[], look_for=["power bank", "red box"]))
+    return c, sent
+
+
+def usage(n_in: int, n_out: int, cached: int = 0) -> dict:
+    return {"input_tokens": n_in, "output_tokens": n_out, "total_tokens": n_in + n_out, "input_token_details": {"cache_read": cached}}
+
+
+def ask_what_it_sees(c, described_by: str | None, description: str, tail: str = "") -> None:
+    agent_chat.AgentChat.say(c, "What do you see?")
+    c._on_message(HumanMessage(content="What do you see?"))
+    c._on_message(AIMessage(content="", tool_calls=[{"id": "c1", "name": "detect", "args": {"prompts": ["power bank", "red box"]}}, {"id": "c2", "name": "describe_picture", "args": {}}], usage_metadata=usage(3412, 58, 3200)))
+    c._on_message(ToolMessage(content=answered.signed("Perception module · Moondream + EdgeTAM", "Detected 2 object(s):\n  - power bank (object_id='a637')\n  - red box (object_id='ca7b')"), name="detect", tool_call_id="c1"))
+    c._on_message(ToolMessage(content=answered.signed(described_by, description) + tail, name="describe_picture", tool_call_id="c2"))
+    c._on_message(AIMessage(content="Picture: a power adapter and a red case on a desk.\n\nDetector: it found 1 power bank and 1 red box.", usage_metadata=usage(3790, 74, 3584)))
+    c._on_idle(True)
+
+
+def test_the_two_parts_carry_who_answered_and_the_turn_carries_the_providers_figures():
+    c, sent = chat()
+    ask_what_it_sees(c, "Moondream", "A black power adapter and a red rectangular case on a white desk.")
+    assert sent == ["What do you see?"]
+    said = agent_chat.AgentChat.chat_since(c, 0)
+    by_kind = {(e["kind"], e.get("tool")): e for e in said["entries"]}
+    detect, describe = by_kind[("result", "detect")], by_kind[("result", "describe_picture")]
+    assert detect["by"] == "Perception module · Moondream + EdgeTAM" and detect["counted"] == "1 power bank, 1 red box" and detect["text"].startswith("Detected 2 object(s)")
+    assert describe["by"] == "Moondream" and describe["text"] == "A black power adapter and a red rectangular case on a white desk."
+    answer = [e for e in said["entries"] if e["kind"] == "ai"][-1]
+    assert answer["parts"] == [
+        {"kind": "description", "by": "Moondream", "text": "a power adapter and a red case on a desk."},
+        {"kind": "detection", "by": "Perception module · Moondream + EdgeTAM", "text": "it found 1 power bank and 1 red box."},
+    ], answer
+    # the figures of the turn: the sums of what the two replies of the model reported
+    assert answer["usage"] == {"in": 3790, "out": 74, "cached": 3584} and answer["turn"] == 1
+    ended = said["ended"][-1]
+    assert (ended["in"], ended["out"], ended["cached"], ended["model_calls"], ended["tools"]) == (3412 + 3790, 58 + 74, 3200 + 3584, 2, 2), ended
+    assert said["status"]["working"] is False and said["status"]["last"] == ended and said["idle"] is True
+
+
+def test_when_the_fallback_answers_the_label_is_the_fallbacks_and_its_tokens_are_counted_apart():
+    c, _ = chat()
+    ask_what_it_sees(c, "Moondream", "A desk.")
+    ask_what_it_sees(c, "gpt-4o", "A white desk with a red case.", tail=" [tokens in=812 out=64]")
+    said = agent_chat.AgentChat.chat_since(c, 0)
+    answers = [e for e in said["entries"] if e["kind"] == "ai"]
+    assert [a["parts"][0]["by"] for a in answers] == ["Moondream", "gpt-4o"], "the label did not follow the model that answered"
+    second = [e for e in said["entries"] if e["kind"] == "result" and e["tool"] == "describe_picture"][-1]
+    assert second["by"] == "gpt-4o" and second["text"] == "A white desk with a red case.", second
+    assert said["ended"][-1]["tools_in"] == 812 and said["ended"][-1]["tools_out"] == 64 and said["ended"][0]["tools_in"] == 0
+    assert said["status"]["session"]["turns"] == 2
+
+
+def test_no_description_in_the_turn_leaves_that_part_without_a_name():
+    c, _ = chat()
+    ask_what_it_sees(c, "Moondream", "A desk.")
+    # the next turn: describe_picture has no answer; the name of the turn before is not carried over
+    ask_what_it_sees(c, None, "No description: Neither can answer: the local model cannot run here and this project has no API key.")
+    answer = [e for e in agent_chat.AgentChat.chat_since(c, 0)["entries"] if e["kind"] == "ai"][-1]
+    assert answer["parts"][0]["by"] is None and answer["parts"][1]["by"] == "Perception module · Moondream + EdgeTAM", answer["parts"]
+
+
+def test_the_prompt_tells_the_agent_to_mark_the_parts_and_name_no_model():
+    from tulipulation import prompts
+
+    assert '"Picture:"' in prompts.TWO_ANSWERS and '"Detector:"' in prompts.TWO_ANSWERS and "Never write the name of a model yourself" in " ".join(prompts.TWO_ANSWERS.split())
+    for name in ("Moondream", "OWL", "YOLO", "EdgeTAM", "gpt-"):
+        assert name not in prompts.TWO_ANSWERS, f"the prompt names a model: {name}"

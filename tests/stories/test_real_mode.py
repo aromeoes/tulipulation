@@ -303,7 +303,8 @@ def test_S7_camera_only_runs_the_real_camera_with_no_arm(page, dimos):
         point(page, "#band", 3.5, "CAMERA ONLY: no arm is connected")
         point(page, '#dock .panel[data-id="cam0"]', 3.5, "the real camera's picture")
         point(page, "#tele-note", 3.0, "the keys move only the drawn arm")
-        assert "No arm is connected" in page.js("document.getElementById('calib-need-txt').textContent")
+        # no notice in the Agent panel in this mode: the band says it, and the agent says it when asked
+        assert page.js("document.getElementById('calib-need').hidden"), "the Agent panel shows a notice in Camera only"
         # the frustum is drawn from the mount (DimOS's tf for the camera's frame), and follows the drawn arm
         assert shown["rig"], "no camera frustum in the 3D view"
         drawn = "(() => { const r = tulip.world().views[0].rig; return {at: r.getWorldPosition(r.position.clone()).toArray(), on_hand: r.quaternion.toArray()} })()"

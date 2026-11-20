@@ -71,19 +71,30 @@
   function takeStatus(r) {
     status = r.status || null; statusAt = performance.now();
     // every finished turn's figures also go under that turn's last message, so that earlier turns can be compared
+    var chat = $('chat'), atEnd = chat.scrollHeight - chat.scrollTop - chat.clientHeight < 60;
     (r.ended || []).forEach(function (t) { if (summed[t.n] || !turnMsg[t.n]) return; summed[t.n] = true; var f = el('span', 'mfig', turnSay(t)); f.dataset.turn = t.n; turnMsg[t.n].appendChild(f); });
     drawLine();
+    if (atEnd) chat.scrollTop = 1e6;   // the line under the chat takes room: the newest message stays in view
   }
   $('agent-stop').addEventListener('click', giveUp);
   /* Stop waiting: tools that have not answered answer "stopped by the person" and the turn ends. It does not halt the arm. */
   function giveUp() { return tulip.mods().tester ? rpc('tester', 'give_up').catch(function () {}) : Promise.resolve(); }
   function show(e) {
     if (e.kind === 'human') say('me', e.text);
-    else if (e.kind === 'ai') { var m = say('ai', e.text); if (e.turn) turnMsg[e.turn] = m; }
+    else if (e.kind === 'ai') {
+      var m = say('ai', e.parts ? '' : e.text); if (e.turn) turnMsg[e.turn] = m;
+      // the two answers to "What do you see?": each part under the name of what answered it in this turn, as the
+      // tools' results said it (the agent does not write these names)
+      if (e.parts) { m.classList.add('two'); e.parts.forEach(function (p) { var part = el('div', 'mpart'); part.dataset.kind = p.kind; if (p.kind !== 'text') part.appendChild(tulip.byLabel(p.by, p.kind)); part.appendChild(el('span', 'mtxt', p.text)); m.appendChild(part); }); }
+    }
     else if (e.kind === 'call') { calls.push(e.tool); say('call', e.tool + '(' + fmtArgs(e.args) + ')', { tool: e.tool }); }
-    else if (e.kind === 'result') { var r = say('result', '→ ' + (e.text.length > 600 ? e.text.slice(0, 600) + '…' : e.text), { tool: e.tool || '' }); if (e.failed || /^Error running tool/.test(e.text)) { r.classList.add('bad'); r.dataset.failed = '1'; } }
+    else if (e.kind === 'result') {
+      var r = say('result', '→ ' + (e.text.length > 600 ? e.text.slice(0, 600) + '…' : e.text), { tool: e.tool || '' }); if (e.failed || /^Error running tool/.test(e.text)) { r.classList.add('bad'); r.dataset.failed = '1'; }
+      if (e.by) { r.dataset.by = e.by; r.insertBefore(tulip.byLabel(e.by, e.kind_of), r.firstChild); }   // who gave this answer
+    }
     // what really happened, looked up by the app after a pick or a place (not something the agent said)
     else if (e.kind === 'check') { var c = say('result', (e.ok ? '✓ ' : '✗ ') + e.text, { tool: e.tool || '', check: e.ok ? 'ok' : 'bad' }); c.classList.add('check'); c.classList.add(e.ok ? 'good' : 'bad'); }
+    $('chat').scrollTop = 1e6;   // after the labels and parts are in: the newest stays in view
   }
   function poll(mine) {
     if (mine !== run || !tulip.mods().agent) return;

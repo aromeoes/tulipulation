@@ -21,6 +21,7 @@ REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "src"))
 
 pt = pytest.importorskip("tulipulation.perception_tester")
+from tulipulation import answered  # noqa: E402
 from dimos.msgs.sensor_msgs.Image import Image, ImageFormat  # noqa: E402
 
 
@@ -30,6 +31,7 @@ class Model:
     def __init__(self, takes: float = 0.15) -> None:
         self.takes, self.inside, self.most_inside, self.calls, self.threads, self.hang = takes, 0, 0, [], set(), threading.Event()
         self._count = threading.Lock()
+        self.config = SimpleNamespace(model_name="vikhyatk/moondream2")     # as DimOS's Moondream keeps its model id
 
     def _enter(self, what: str) -> None:
         with self._count:
@@ -115,8 +117,12 @@ def test_detect_and_describe_picture_called_at_the_same_time_both_answer():
     m = module(model)
     try:
         detected, described = together(lambda: m.detect(["power bank", "red box"]), lambda: m.describe_picture())
+        # each answer says who gave it, read from the model that ran: the module with its detector (no masks here), and
+        # the model that described
+        assert answered.unsigned(detected)[0] == "Perception module · Moondream" and answered.unsigned(described)[0] == "Moondream", (detected, described)
+        detected, described = answered.unsigned(detected)[1], answered.unsigned(described)[1]
         assert detected.startswith("Detected 2 object(s)") and "power bank" in detected and "red box" in detected, detected
-        assert described.startswith("a red box and a power bank") and "described by Moondream, the project's own detector" in described, described
+        assert described == "a red box and a power bank on a white desk", described
         # one at a time, on one thread: the model was never entered twice, and never from two threads
         assert model.most_inside == 1 and model.threads == {"camera-one-at-a-time"}, (model.most_inside, model.threads)
         assert sorted(model.calls) == ["detect power bank", "detect red box", "query", "query"]
@@ -129,7 +135,7 @@ def test_detect_twice_at_once_and_a_panel_try_while_the_agent_looks():
     m = module(model)
     try:
         first, second = together(lambda: m.detect(["mug"]), lambda: m.detect(["tape"]))
-        assert first.startswith("Detected 1") and second.startswith("Detected 1"), (first, second)
+        assert answered.unsigned(first)[1].startswith("Detected 1") and answered.unsigned(second)[1].startswith("Detected 1"), (first, second)
         # the panel's try while the agent's detect runs: it waits its turn, says what it waits for, and answers
         model.takes = 0.4
         agent = threading.Thread(target=lambda: m.detect(["mug"]), daemon=True)
@@ -178,7 +184,7 @@ def test_a_look_that_gets_no_answer_says_so_in_its_time_instead_of_hanging(monke
         model.hang.clear()
         time.sleep(0.5)
         monkeypatch.setitem(pt.WAIT_S, "detect", 5.0)
-        assert m.detect(["mug"]).startswith("Detected 1"), "the camera did not recover"
+        assert answered.unsigned(m.detect(["mug"]))[1].startswith("Detected 1"), "the camera did not recover"
     finally:
         model.hang.clear()
         m._camera.stop()
@@ -201,7 +207,7 @@ def test_the_person_can_make_a_waiting_turn_stop():
         assert sorted(answers) == ["No description: Stopped by the person before the camera answered.", "No detection: Stopped by the person before the camera answered."], answers
         model.hang.clear()
         time.sleep(0.3)
-        assert m.detect(["mug"]).startswith("Detected 1"), "after a stop the next look works"
+        assert answered.unsigned(m.detect(["mug"]))[1].startswith("Detected 1"), "after a stop the next look works"
     finally:
         model.hang.clear()
         m._camera.stop()

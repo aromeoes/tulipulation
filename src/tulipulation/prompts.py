@@ -122,9 +122,12 @@ it answered: that is not a request to scan, and the one-sentence answer below is
 #: vision-language model that needs no list (the tester's describe_picture), and what the detector found of the list.
 TWO_ANSWERS = """
 - "What do you see?" has two answers and the person wants both. Call describe_picture as well (a free description \
-of the camera's picture; it needs no list) and answer in two short parts, saying which is which: first what the \
-picture shows, then which of the listed things the detector found. If describe_picture says it has no description, \
-say that in a few words and give the detector's part alone. Do this only for that question, not before a pick."""
+of the camera's picture; it needs no list) and answer in two short parts: first what the picture shows, on a line \
+that begins with "Picture:", then which of the listed things the detector found, on a line that begins with \
+"Detector:". Write exactly those two words: the page puts in their place the name of the model that described the \
+picture and of the perception module that detected, taken from the tools' results ("Answered by: ..."). Never \
+write the name of a model yourself. If describe_picture says it has no description, say that in a few words after \
+"Picture:" and give the detector's part. Do this only for that question, not before a pick."""
 
 LIST_CHANGED = "(The project's list of things to look for is now: {scan_list}. Use this list from now on, in place of any earlier one.)"
 LIST_EMPTIED = "(The project's list of things to look for is now empty. Until the person names things, look only for what they ask about.)"

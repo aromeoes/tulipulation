@@ -41,7 +41,7 @@ from dimos.core.core import rpc
 from dimos.msgs.sensor_msgs.Image import Image, ImageFormat
 from dimos.perception.experimental.object_scene_registration import ObjectSceneRegistrationConfig
 from dimos.perception.experimental.object_scene_registration import ObjectSceneRegistrationModule as StockSceneRegistration
-from tulipulation import seeing
+from tulipulation import answered, seeing
 
 #: What the local model is asked for a free description, and for words to put on the list.
 DESCRIBE = "Describe what is in this picture in two or three sentences: the things on the table or desk, their colours, and where they are."
@@ -334,9 +334,15 @@ class ObjectSceneRegistrationModule(StockSceneRegistration):
             detect(["cup"])
         """
         try:
-            return self._camera.ask("detect", lambda: self._stock_detect(prompts), WAIT_S["detect"])
+            # the answer says who gave it, read from the models as they run now (answered.py)
+            return self._camera.ask("detect", lambda: answered.signed(self._by(), self._stock_detect(prompts)), WAIT_S["detect"])
         except CameraBusy as busy:
             return f"No detection: {busy}"
+
+    def _by(self, detector: Any = None, segmenter: Any = "project") -> str:
+        """The label of a detection made now: the perception module and the models it runs."""
+        return answered.detected_by(detector if detector is not None else (self._detector if self._detector is not None else self._detector_backend),
+                                    self._segmenter if segmenter == "project" else segmenter)
 
     def _stock_detect(self, prompts: list[str]) -> str:
         return StockSceneRegistration.detect(self, prompts)
@@ -400,7 +406,7 @@ class ObjectSceneRegistrationModule(StockSceneRegistration):
             return f"No description: {said['error']}"
         # a description that cost tokens of its own (the OpenAI path) says how many: the chat adds them to the turn
         tokens = said.get("tokens")
-        return f"{said.get('answer', '')} (described by {said.get('by')})" + (f" [tokens in={tokens['in']} out={tokens['out']}]" if tokens else "")
+        return answered.signed(said.get("by"), str(said.get("answer", ""))) + (f" [tokens in={tokens['in']} out={tokens['out']}]" if tokens else "")
 
     @rpc
     def tried(self, job: int) -> dict[str, Any]:
@@ -418,7 +424,7 @@ class ObjectSceneRegistrationModule(StockSceneRegistration):
         return {
             "detectors": list(seeing.PRESETS), "project": {k: _plain_value(v) for k, v in project.items()}, "describe_with": self.config.describe_with,
             "describes_with_its_own": project["detector_backend"] == "moondream",
-            "extra": self._extra.get("key"), "gpu": self._gpu(), "has_key": bool(os.environ.get("OPENAI_API_KEY")), "local_failed": self._local_failed,
+            "by": self._by(), "extra": self._extra.get("key"), "gpu": self._gpu(), "has_key": bool(os.environ.get("OPENAI_API_KEY")), "local_failed": self._local_failed,
             "has_picture": self._latest_aligned_frames is not None, "knows_pose": bool(self.config.knows_pose), "idle_unload_s": self.config.idle_unload_s,
             "camera": self._camera.state(), "wait_s": dict(WAIT_S),
         }
@@ -542,6 +548,7 @@ class ObjectSceneRegistrationModule(StockSceneRegistration):
         out.sort(key=lambda e: -e["confidence"])
         return {
             "words": words, "found": out, "nothing": not out, "picture": picture, **times,
+            "by": self._by(detector, segmenter),   # who answered: the module and the models this try ran
             "detector": backend, "segmenter": masks if (segmenter is not None or (backend == "yoloe" and masks == "yolo")) else "none",
             "threshold": None if backend == "moondream" else wanted.get("detector_confidence"),
             "fixed_confidence": backend == "moondream",   # Moondream gives no score: every box says 1.0
@@ -677,8 +684,8 @@ class ObjectSceneRegistrationModule(StockSceneRegistration):
             with self._processing_lock:
                 answer = str(self._detector.query(color, question or DESCRIBE)).strip()
                 names = str(self._detector.query(color, NAME_THINGS)).strip()
-            return {"answer": answer, "offers": words_from(names), "by": "Moondream, the project's own detector (DimOS's local model, already in memory)", "who": "local",
-                    "why": "the project's own model", "picture": picture, "describe_ms": round((time.time() - began) * 1000), "gpu": self._gpu()}
+            return {"answer": answer, "offers": words_from(names), "by": answered.described_by(self._detector), "model": answered.model_id(self._detector),
+                    "how": "the project's own detector, already in memory", "who": "local", "why": "the project's own model", "picture": picture, "describe_ms": round((time.time() - began) * 1000), "gpu": self._gpu()}
         # one extra model at a time: a detector held from a try makes room first
         if self._extra and not str(self._extra.get("key", "")).startswith("moondream"):
             self._unload()
@@ -694,7 +701,8 @@ class ObjectSceneRegistrationModule(StockSceneRegistration):
                 began = time.time()
                 answer = str(held["detector"].query(color, question or DESCRIBE)).strip()
                 names = str(held["detector"].query(color, NAME_THINGS)).strip()
-                return {"answer": answer, "offers": words_from(names), "by": "Moondream, DimOS's local model", "who": "local", "why": why, "picture": picture,
+                return {"answer": answer, "offers": words_from(names), "by": answered.described_by(held["detector"]), "model": answered.model_id(held["detector"]),
+                        "how": "DimOS's local model", "who": "local", "why": why, "picture": picture,
                         "describe_ms": round((time.time() - began) * 1000), "gpu": self._gpu()}
             except Exception as error:
                 self._local_failed, self._local_failed_at = self._plain(error), time.time()
@@ -712,7 +720,7 @@ class ObjectSceneRegistrationModule(StockSceneRegistration):
                     why = f"Neither can answer. The local model could not run: {reason} And this project has no API key."
         if who == "openai":
             answer, names, took, model, tokens = self._describe_openai(job, color, question)
-            return {"answer": answer, "offers": words_from(names), "by": f"{model} through the project's OpenAI key", "who": "openai", "why": why, "picture": picture, "describe_ms": took, "gpu": self._gpu(), "tokens": tokens}
+            return {"answer": answer, "offers": words_from(names), "by": answered.described_by(model), "model": model, "how": "through the project's OpenAI key", "who": "openai", "why": why, "picture": picture, "describe_ms": took, "gpu": self._gpu(), "tokens": tokens}
         return {"error": why, "who": None, "picture": picture, "gpu": gpu}
 
     def _describe_openai(self, job: int | None, color: Image, question: str) -> tuple[str, str, int, str, dict[str, int] | None]:

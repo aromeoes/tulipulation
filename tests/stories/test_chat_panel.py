@@ -21,13 +21,16 @@ AGENT = [
 SESSION = {"in": 0, "out": 0, "cached": 0, "model_calls": 0, "unknown_calls": 0, "tools": 0, "tools_in": 0, "tools_out": 0, "turns": 0}
 # one finished turn, with the figures of test_turns.py (three replies of the model: 3412+3688+3790 in, 58+21+74 out)
 TURN = {"n": 1, "seconds": 6.5, "in": 10890, "out": 153, "cached": 10112, "model_calls": 3, "unknown_calls": 0, "tools": 3, "failed_tools": 0, "tools_in": 0, "tools_out": 0}
+# who answered, as the module's results name them (answered.py)
+BY_DESCRIPTION, BY_DETECTION = "Moondream", "Perception module · Moondream + EdgeTAM"
 TALK = [
     {"n": 0, "kind": "human", "text": "What do you see?"},
     {"n": 1, "kind": "call", "text": "detect", "tool": "detect", "args": {"prompts": ["power bank", "red box"]}},
     {"n": 2, "kind": "call", "text": "describe_picture", "tool": "describe_picture", "args": {}},
-    {"n": 3, "kind": "result", "text": "Detected 2 object(s):\n  - power bank (object_id='a637')\n  - red box (object_id='ca7b')", "tool": "detect"},
-    {"n": 4, "kind": "result", "text": "The items on the table include a black power adapter, a red rectangular case and a black device with a USB port. (described by Moondream, the project's own detector)", "tool": "describe_picture"},
-    {"n": 5, "kind": "ai", "text": "Picture: a black power adapter, a red rectangular case and several black devices on a white desk.\n\nDetector: it found 1 power bank and 1 red box.", "usage": {"in": 3790, "out": 74, "cached": 3584}, "turn": 1},
+    {"n": 3, "kind": "result", "text": "Detected 2 object(s):\n  - power bank (object_id='a637')\n  - red box (object_id='ca7b')", "tool": "detect", "by": BY_DETECTION, "kind_of": "detection", "counted": "1 power bank, 1 red box"},
+    {"n": 4, "kind": "result", "text": "The items on the table include a black power adapter, a red rectangular case and a black device with a USB port.", "tool": "describe_picture", "by": BY_DESCRIPTION, "kind_of": "description"},
+    {"n": 5, "kind": "ai", "text": "Picture: a black power adapter, a red rectangular case and several black devices on a white desk.\n\nDetector: it found 1 power bank and 1 red box.", "usage": {"in": 3790, "out": 74, "cached": 3584}, "turn": 1,
+     "parts": [{"kind": "description", "by": BY_DESCRIPTION, "text": "a black power adapter, a red rectangular case and several black devices on a white desk."}, {"kind": "detection", "by": BY_DETECTION, "text": "it found 1 power bank and 1 red box."}]},
 ]
 
 
@@ -64,9 +67,19 @@ def test_a_finished_turn_shows_the_providers_figures_under_the_chat_and_under_it
         assert said["figures"] == "6.5 s · 10,890 in (10,112 cached) / 153 out tokens · 3 tool calls", said["figures"]
         assert "10,890 in, 153 out" in said["title"] and "11,043 tokens in 1 turn" in said["title"] and "Counted by the model provider" in said["title"], said["title"]
         assert "$" not in said["figures"] + said["title"] and "USD" not in said["title"], "no money is shown"
+        # the two parts of the answer stand under who answered them, as the tools' results named them: the words the
+        # agent wrote in their place ("Picture:", "Detector:") are not shown, and the tools' own blocks say the same names
+        parts = page.js("[...document.querySelectorAll('#chat .msg.ai .mpart')].map(p => [p.dataset.kind, p.querySelector('.byl').textContent, p.querySelector('.mtxt').textContent])")
+        assert parts == [["description", BY_DESCRIPTION, "a black power adapter, a red rectangular case and several black devices on a white desk."], ["detection", BY_DETECTION, "it found 1 power bank and 1 red box."]], parts
+        said_text = page.js("document.querySelector('#chat .msg.ai').textContent")
+        assert "Picture:" not in said_text and "Detector:" not in said_text, said_text
+        results = page.js("[...document.querySelectorAll('#chat .call.res')].map(r => [r.dataset.tool, r.dataset.by, r.querySelector('.byl') && r.querySelector('.byl').textContent])")
+        assert results == [["detect", BY_DETECTION, BY_DETECTION], ["describe_picture", BY_DESCRIPTION, BY_DESCRIPTION]], results
         # the same figures stay under the turn's last message
         under = page.js("[...document.querySelectorAll('#chat .msg.ai .mfig')].map(f => f.textContent)")
         assert under == [said["figures"]], under
+        # the newest message is in view (the line under the chat took its room after the messages were drawn)
+        assert page.js("(() => { const c = document.getElementById('chat'); return c.scrollHeight - c.scrollTop - c.clientHeight })()") < 4, "the chat is not at its end"
         page.shot(SHOTS / "chat-short.png")
         # maximised: the same line, the wallpaper behind the messages only
         page.click('#dock .panel[data-id="agent"] [data-act="max"]')

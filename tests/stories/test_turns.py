@@ -36,7 +36,7 @@ def test_the_figures_of_a_turn_are_what_the_provider_reported():
     assert on_tools["turn"]["in"] == 3412 and on_tools["turn"]["out"] == 58, "the tokens so far are shown while it works"
     t.tool_result(104.2, "c1", "detect", "Detected 2 object(s)", False)
     assert t.state(104.5)["doing"]["tool"] == "describe_picture" and t.state(104.5)["doing"]["more"] == 0
-    t.tool_result(105.0, "c2", "describe_picture", "A desk. (described by Moondream, the project's own detector)", False)
+    t.tool_result(105.0, "c2", "describe_picture", "A desk.", False)
     assert t.state(105.2)["doing"]["what"] == "thinking"
     t.reply(105.6, turns.usage_of(SECOND), [("c3", "seen_things")])
     t.tool_result(105.7, "c3", "seen_things", "In the picture: 1 red box.", False)
@@ -64,7 +64,7 @@ def test_a_model_called_inside_a_tool_is_counted_only_when_the_tool_reports_it()
     t = turns.Turns()
     t.human(0.0)
     t.reply(1.0, turns.usage_of(FIRST), [("c1", "describe_picture")])
-    t.tool_result(4.0, "c1", "describe_picture", "A desk with a red box. (described by gpt-4o through the project's OpenAI key) [tokens in=812 out=64]", False)
+    t.tool_result(4.0, "c1", "describe_picture", "A desk with a red box. [tokens in=812 out=64]", False)
     t.reply(5.0, turns.usage_of(ANSWER), [])
     summary = t.idle(5.1, True)
     assert summary["tools_in"] == 812 and summary["tools_out"] == 64 and summary["in"] == 3412 + 3790, summary
