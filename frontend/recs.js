@@ -17,7 +17,13 @@
   /* ───────── recording ───────── */
   function recUI(on) {
     var app = $('app'); if (on) app.dataset.rec = '1'; else delete app.dataset.rec;
-    $('rec').classList.toggle('on', on); $('rec-txt').textContent = on ? 'Finish episode' : 'Record episode'; if (!on) $('rec-time').textContent = '0:00'; C.band();
+    $('rec').classList.toggle('on', on); $('rec-txt').textContent = on ? 'Finish episode' : 'Record episode'; if (!on) { $('rec-time').textContent = '0:00'; $('rec-time').classList.remove('near'); } C.band();
+  }
+  // the episode's clock; near the session limit it also says how long the episode can still go on
+  function recClock() {
+    var r = C.recording, t = C.fmt((performance.now() - r.t0) / 1000);
+    if (r.warned && r.endsAt) t += ' · ends in ' + C.fmt(Math.max(0, (r.endsAt - performance.now()) / 1000));
+    $('rec-time').textContent = t; $('rec-time').classList.toggle('near', !!r.warned);
   }
   function startRec() {
     if (!C.launched || C.replay || C.recording || C.estop) return;
@@ -28,13 +34,13 @@
       if (!st || st.state !== 'recording') throw new Error('the episode monitor did not start (' + (st && st.state) + ')');
       C.recording = { start: st.ts, t0: performance.now(), name: 'Episode ' + (countFor(curTask().id) + 1), task: curTask() };
       recUI(true);
-      recTimer = setInterval(function () { if (C.recording) $('rec-time').textContent = C.fmt((performance.now() - C.recording.t0) / 1000); }, 250);
+      recTimer = setInterval(function () { if (C.recording) recClock(); }, 250);
     }).catch(function (e) { $('rec').disabled = false; C.notify('Recording', 'Could not start the episode: ' + e.message); });
   }
-  function finishRec() {
+  function finishRec(endedAt) {
     var r = C.recording; if (!r || pending) return;
     clearInterval(recTimer);
-    var end = Date.now() / 1000, thumb = '';
+    var end = typeof endedAt === 'number' ? endedAt : Date.now() / 1000, thumb = '';
     try { thumb = $('camcv0').toDataURL('image/jpeg', 0.8); } catch (e) {}
     pending = { rec: r, end: end };
     $('save-name').value = r.name; $('save-note').value = ''; $('save-thumb').src = thumb;
@@ -43,6 +49,7 @@
     pathFor(r.name); $('save').hidden = false; $('save-name').focus(); $('save-name').select();
     api.post('recording/preview', { start: r.start, end: end }).then(function (info) {
       if (!pending) return; pending.info = info;
+      if (info.end && info.end < pending.end) pending.end = info.end;   // it was ended at the session limit
       $('sv-dur').textContent = info.duration.toFixed(1) + ' s'; $('sv-size').textContent = C.mb(info.bytes);
       $('sv-streams').innerHTML = '';
       info.streams.forEach(function (s) { var tr = document.createElement('tr'); tr.dataset.stream = s.name; [s.name, s.type, s.rate + ' Hz', s.count.toLocaleString('en-US')].forEach(function (c) { tr.appendChild(el('td', '', c)); }); $('sv-streams').appendChild(tr); });
@@ -216,7 +223,7 @@
     rpc('episodes', 'get_status').then(function (st) {
       if (st.state === 'recording' && !C.recording) {
         C.recording = { start: st.ts, t0: performance.now() - Math.max(0, Date.now() / 1000 - st.ts) * 1000, name: 'Episode ' + (countFor(curTask().id) + 1), task: curTask(), external: true };
-        recUI(true); recTimer = setInterval(function () { if (C.recording) $('rec-time').textContent = C.fmt((performance.now() - C.recording.t0) / 1000); }, 250);
+        recUI(true); recTimer = setInterval(function () { if (C.recording) recClock(); }, 250);
       } else if (st.state === 'idle' && C.recording) {   // ended on the headset
         var r = C.recording; endRecording();
         if (st.last_event === 'save' && C.proj.headset && r.external && !r.reloaded) api.post('projects/' + C.proj.id + '/episodes', { task_id: r.task.id, name: r.name, note: 'recorded from the headset', start: r.start, end: st.ts }).then(load).catch(function (e) { C.notify('Recording', 'Could not save the headset episode: ' + e.message); });
@@ -225,6 +232,30 @@
     }).catch(function () {});
   }
   setInterval(follow, 1000);
+
+  /* the recorder's session has a ceiling (a setting of the app, 10 GB unless changed). Between episodes the server keeps
+     only the last minutes, so the ceiling is what one episode may take: the page says so before the episode gets there,
+     and when it does the episode is ended and offered for saving (nothing of it is lost; it just cannot go on). */
+  var gb = function (bytes) { return (bytes / 1e9).toFixed(bytes < 1e10 ? 1 : 0) + ' GB'; };
+  function watchSession() {
+    if (!C.launched || !C.proj || !C.recording) return;
+    api.get('session').then(function (s) {
+      var e = s.episode, r = C.recording;
+      tulip.session = s;
+      if (!e || !r || Math.abs(e.start - r.start) > 1.5) return;
+      if (e.capped && !pending) {
+        C.notify('Recording', 'This episode reached the largest size a session holds (' + gb(s.episode_bytes) + ' of the ' + gb(s.limit_bytes) + ' limit) and was ended there. Save it or discard it.');
+        finishRec(e.end);
+      } else if (e.warn && !pending && r.warned) {
+        if (e.seconds_left != null) r.endsAt = performance.now() + e.seconds_left * 1000;
+      } else if (e.warn && !r.warned && !pending) {
+        r.warned = true; if (e.seconds_left != null) r.endsAt = performance.now() + e.seconds_left * 1000;
+        var left = e.seconds_left == null ? '' : ' in about ' + (e.seconds_left >= 90 ? Math.round(e.seconds_left / 60) + ' minutes' : Math.max(5, Math.round(e.seconds_left / 5) * 5) + ' seconds');
+        C.notify('Recording', 'This episode is getting large. A session holds ' + gb(s.limit_bytes) + ': at ' + gb(s.episode_bytes) + left + ' the episode is ended and you are asked to save it. Finish it before then to choose its end yourself.');
+      }
+    }).catch(function () {});
+  }
+  setInterval(watchSession, 3000);
   tulip.saveEpisode = save;
   tulip.renderRecs = render; tulip.loadEpisodes = load; tulip.episodes = function () { return episodes; };
   tulip.onProject = (tulip.onProject || []).concat([function () { if (rp) stopReplay(); if (C.recording) endRecording(); load(); }]);

@@ -22,6 +22,7 @@ import urllib.request
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import browser as _browser  # noqa: E402
 from browser import Browser, Page  # noqa: E402
 
 # Recording (tests/record/run.py sets TULIP_RECORD to a folder): the checks tell the screencast which story is on screen.
@@ -52,7 +53,109 @@ SCREENS = REPO / "docs" / "screens"
 PROJECT_NAME = "Story bench"
 
 
+# ───────── whose run it is ─────────
+# The app is used by people on this machine while checks exist. A check (or a tool built on these helpers) never
+# starts, stops, switches or records on a run it did not launch itself: every launch it makes carries TOKEN, the
+# app's server ties the token to the run that starts (server/owner.py) and says whose the running run is
+# (`GET api/run`). A run without this token is a person's, whatever its kind: simulated, camera only, mock or
+# real. Then nothing is touched and the whole session ends at once.
+#
+# The token is new for every test session and every tool run. A shell that runs tools and checks one after the
+# other on purpose (a measurement, then a check on the same run) exports TULIP_CHECKS_TOKEN to both.
+TOKEN = os.environ.get("TULIP_CHECKS_TOKEN") or f"checks-{os.getpid()}-{os.urandom(6).hex()}"
+UNDER_PYTEST = False
+_whose_cache: tuple[float, dict] | None = None
+
+
+def pytest_configure(config) -> None:
+    global UNDER_PYTEST
+    UNDER_PYTEST = True
+
+
+class InUse(SystemExit):
+    """Outside pytest: the tool ends, with the reason."""
+
+
+def in_use(why: str) -> None:
+    """End everything now: someone else is using the app."""
+    message = f"The app is in use by someone else: {why}. Nothing was started, stopped or changed. Run the checks when no project is running, or when the running one was launched by them."
+    if UNDER_PYTEST:
+        pytest.exit(message, returncode=3)
+    raise InUse(message)
+
+
+def whose(fresh: bool = False) -> dict:
+    """The run that is up, as the app's server says it: {running, starting, run_id, launched_by}.
+
+    When the server cannot say (an older server, or it is down) a run that exists counts as not ours."""
+    global _whose_cache
+    if not fresh and _whose_cache is not None and time.time() - _whose_cache[0] < 1.0:
+        return _whose_cache[1]
+    try:
+        said = _send("GET", "apps/tulipulation/api/run", None, 15)
+        if not isinstance(said, dict) or "running" not in said:
+            raise RuntimeError("no answer")
+    except Exception as error:
+        try:
+            active = _send("GET", "gateways/dimos/active", None, 15)
+        except Exception:
+            active = {"running": True}   # nothing answers: assume the worst
+        up = bool(active.get("running")) or (active.get("launch") or {}).get("phase") == "starting"
+        said = {"running": up, "starting": False, "run_id": active.get("runId"), "launched_by": None, "unknown": str(error)[:120]}
+    _whose_cache = (time.time(), said)
+    return said
+
+
+def someone_elses(said: dict | None = None) -> str | None:
+    """Why the run that is up is not this session's, or None (nothing runs, or it is ours)."""
+    said = whose() if said is None else said
+    if not (said.get("running") or said.get("starting")):
+        return None
+    if said.get("launched_by") == TOKEN:
+        return None
+    what = f"run {said.get('run_id') or '(starting)'}"
+    if said.get("unknown"):
+        return f"{what} is up and the app's server does not say whose it is ({said['unknown']})"
+    return f"{what} was not launched by these checks" + (" (it has another session's token)" if said.get("launched_by") else " (it has no token: a person's)")
+
+
+def refuse_if_not_ours(fresh: bool = False) -> None:
+    found = someone_elses(whose(fresh=fresh))
+    if found:
+        in_use(found)
+
+
+#: Requests that start, stop, command or change something. They are refused while a run is up that is not ours.
+def _acts(method: str, path: str) -> bool:
+    path = path.lstrip("/")
+    if method == "GET":
+        return False
+    return path.startswith(("apps/@launcher/", "gateways/dimos/", "gateways/desktop/management/", "apps/tulipulation/api/"))
+
+
 def call(method: str, path: str, body=None, timeout: float = 180):
+    global _whose_cache
+    if _acts(method, path):
+        refuse_if_not_ours(fresh=True)
+        _whose_cache = None   # what follows may change what is running
+        if path.lstrip("/").startswith("apps/@launcher/launch"):
+            # a launch that does not go through the app's activate: say whose the next run is
+            _send("POST", "apps/tulipulation/api/run", {"launched_by": TOKEN}, 30)
+        if path.rstrip("/").endswith("/activate") and method == "POST":
+            body = {**(body or {}), "launched_by": TOKEN}
+    return _send(method, path, body, timeout)
+
+
+def _guard_page(page: Page) -> None:
+    """Every page the checks open: its launches carry the token, and nothing is done on it on a run that is not ours."""
+    page.call("Page.addScriptToEvaluateOnNewDocument", {"source": f"window.__tulipChecks = {json.dumps(TOKEN)}"})
+    page.guard = refuse_if_not_ours
+
+
+_browser.ON_PAGE.append(_guard_page)
+
+
+def _send(method: str, path: str, body=None, timeout: float = 180):
     data = None if body is None else json.dumps(body).encode()
     request = urllib.request.Request(f"{DESKTOP}/{path.lstrip('/')}", data=data, method=method, headers={"content-type": "application/json"})
     try:
@@ -131,6 +234,7 @@ class Dimos:
 
     def stop(self) -> None:
         refuse_if_real()
+        refuse_if_not_ours(fresh=True)
         call("POST", "gateways/dimos/active/stop", {})
 
     def clear_estop(self) -> None:
@@ -246,6 +350,7 @@ def dimos() -> Dimos:
     except Exception as error:  # pragma: no cover
         pytest.exit(f"Tulipulation's Desktop is not running on {DESKTOP} (desktop/run.sh start): {error}")
     refuse_if_real()
+    refuse_if_not_ours(fresh=True)
     return Dimos()
 
 
@@ -253,11 +358,15 @@ def dimos() -> Dimos:
 def _simulated_runs_only(request):
     """Before a check: no real arm in the run (else the whole session ends without touching it). After a check:
     whatever it launched is simulated: no real connection module, and no process of the run has a serial port open."""
-    if "dimos" not in request.fixturenames:
+    if "dimos" not in request.fixturenames and "page" not in request.fixturenames:
         yield
         return
+    # a run that these checks did not launch is a person's: the whole session ends here, before anything is touched
+    refuse_if_not_ours(fresh=True)
     refuse_if_real()
     yield
+    if someone_elses(whose(fresh=True)):
+        return   # someone took the app during the check: nothing more is looked at or tidied
     found = real_run()
     assert found is None, f"a check left a run with a real-hardware connection ({found})"
     held = serial_ports_held()
@@ -307,6 +416,9 @@ def _tidy_projects(request):
     passed; after a failure the project stays, to be looked at."""
     import cleanup
 
+    if "dimos" not in request.fixturenames and "page" not in request.fixturenames:
+        yield   # a check that does not use the app made no project in it
+        return
     try:
         before = {p["id"] for p in api("GET", "projects")["projects"]}
     except Exception:
@@ -315,6 +427,8 @@ def _tidy_projects(request):
     if before is None or not getattr(request.node, "passed_call", False):
         return
     try:
+        if someone_elses(whose(fresh=True)):
+            return   # the app is someone else's now: nothing is stopped or removed
         made = [p for p in api("GET", "projects")["projects"] if p["id"] not in before and cleanup.DISPOSABLE.match(p["name"])]
         if not made:
             return

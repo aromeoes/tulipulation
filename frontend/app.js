@@ -391,7 +391,10 @@
     }
     // real hardware is asked for in this one request only, after the person held the confirmation (opts.real === true);
     // 'camera' is Camera only: the real camera on DimOS's mock connection, nothing can move, no confirmation
-    api.post('projects/' + p.id + '/activate', opts.real === true ? { real: true } : opts.real === 'camera' ? { real: 'camera' } : {}).then(function (a) {
+    // a page driven by the app's checks says so (their token): a launch without it is a person's, and the checks keep off it
+    var asks = opts.real === true ? { real: true } : opts.real === 'camera' ? { real: 'camera' } : {};
+    if (window.__tulipChecks) asks.launched_by = String(window.__tulipChecks);
+    api.post('projects/' + p.id + '/activate', asks).then(function (a) {
       if (run !== launchRun) return;
       tulip.realPort = a.real && a.real.can_port || null;
       if (lastLaunch) lastLaunch.state = 'stopping';

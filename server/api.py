@@ -15,6 +15,8 @@ import uuid
 
 import episodes as ep
 import hardware
+import owner
+import session
 
 BLUEPRINT = "tulipulation.project"
 #: The zenoh domain of every simulated run: its streams live under dimos-domains/<this>/,
@@ -43,12 +45,17 @@ class Config:
 
 CONFIG = Config()
 _lock = threading.RLock()
+KEEPER: session.Keeper | None = None
 
 
 def configure(data_dir: Path, desktop_url: str, dimos_dir: str | None, dimos_python: str | None) -> None:
     CONFIG.data_dir, CONFIG.desktop_url = Path(data_dir), desktop_url.rstrip("/")
     CONFIG.dimos_dir, CONFIG.dimos_python = dimos_dir, dimos_python
     (CONFIG.data_dir / "projects").mkdir(parents=True, exist_ok=True)
+    # the recorder's session is kept under its ceiling from here (and removed when the project stops)
+    global KEEPER
+    KEEPER = session.Keeper(data_dir=CONFIG.data_dir, state_file=state_dir() / "active-project.json", desktop_url=CONFIG.desktop_url, blueprint=BLUEPRINT)
+    KEEPER.begin()
 
 
 def state_dir() -> Path:
@@ -365,6 +372,7 @@ def activate(project_id: str, body: dict) -> dict:
         shutil.rmtree(sessions, ignore_errors=True)
     session_dir = sessions / project["id"] / time.strftime("%Y%m%d-%H%M%S")
     session_dir.parent.mkdir(parents=True, exist_ok=True)
+    session.write_in_place(session_dir.parent)   # btrfs: the session's pages are rewritten all the time
     active = {
         "session_dir": str(session_dir),
         # where the blueprint process reads the agent's key from (never the key itself)
@@ -400,6 +408,8 @@ def activate(project_id: str, body: dict) -> dict:
             stored = load_project(project_id)
             stored["last_mode"] = "sim" if real is None else "camera" if real.get("camera_only") else "real"
             save_project(stored)
+    # whose launch this is: the checks and tools send a token, a person's page sends none (server/owner.py)
+    claim_launch(body.get("launched_by"))
     directory = state_dir()
     directory.mkdir(parents=True, exist_ok=True)
     tmp = directory / "active-project.tmp"
@@ -416,6 +426,48 @@ def activate(project_id: str, body: dict) -> dict:
         "project": public(project),
         "real": {"connection": real["connection"], "can_port": real["can_port"], "camera": real.get("camera"), **({"camera_only": True} if real.get("camera_only") else {})} if real is not None else None,
     }
+
+
+# ───────── whose run it is (server/owner.py has the rule) ─────────
+def _owner_file() -> Path:
+    return state_dir() / "run-owner.json"
+
+
+def _owner_note() -> dict | None:
+    try:
+        return json.loads(_owner_file().read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def _write_owner(record: dict) -> None:
+    directory = state_dir()
+    directory.mkdir(parents=True, exist_ok=True)
+    tmp = directory / "run-owner.tmp"
+    tmp.write_text(json.dumps(record))
+    tmp.replace(_owner_file())
+
+
+def claim_launch(launched_by) -> dict:
+    """Note who asks for the next launch: a token (the checks and tools send theirs) or nobody (a person)."""
+    with _lock:
+        record = owner.note(launched_by, time.time(), _owner_note())
+        _write_owner(record)
+    return record
+
+
+def run_state() -> dict:
+    """The run that is up and whose it is. A run tied to no token is a person's."""
+    import urllib.request
+
+    with urllib.request.urlopen(f"{CONFIG.desktop_url}/gateways/dimos/active", timeout=10) as response:
+        active = json.loads(response.read())
+    with _lock:
+        before = _owner_note()
+        said, record = owner.describe(active, before, BLUEPRINT)
+        if record is not None and record != before:
+            _write_owner(record)
+    return said
 
 
 # ───────── episodes ─────────
@@ -487,9 +539,16 @@ def preview_episode(body: dict) -> dict:
     end = float(body.get("end") or ep.now())
     if not start or end <= start:
         raise ApiError(400, "an episode needs a start before its end")
+    # the episode's end is known now: the session keeps its range for the save and lets the seconds after it go
+    ended_at_limit = KEEPER.ended_at_limit(start) is not None
+    end = KEEPER.end_of(start, end)
+    KEEPER.finished(start, end)
     time.sleep(0.6)  # let the recorder commit the last messages
     info = ep.stats(session_db(), start, end)
     info["warnings"] = ep.warnings_of(info)
+    if ended_at_limit:
+        info["warnings"].insert(0, f"ended at the session limit ({KEEPER.settings()['limit_gb']:g} GB)")
+    info["end"] = end
     return info
 
 
@@ -498,6 +557,7 @@ def create_episode(project_id: str, body: dict) -> dict:
     start, end = float(body.get("start") or 0), float(body.get("end") or 0)
     if not start or end <= start:
         raise ApiError(400, "an episode needs a start before its end")
+    end = KEEPER.end_of(start, end)   # an episode that reached the session limit ends there
     tasks = project.get("tasks") or []
     task = next((t for t in tasks if t.get("id") == body.get("task_id")), None)
     if task is None:
@@ -513,8 +573,14 @@ def create_episode(project_id: str, body: dict) -> dict:
         while (root / file).exists():
             n += 1
             file = f"{folder}/{base}-{n}.db"
-        time.sleep(ep.PAD + 0.35)  # the recorder commits in batches: wait for the moments after the end
-        ep.cut(session_db(), root / file, start, end, task["name"])
+        with KEEPER.cutting(start, end):   # its rows are held until the copy is done
+            time.sleep(ep.PAD + 0.35)  # the recorder commits in batches: wait for the moments after the end
+            ep.cut(session_db(), root / file, start, end, task["name"])
+            # the recording schema stays with the project: the export wants it, and the session goes when the run stops
+            try:
+                shutil.copyfile(session_db().parent / "schema.json", _project_file(project_id).parent / "schema.json")
+            except OSError:
+                pass
         info = ep.stats(root / file)
         item = {
             "id": ep.new_id(), "task_id": task["id"], "task": task["name"], "name": name, "note": str(body.get("note") or "").strip(),
@@ -717,6 +783,7 @@ def route(method: str, path: str, query: dict, body: dict):
         arms = [{**arm, "found": bool(found["arms"].get(arm["id"], {}).get("found")), "found_how": found["arms"].get(arm["id"], {}).get("how", "")} for arm in ARMS]
         cameras = [{**camera, "found": bool(found["cameras"].get(camera["id"], {}).get("found")), "found_how": found["cameras"].get(camera["id"], {}).get("how", "")} for camera in CAMERAS]
         return {"arms": arms, "cameras": cameras, "projects": list_projects(), "blueprint": BLUEPRINT, "domain": SIM_DOMAIN, "scene": SCENE, "detectors": DETECTORS, "look_for": DEFAULT_PROMPTS, "wrist_mount": WRIST_MOUNT, "table_mounts": TABLE_MOUNTS,
+                "session": KEEPER.settings(),
                 "sim": {"gpu": os.environ.get("TULIP_SIM_MODE") != "software", "camera_hz": float(os.environ.get("TULIP_SIM_CAMERA_HZ") or 30)}}
     if parts == ["host"] and method == "GET":
         return host_names()
@@ -734,6 +801,21 @@ def route(method: str, path: str, query: dict, body: dict):
             return create_project(body)
     if parts == ["recording", "preview"] and method == "POST":
         return preview_episode(body)
+    if parts == ["run"]:
+        # whose run is up: the checks ask before they start, stop, switch or record anything
+        if method == "GET":
+            return run_state()
+        if method == "POST":
+            return {k: v for k, v in claim_launch(body.get("launched_by")).items() if k != "also"}
+    if parts == ["session"]:
+        # the recorder's session: its ceiling (a setting), what it takes on disk, the episode being recorded
+        if method == "GET":
+            return KEEPER.state()
+        if method in ("PUT", "PATCH"):
+            try:
+                return KEEPER.set(body)
+            except (TypeError, ValueError) as error:
+                raise ApiError(400, str(error)) from None
     if len(parts) == 2 and parts[0] == "jobs" and method == "GET":
         if parts[1] not in JOBS:
             raise ApiError(404, "no such job")

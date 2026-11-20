@@ -33,6 +33,18 @@ case "${1:-status}" in
     ;;
   stop)
     port="$(grep -E '^\s+port:' "$HOME_DIR/config.yaml" | head -1 | awk '{print $2}')"
+    # A project that runs and was not launched with this shell's token (TULIP_CHECKS_TOKEN) is a person's: stopping
+    # the Desktop would end their session. A person at the machine says so: desktop/run.sh stop --anyway
+    if [ "${2:-}" != "--anyway" ]; then
+      up="$(curl -s -m 10 "http://127.0.0.1:$port/gateways/dimos/active" || true)"
+      whose="$(curl -s -m 10 "http://127.0.0.1:$port/apps/tulipulation/api/run" || true)"
+      if printf '%s' "$up" | grep -Eq '"running": *true|"phase": *"starting"'; then
+        if [ -z "${TULIP_CHECKS_TOKEN:-}" ] || ! printf '%s' "$whose" | grep -Fq "\"launched_by\": \"${TULIP_CHECKS_TOKEN}\""; then
+          echo "refused: the app is in use by someone else (a project is running that this shell did not launch). Nothing was stopped. To stop it anyway: desktop/run.sh stop --anyway" >&2
+          exit 3
+        fi
+      fi
+    fi
     curl -s -m 20 -X POST "http://127.0.0.1:$port/gateways/dimos/active/stop" -H 'content-type: application/json' -d '{}' >/dev/null || true
     for f in desktop.pid hub.pid; do
       if pid_alive "$HOME_DIR/$f"; then pid="$(cat "$HOME_DIR/$f")"; kill -TERM "$pid" 2>/dev/null || true; fi

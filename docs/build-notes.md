@@ -55,6 +55,7 @@ $H/dimos/.venv/bin/python -m pytest tests/stories -q -p no:cacheprovider
 |---|---|
 | Recorder | Stock `CollectionModule` (as `BenchRecorder`, with depth, camera info, teleop commands, object poses and tf added as ports) + stock `EpisodeMonitorModule`, format SQLite. It records the whole run into one file: the **session**, under the app's data folder (`sessions/<project>/<time>/recording.db`), removed at the next launch |
 | Record / Discard | The page calls `EpisodeMonitorModule.command("start" / "discard")` |
+| Session size | The server keeps the session to its last minute and under a ceiling of 10 GB, from outside the recorder (`server/session.py`, `docs/session-limit.md`); the folder goes when the project stops |
 | Finish | The page asks the server what `[start, now]` of the session holds (`api/recording/preview`): duration, bytes, and per stream the type, rate and message count |
 | Save | `command("save")`, then the server copies `[start, end]` of every stream into `<recordings>/<project>/<task>--<episode>.db`: same tables and stream registry as the session, two `status` events (start, save) with the episode's own task label. Name, note and task are kept in the project's `episodes.json` |
 | List | From the server (file size, streams, warnings computed at save: missing or slow streams, no joint commands) |
@@ -85,7 +86,7 @@ $H/dimos/.venv/bin/python -m pytest tests/stories -q -p no:cacheprovider
 | 7 | A fresh Desktop home has no Recordings / Controller apps, and its migrations run steps written for a real install ("link dimos-desktop onto PATH", "turn on nix-command") | Desktop 0.2.279 `serve --home` | Checked that `~/.local/bin/dimos-desktop`, `~/.claude/skills`, the systemd units and `~/.dimos/config.yaml` were unchanged after the first start |
 | 8 | `dimos-desktop serve` re-executes itself: the pid of the started process is not the server's | Desktop | `desktop/run.sh` records the pid that listens on the port |
 | 9 | Stopping Desktop leaves its dimos gateway running, and the old gateway keeps its old environment | Desktop (documented) | `desktop/run.sh stop` stops this home's gateway by pid |
-| 11 | The recorder writes about 11 MB/s for as long as the blueprint runs (float depth at 30 Hz, lz4), not only during episodes | `CollectionModule` / `RustRecorder`: no start and stop at runtime, no rate limit per stream | The session file is scratch: episodes are cut out of it, and it is deleted at the next launch. An open workbench still grows by about 40 GB an hour: needs a recorder that can be paused, or depth left out (owner's decision) |
+| 11 | The recorder writes about 11 MB/s for as long as the blueprint runs (float depth at 30 Hz, lz4), not only during episodes | `CollectionModule` / `RustRecorder`: no start and stop at runtime, no rate limit per stream | The session file is scratch: episodes are cut out of it. Since 2026-11-20 the app's server keeps it to the last minute and under a 10 GB ceiling by deleting old rows from outside the recorder, and removes it when the project stops (`docs/session-limit.md`). Upstream would still do well to offer a retention setting and a pause |
 | 12 | `coordinator_joint_command` has no messages until the arm is first commanded; an episode without motion has no actions | coordinator | The save dialog warns ("no joint commands") |
 | 10 | The first launch downloads `mobileclip_blt.ts` (572 MB) into the DimOS checkout's folder | ultralytics, via ObjectSceneRegistrationModule | Left there (git-untracked in the checkout) |
 
@@ -263,3 +264,41 @@ What the new wrist mount of the B601 brought with it, and what was done about it
 | Item | What was there | What it is now | Check |
 |---|---|---|---|
 | The real camera without the arm | The real camera appeared only in the real variant, which the page offers only when the arm's bridge is detected; "mock connection with the real OAK" was a hand-made launch | A third mode, "Camera only": the real variant on DimOS's stock `MockJointConnection` with the OAK driver, asked for by `"real": "camera"`. Offered when the project's wrist camera is detected, started without the held confirmation, never names a port. Band CAMERA ONLY; the agent's notes say that no arm is connected; a relaunch (mount, settings) stays in the mode | `test_real_mode.py::test_S7_...` with the real OAK, video S7 |
+
+## The recording session's ceiling (2026-11-20)
+
+| Item | What was there | What it is now | Check |
+|---|---|---|---|
+| Session size | The recorder's session grew by 11 MB a second for as long as a project ran (10.7 GB in 16 minutes); two forgotten projects filled the server's disk | `server/session.py`: a thread of the app's server deletes rows older than a minute that belong to no episode, from outside the recorder; the file stops growing at about 0.8 GB. Ceiling 10 GB (a setting): an episode is warned of it and ended at 85 % of it. The folder goes when the project stops. `docs/session-limit.md` has the reasoning, the measurements and what depth costs | `test_session_limit.py` (one check without DimOS, one on the simulated bench), `tests/manual/session_growth.py`, `tests/manual/session_holes.py` |
+| The export's schema | Read from the live session's folder | Copied into the project at every save, since the session folder no longer outlives the run | by the export check |
+| Saving late in a long run | The cut read the whole session: 65 s for a 45 s episode after 10 minutes | 1 s: the session is small | measured |
+
+## The checks act only on their own runs (2026-11-20)
+
+On 2026-11-20 the owner opened the app while checks were running on a simulated project and pressed "Camera
+only"; the checks went on recording and saving episodes on his run, and a probe stopped it. The guard until then
+looked at the run's kind (a real arm connection or not), which says nothing about whose the run is.
+
+| Rule | How |
+|---|---|
+| A run belongs to whoever launched it | Every launch through the app's server can carry a token (`launched_by` in `activate`, or `POST api/run` before a launch through the Launcher itself). The page of a person sends none. The server notes the token with the time, ties it to the first run that starts after it, and answers `GET api/run`: the run that is up and its token. `server/owner.py` is the rule |
+| The checks' token | New for every test session and every tool run (`conftest.TOKEN`). Their pages carry it too (`window.__tulipChecks`, set before the page loads; `frontend/app.js` sends it with a launch). A shell that runs a tool and then checks on the same run on purpose exports `TULIP_CHECKS_TOKEN` to both |
+| A run without the session's token is a person's | Whatever its kind: simulated, camera only, mock or real. A run with another session's token counts the same, and so does a run the server cannot speak for (an older server) |
+| Then nothing is touched | Every request of the helpers that starts, stops, commands or changes something (the Launcher, the dimos gateway's stop and RPCs, the app's non-GET routes, the app's server restart) asks first, and so does every click, key, typed text, scroll and wait on a page of the checks. Reads are not refused |
+| And the session ends at once | `pytest.exit` with "The app is in use by someone else: ...", return code 3, instead of failing check after check; a tool ends with the same sentence. Tidying is skipped too |
+| The tools | `tools/gw.py` (launch, stop, rpc, app-restart) and `desktop/run.sh stop` refuse the same way; a person at the machine stops the Desktop with `desktop/run.sh stop --anyway` |
+
+Check: `tests/stories/test_own_runs.py` (46 cases, no app needed: the server's rule called directly, the helpers
+against a stand-in).
+
+Tried against the live app on 2026-11-20, after the server was restarted on it:
+
+| Case | What happened |
+|---|---|
+| A run launched without a token (as a person's page does) | `pytest` on one check, and on two whole files, ended at once with "The app is in use by someone else: run ... was not launched by these checks (it has no token: a person's)", return code 3, no check started. `tools/gw.py stop` and `rpc` (with and without a token of the shell), `tests/manual/launch.py` and `desktop/run.sh stop` refused. The run was still up afterwards with the same id, its episode monitor untouched |
+| A check that launches its own project through the page | Accepted: the run carried the session's token and the check passed |
+| A request without a token while the checks' run is up (what happened at 13:12: someone presses "Camera only") | From that moment the run reads as nobody's: the tools refuse and `pytest` ends with the same sentence |
+
+Day to day: a session that leaves its project running leaves it to nobody (the next session has another token and
+refuses). To go on with the same run, the shell exports `TULIP_CHECKS_TOKEN` (any word) to the tools and checks it
+runs one after the other; that never makes a person's run its own, because a person's launch carries no token.
