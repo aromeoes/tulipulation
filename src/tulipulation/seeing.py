@@ -59,7 +59,7 @@ def look_for(perception: dict | None, scene_words: list[str] | None) -> list[str
     on the bench: it starts empty and never takes the simulated bench's words.
 
     The project stores the user's changes, not the list: perception.look_for = {"sim": {"added": [...],
-    "removed": [...]}, "real": [...]}. A project from before stored one whole list (`prompts`): it is read as
+    "removed": [...], "order": [...]}, "real": [...]}. A project from before stored one whole list (`prompts`): it is read as
     that many changes to the simulated bench's words."""
     perception = perception or {}
     edits = perception.get("look_for") if isinstance(perception.get("look_for"), dict) else {}
@@ -70,10 +70,12 @@ def look_for(perception: dict | None, scene_words: list[str] | None) -> list[str
     if sim is None and isinstance(perception.get("prompts"), list):
         whole = clean(perception["prompts"])
         lowered = [w.lower() for w in whole]
-        sim = {"added": [w for w in whole if w.lower() not in [x.lower() for x in scene]], "removed": [w for w in scene if w.lower() not in lowered]}
+        sim = {"added": [w for w in whole if w.lower() not in [x.lower() for x in scene]], "removed": [w for w in scene if w.lower() not in lowered], "order": whole}
     sim = sim or {}
     removed = [w.lower() for w in clean(sim.get("removed"))]
-    return clean([w for w in scene if w.lower() not in removed] + clean(sim.get("added")))
+    listed = clean([w for w in scene if w.lower() not in removed] + clean(sim.get("added")))
+    order = [w.lower() for w in clean(sim.get("order"))]   # the order the user gave the words, where they gave one
+    return sorted(listed, key=lambda w: order.index(w.lower()) if w.lower() in order else len(order)) if order else listed
 
 
 def changes(wanted: list[str], scene_words: list[str] | None) -> dict[str, Any] | list[str]:
@@ -83,7 +85,7 @@ def changes(wanted: list[str], scene_words: list[str] | None) -> dict[str, Any] 
         return wanted
     scene = clean(scene_words)
     lowered = [w.lower() for w in wanted]
-    return {"added": [w for w in wanted if w.lower() not in [x.lower() for x in scene]], "removed": [w for w in scene if w.lower() not in lowered]}
+    return {"added": [w for w in wanted if w.lower() not in [x.lower() for x in scene]], "removed": [w for w in scene if w.lower() not in lowered], "order": wanted}
 
 
 #: DimOS's own setting on real hardware (the not-simulated branch of its grasp blueprint, and its xArm blueprints):

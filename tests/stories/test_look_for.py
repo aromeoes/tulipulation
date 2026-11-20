@@ -55,7 +55,9 @@ def test_the_user_adds_and_removes_words_and_an_old_project_is_read_as_changes()
     scene = ["blue thing", "red thing", "dark box"]
     assert seeing.look_for(None, scene) == scene
     assert seeing.look_for({"look_for": {"sim": {"added": ["Pen", "pen", "  "], "removed": ["RED thing"]}}}, scene) == ["blue thing", "dark box", "Pen"]
-    assert seeing.changes(["blue thing", "pen"], scene) == {"added": ["pen"], "removed": ["red thing", "dark box"]}
+    assert seeing.changes(["pen", "blue thing"], scene) == {"added": ["pen"], "removed": ["red thing", "dark box"], "order": ["pen", "blue thing"]}
+    assert seeing.look_for({"look_for": {"sim": seeing.changes(["pen", "blue thing"], scene)}}, scene) == ["pen", "blue thing"], "the user's order is kept"
+    assert seeing.look_for({"look_for": {"sim": {"added": [], "removed": [], "order": ["dark box"]}}}, scene) == ["dark box", "blue thing", "red thing"]
     assert seeing.look_for({"look_for": {"sim": seeing.changes(["blue thing", "pen"], scene)}}, scene) == ["blue thing", "pen"]
     # a project from before the change stored one whole list
     assert seeing.look_for({"prompts": ["red thing", "screwdriver"]}, scene) == ["red thing", "screwdriver"]
@@ -91,7 +93,7 @@ def test_the_server_stores_the_users_changes_and_has_no_list_of_its_own():
     kept = api.perception({"perception": {"detector": "owlv2", "prompts": ["a", "A", "b"]}})
     assert kept["prompts"] == ["a", "b"] and kept["look_for"] == {"real": []}, "an old project's list stays until the user changes it"
     new = api.perception({}, {"prompts": ["a"], "look_for": {"sim": {"added": [" pen "], "removed": ["x", "x"]}, "real": ["mug"]}})
-    assert new["look_for"] == {"real": ["mug"], "sim": {"added": ["pen"], "removed": ["x"]}} and "prompts" not in new
+    assert new["look_for"] == {"real": ["mug"], "sim": {"added": ["pen"], "removed": ["x"], "order": []}} and "prompts" not in new
     assert api.perception({})["describe_with"] == "auto"
     with pytest.raises(api.ApiError):
         api.perception({}, {"describe_with": "magic"})

@@ -216,7 +216,7 @@ def perception(project: dict, given: dict | None = None) -> dict:
     look = out.get("look_for") if isinstance(out.get("look_for"), dict) else {}
     cleaned: dict = {"real": _words(look.get("real"))}
     if isinstance(look.get("sim"), dict):
-        cleaned["sim"] = {"added": _words(look["sim"].get("added")), "removed": _words(look["sim"].get("removed"))}
+        cleaned["sim"] = {"added": _words(look["sim"].get("added")), "removed": _words(look["sim"].get("removed")), "order": _words(look["sim"].get("order"))}
         out.pop("prompts", None)
     elif isinstance(out.get("prompts"), list):
         out["prompts"] = _words(out["prompts"])
