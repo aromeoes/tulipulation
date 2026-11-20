@@ -16,7 +16,7 @@ REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "tests" / "stories"))
 
 from browser import Browser  # noqa: E402
-from conftest import in_simulation, APP, OUT, SCREENS, Dimos, api, wait_until  # noqa: E402
+from conftest import in_simulation, APP, OUT, SCREENS, Dimos, api, wait_until, show_projects  # noqa: E402
 
 SHOTS = SCREENS / "qa"
 
@@ -206,7 +206,7 @@ def main() -> int:
                 page.click("#leave-yes")
                 page.wait_js("!document.getElementById('setup').hidden", 20)
                 page.pump(2.0)
-                page.click("#tab-open")
+                show_projects(page)
                 page.wait_js("!!document.querySelector(%s)" % json.dumps(f'[data-project="{project}"]'), 20)
                 page.shot(SHOTS / f"{arm}-11-projects.png")
                 page.click(f'[data-project="{project}"]')

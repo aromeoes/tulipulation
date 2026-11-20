@@ -57,6 +57,7 @@
         if (has('calibration_capture')) mods.calibration = m.id;
         if (has('camera_views')) mods.cameras = m.id;
         if (has('tulip_agent_status')) mods.agent = m.id;
+        if (has('try_words')) mods.tester = m.id;
       });
       return mods;
     });
@@ -75,7 +76,7 @@
 
   /* ───────── data ───────── */
   var SIMINFO = null;   // how this server simulates: {gpu, camera_hz}
-  var DETECTORS = [], LOOK_FOR = [];   // DimOS's detectors as a project setting, and what a new project looks for
+  var DETECTORS = [];   // DimOS's detectors as a project setting. What a project looks for is never a list of the page's: see lookFor()
   var ARMS = [], CAMCAT = [], PROJECTS = [], SCENE = { tag: { position: [0.17, -0.21, 0.001] } }, WRIST = {}, TABLEM = [];
   var MOUNTS = ['Wrist', 'Front', 'Side', 'Top'];
   // where a camera sits: on the gripper (centimetres from the fingertips, tilt relative to looking along the gripper)
@@ -106,7 +107,7 @@
   function armOf(id) { return ARMS.find(function (a) { return a.id === id; }) || { id: id, name: id }; }
   function loadCatalog() {
     return api.get('state').then(function (s) {
-      ARMS = s.arms; CAMCAT = s.cameras; PROJECTS = s.projects; SCENE = s.scene; SIMINFO = s.sim || null; tulip.sim = SIMINFO; DETECTORS = s.detectors || []; LOOK_FOR = s.look_for || []; if (!npSeeing && DETECTORS.length) newSeeing(); tulip.scene = s.scene; WRIST = s.wrist_mount; TABLEM = s.table_mounts; if (bus) bus.setDomain(s.domain); else busReady.then(function (b) { b.setDomain(s.domain); });
+      ARMS = s.arms; CAMCAT = s.cameras; PROJECTS = s.projects; SCENE = s.scene; SIMINFO = s.sim || null; tulip.sim = SIMINFO; DETECTORS = s.detectors || []; if (!npSeeing && DETECTORS.length) newSeeing(); tulip.scene = s.scene; WRIST = s.wrist_mount; TABLEM = s.table_mounts; if (bus) bus.setDomain(s.domain); else busReady.then(function (b) { b.setDomain(s.domain); });
       tulip.blueprint = s.blueprint; return s;
     });
   }
@@ -261,22 +262,31 @@
     var s = Date.now() / 1000 - t; if (s < 90) return 'just now'; if (s < 3600) return Math.round(s / 60) + ' minutes ago'; if (s < 86400) return Math.round(s / 3600) + ' hours ago'; return Math.round(s / 86400) + ' days ago';
   }
   function renderOpen() {
-    $('plist').innerHTML = '';
-    if (!PROJECTS.length) $('plist').appendChild(el('div', 'empty', 'No projects yet. Make one under New project.'));
-    PROJECTS.forEach(function (p) {
-      var b = el('button', 'prow'); b.type = 'button'; b.dataset.project = p.id; var l = el('div', ''); l.style.minWidth = '0';
-      l.appendChild(el('b', '', p.name));
-      var eps = p.episodes || 0, isCur = proj && proj.id === p.id;
-      l.appendChild(el('div', 'meta', armOf(p.arm).name + ' · ' + (p.cameras.length ? p.cameras.map(function (c) { return camOf(c.type).name; }).join(', ') : 'no camera') + ' · ' + p.tasks.length + (p.tasks.length === 1 ? ' task' : ' tasks') + ' · ' + eps + (eps === 1 ? ' episode' : ' episodes') + ' · opened ' + ago(p.opened_at || p.created_at)));
-      b.appendChild(l); b.appendChild(el('span', isCur ? 'cur' : 'muted', isCur ? 'Open now' : 'Open'));
+    var list = $('plist'); list.innerHTML = ''; list.removeAttribute('aria-busy');
+    $('pcount').textContent = PROJECTS.length ? PROJECTS.length + (PROJECTS.length === 1 ? ' project' : ' projects') : '';
+    if (PROJECTS.length) { var head = el('div', 'hcols'); head.setAttribute('aria-hidden', 'true'); ['Name', 'Arm', 'Cameras', 'Last used', 'Last run'].forEach(function (t) { head.appendChild(el('span', '', t)); }); list.appendChild(head); }
+    if (!PROJECTS.length) list.appendChild(el('div', 'hempty', 'No projects yet. Start a new one above: a project can run in simulation, so nothing needs to be plugged in.'));
+    // most recently used first; each row opens its project (and asks where to run it when there is a choice)
+    PROJECTS.slice().sort(function (a, b) { return (b.opened_at || b.created_at || 0) - (a.opened_at || a.created_at || 0); }).forEach(function (p) {
+      var b = el('button', 'prow'); b.type = 'button'; b.dataset.project = p.id; b.setAttribute('role', 'listitem');
+      var isCur = proj && proj.id === p.id, cams = p.cameras.length ? p.cameras.map(function (c) { return camOf(c.type).name; }).join(', ') : 'no camera';
+      var mode = isCur ? 'open now' : p.last_mode === 'real' ? 'real hardware' : p.last_mode === 'camera' ? 'camera only' : p.last_mode === 'sim' ? 'simulation' : 'not run yet';
+      b.appendChild(el('b', '', p.name));
+      b.appendChild(el('span', 'c-arm', armOf(p.arm).name)); b.appendChild(el('span', 'c-cams', cams));
+      b.appendChild(el('span', 'c-used', p.opened_at ? ago(p.opened_at) : 'never'));
+      var m = el('span', isCur ? 'c-mode cur' : 'c-mode', mode); m.dataset.mode = p.last_mode === 'real' ? 'real' : p.last_mode || ''; b.appendChild(m);
+      b.title = p.name + ' · ' + armOf(p.arm).name + ' · ' + cams + ' · ' + p.tasks.length + (p.tasks.length === 1 ? ' task' : ' tasks') + ' · ' + (p.episodes || 0) + ((p.episodes || 0) === 1 ? ' episode' : ' episodes');
       b.addEventListener('click', function () { if (isCur) { resetSetupFooter(); $('setup').hidden = true; } else openChoice(p); });
-      $('plist').appendChild(b);
+      list.appendChild(b);
     });
   }
   function tab(which) {
-    var nw = which === 'new'; $('tab-new').setAttribute('aria-selected', String(nw)); $('tab-open').setAttribute('aria-selected', String(!nw));
+    var nw = which === 'new'; $('setup').dataset.view = nw ? 'new' : 'list'; $('setup').dataset.state = 'home';
+    $('tab-new').setAttribute('aria-selected', String(nw)); $('tab-open').setAttribute('aria-selected', String(!nw));   // the two were tabs once; the state is still read from here
     $('pane-new').hidden = !nw; $('pane-open').hidden = nw; $('launch').hidden = !nw; $('bpn').hidden = !nw;
-    if (nw) { if (pv) for (var id in pv.cards) pv.cards[id].drawn = false; } else { renderOpen(); loadCatalog().then(renderOpen); }
+    if (nw) { if (pv) for (var id in pv.cards) pv.cards[id].drawn = false; if (!$('setup').hidden) $('pname').focus(); }
+    else if (tab.fresh) { tab.fresh = false; renderOpen(); }           // the list was loaded a moment ago (the first screen): drawn once, as it is
+    else { renderOpen(); loadCatalog().then(renderOpen); }
   }
   $('tab-new').addEventListener('click', function () { tab('new'); }); $('tab-open').addEventListener('click', function () { tab('open'); });
 
@@ -401,10 +411,12 @@
       return stopped().then(function () { if (run !== launchRun) return null; if (lastLaunch) lastLaunch.state = 'launching'; return http('POST', '../../apps/@launcher/launch', { blueprint: a.blueprint, config: a.config }); }).then(function (l) { launchPid = l && l.pid; });
     }).then(function () { if (run === launchRun) setTimeout(follow, 300); }).catch(function (e) { clearInterval(tick); launchFail(run, e.message); });
   }
-  /* How a project sees: the detector (the ones DimOS's scene module ships, with what each costs) and the list of
-     things it looks for. The same two fields are in the New project form ("Advanced") and in Project settings. */
+  /* How a project sees: the detector (the ones DimOS's scene module ships, with what each costs). The same field is
+     in the New project form ("Advanced") and in Project settings. Changing it restarts the project: DimOS's scene
+     registration loads its detector when it starts. The list of things to look for is not here: it belongs to the
+     running project (the Perception panel), and changing it restarts nothing. */
   function seeingForm(host, value, changed) {
-    var cur = { detector: value.detector, prompts: (value.prompts || LOOK_FOR).slice() };
+    var cur = { detector: value.detector };
     host.textContent = '';
     var f1 = el('div', 'fl'), lab1 = el('span', 'lab'); lab1.appendChild(el('span', '', 'Detector')); lab1.appendChild(el('span', '', 'finds things in the camera picture')); f1.appendChild(lab1);
     var list = el('div', 'dtcs'); list.setAttribute('role', 'radiogroup'); list.setAttribute('aria-label', 'Detector'); f1.appendChild(list);
@@ -416,29 +428,54 @@
       list.appendChild(b);
     });
     function mark() { Array.prototype.forEach.call(list.children, function (b) { b.setAttribute('aria-checked', String(b.dataset.detector === cur.detector)); }); }
-    var f2 = el('div', 'fl'), lab2 = el('span', 'lab'); lab2.appendChild(el('span', '', 'Things to look for')); lab2.appendChild(el('span', '', 'the words the detector is asked for')); f2.appendChild(lab2);
-    var words = el('div', 'words'); f2.appendChild(words);
-    function draw() {
-      words.textContent = '';
-      cur.prompts.forEach(function (w, i) {
-        var c = el('span', 'chip', w), x = el('button', ''); x.type = 'button'; x.setAttribute('aria-label', 'Remove ' + w); x.innerHTML = '<svg viewBox="0 0 10 10"><path d="M2 2l6 6M8 2l-6 6"/></svg>';
-        x.disabled = cur.prompts.length < 2; x.addEventListener('click', function () { cur.prompts.splice(i, 1); draw(); changed(); }); c.appendChild(x); words.appendChild(c);
-      });
-      var add = document.createElement('input'); add.type = 'text'; add.placeholder = 'Add a thing, then Enter'; add.maxLength = 40; add.setAttribute('aria-label', 'Add a thing to look for'); add.autocomplete = 'off';
-      function take() { var w = add.value.replace(/\s+/g, ' ').trim(); if (!w || cur.prompts.length >= 12) return; if (cur.prompts.map(function (p) { return p.toLowerCase(); }).indexOf(w.toLowerCase()) < 0) { cur.prompts.push(w); changed(); } draw(); words.querySelector('input').focus(); }
-      add.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); take(); } }); add.addEventListener('blur', function () { if (add.value.trim()) take(); });
-      words.appendChild(add);
-    }
-    host.appendChild(f1); host.appendChild(f2); mark(); draw();
-    return { value: function () { return { detector: cur.detector, prompts: cur.prompts.slice() }; } };
+    host.appendChild(f1); mark();
+    return { value: function () { return { detector: cur.detector }; } };
   }
-  function sameSeeing(a, b) { return a.detector === b.detector && a.prompts.join('|') === b.prompts.join('|'); }
-  function defaultSeeing() { var d = DETECTORS.filter(function (x) { return x.default; })[0] || DETECTORS[0] || { id: '' }; return { detector: d.id, prompts: LOOK_FOR.slice() }; }
+  /* What the running project looks for. No list is written in the page or the server: in simulation it is the words of
+     the things on the simulated bench (asked of the run: the simulator module's scene_things), less what the user took
+     out, plus what the user added, in the user's order; on real hardware and in Camera only it is only what the user
+     said is on the bench, empty at first. src/tulipulation/seeing.py makes the same list for the blueprint. */
+  var sceneThings = null;   // {things, words} of the running simulated bench; null until the run has answered
+  function tidyWords(list) { var out = []; (list || []).forEach(function (w) { w = String(w).replace(/\s+/g, ' ').trim().slice(0, 40); if (w && out.map(function (x) { return x.toLowerCase(); }).indexOf(w.toLowerCase()) < 0) out.push(w); }); return out.slice(0, 12); }
+  function lookFor() {
+    if (!proj) return [];
+    var per = proj.perception || {}, lf = per.look_for || {};
+    if (tulip.real) return tidyWords(lf.real);
+    var scene = tidyWords(sceneThings ? sceneThings.words : []), low = function (w) { return w.toLowerCase(); };
+    var sim = lf.sim;
+    if (!sim && Array.isArray(per.prompts)) { var whole = tidyWords(per.prompts); sim = { added: whole.filter(function (w) { return scene.map(low).indexOf(low(w)) < 0; }), removed: scene.filter(function (w) { return whole.map(low).indexOf(low(w)) < 0; }), order: whole }; }
+    sim = sim || {};
+    var gone = tidyWords(sim.removed).map(low), list = tidyWords(scene.filter(function (w) { return gone.indexOf(low(w)) < 0; }).concat(tidyWords(sim.added)));
+    var order = tidyWords(sim.order).map(low);
+    if (order.length) list.sort(function (a, b) { var ia = order.indexOf(low(a)), ib = order.indexOf(low(b)); return (ia < 0 ? 1e3 : ia) - (ib < 0 ? 1e3 : ib); });
+    return list;
+  }
+  /* The user's list, stored as what it changes (simulation) or as it is (real), and told to the run: the chat module
+     gives it to the agent with the next message. Nothing restarts. */
+  function setLookFor(words) {
+    if (!proj) return Promise.resolve([]);
+    words = tidyWords(words);
+    var low = function (w) { return w.toLowerCase(); }, scene = tidyWords(sceneThings ? sceneThings.words : []), change;
+    if (tulip.real) change = { real: words };
+    else change = { sim: { added: words.filter(function (w) { return scene.map(low).indexOf(low(w)) < 0; }), removed: scene.filter(function (w) { return words.map(low).indexOf(low(w)) < 0; }), order: words } };
+    proj.perception.look_for = Object.assign({}, proj.perception.look_for || {}, change); delete proj.perception.prompts;
+    if (proj.whole && proj.whole.perception) { proj.whole.perception.look_for = proj.perception.look_for; delete proj.whole.perception.prompts; }
+    var told = mods.agent ? rpc('agent', 'set_look_for', [words]).catch(function () {}) : Promise.resolve();
+    (tulip.onLookFor || []).forEach(function (f) { f(words); });
+    return Promise.all([saveProject({ perception: { look_for: change } }), told]).then(function () { return words; });
+  }
+  function loadScene() {   // what is on the simulated bench now (nothing to ask on real hardware)
+    sceneThings = null;
+    if (tulip.real || !mods.sim) { (tulip.onLookFor || []).forEach(function (f) { f(lookFor()); }); return Promise.resolve(); }
+    return rpc('sim', 'scene_things').then(function (r) { sceneThings = r || { things: {}, words: [] }; }).catch(function () { sceneThings = { things: {}, words: [] }; }).then(function () { (tulip.onLookFor || []).forEach(function (f) { f(lookFor()); }); });
+  }
+  function sameSeeing(a, b) { return a.detector === b.detector; }
+  function defaultSeeing() { var d = DETECTORS.filter(function (x) { return x.default; })[0] || DETECTORS[0] || { id: '' }; return { detector: d.id }; }
   var npSeeing = null;
   function newSeeing() { npSeeing = seeingForm($('np-seeing'), defaultSeeing(), function () {}); }
   var psetForm = null;
   function openSettings() {
-    if (!proj) return; var was = { detector: proj.perception.detector, prompts: proj.perception.prompts.slice() };
+    if (!proj) return; var was = { detector: proj.perception.detector };
     $('pset-note').textContent = '';
     psetForm = seeingForm($('pset-seeing'), was, function () {
       var now = psetForm.value(), same = sameSeeing(now, was); $('pset-yes').disabled = same;
@@ -451,7 +488,7 @@
   $('pset-no').addEventListener('click', function () { $('pset').hidden = true; }); $('pset-x').addEventListener('click', function () { $('pset').hidden = true; });
   $('pset-yes').addEventListener('click', function () {
     var now = psetForm.value(); $('pset').hidden = true;
-    saveProject({ perception: now }).then(function (p) { if (p && p.perception) proj.perception = p.perception; else proj.perception = now; tulip.relaunch(); });
+    saveProject({ perception: now }).then(function (p) { if (p && p.perception) proj.perception = p.perception; else proj.perception.detector = now.detector; tulip.relaunch(); });
   });
 
   $('launch').addEventListener('click', function () {
@@ -500,7 +537,7 @@
     // of its cameras, a real run has the wrist camera when its driver is in the run (the OAK)
     p = mode ? Object.assign({}, whole, { cameras: mods.oak ? whole.cameras.slice(0, 1) : [], whole: whole }) : whole;
     proj = p; tasks = p.tasks; cur = Math.min(p.task || 0, tasks.length - 1);
-    p.cameras.forEach(function (c, i) { c.mount = c.mount || defMount(i, p.arm); }); p.poses = p.poses || []; if (!p.perception || !p.perception.prompts) p.perception = defaultSeeing();
+    p.cameras.forEach(function (c, i) { c.mount = c.mount || defMount(i, p.arm); }); p.poses = p.poses || []; if (!p.perception) p.perception = defaultSeeing();
     var a = armOf(p.arm);
     $('setup-name').textContent = p.name;
     var can = p.arm === 'b601';   // the arms this version runs on real hardware (DimOS's stock connection for the B601-DM)
@@ -565,7 +602,7 @@
     $('stash').insertBefore(sct, $('stash').firstChild);
   }
   var P = {}; document.querySelectorAll('#stash .panel').forEach(function (p) { P[p.dataset.id] = p; });
-  var layout = [{ w: 300, items: [{ id: 'teleop', f: 1 }] }, { w: null, items: [{ id: 'view', f: 0.66 }, { id: 'recs', f: 0.34 }] }, { w: 330, items: [{ id: 'agent', f: 0.68 }, { id: 'poses', f: 0.32 }] }];
+  var layout = [{ w: 300, items: [{ id: 'teleop', f: 1 }] }, { w: null, items: [{ id: 'view', f: 0.66 }, { id: 'recs', f: 0.34 }] }, { w: 330, items: [{ id: 'agent', f: 0.46 }, { id: 'perception', f: 0.34 }, { id: 'poses', f: 0.20 }] }];
   var maxId = null;
   Object.keys(P).forEach(function (id) {
     var ph = P[id].querySelector('.ph');
@@ -1012,7 +1049,7 @@
       });
       liveTimer = setInterval(pollState, 700); pollState();
       (tulip.onProject || []).forEach(function (f) { f(p); });
-      tulip.ready = true;
+      tulip.ready = true; loadScene();
     }).catch(function (e) { waiting('The scene could not load: ' + e.message); if (window.console) console.error(e); });
   }
   // the e-stop latch and operator hold, as the control coordinator reports them
@@ -1147,7 +1184,7 @@
   function renderRecs() { if (tulip.renderRecs) tulip.renderRecs(); }
 
   /* ───────── boot ───────── */
-  var tulip = window.tulip = { ready: false, live: live, rpc: rpc, api: api, seeing: function () { return proj ? proj.perception : null; }, band: function () { band(); }, http: http, GW: GW, mods: function () { return mods; }, state: function () { return { project: proj && proj.id, launched: launched, estop: estop, replay: !!replay, recording: !!recording, task: tasks[cur] && tasks[cur].name, layout: layout, max: maxId }; }, world: function () { return world3; },
+  var tulip = window.tulip = { ready: false, live: live, rpc: rpc, api: api, seeing: function () { return proj ? proj.perception : null; }, lookFor: lookFor, setLookFor: setLookFor, sceneThings: function () { return sceneThings; }, detectors: function () { return DETECTORS; }, openSettings: function () { openSettings(); }, band: function () { band(); }, http: http, GW: GW, mods: function () { return mods; }, state: function () { return { project: proj && proj.id, launched: launched, estop: estop, replay: !!replay, recording: !!recording, task: tasks[cur] && tasks[cur].name, layout: layout, max: maxId }; }, world: function () { return world3; },
     ctx: { $: $, el: el, fmt: fmt, slug: slug, mb: mb, wait: wait, ICON: ICON, openMenu: openMenu, closeMenu: closeMenu, item: item, notify: notify, band: band, blocked: blocked, saveProject: saveProject, busReady: busReady, renderTask: renderTask,
       get proj() { return proj; }, get tasks() { return tasks; }, get cur() { return cur; }, get estop() { return estop; }, get launched() { return launched; },
       get replay() { return replay; }, set replay(v) { replay = v; }, get recording() { return recording; }, set recording(v) { recording = v; }, get agentBusy() { return agentBusy; }, set agentBusy(v) { agentBusy = v; if (v) releaseAll(); } } };
@@ -1203,14 +1240,22 @@
   renderDock(); band();
   if (!T) { $('main-load').textContent = 'The 3D view could not load here.'; }
   initPreviews();
+  // A slow server: after a third of a second the home shows with skeleton rows in the list's own place, so that
+  // nothing moves when the projects arrive. (A fast one never shows them: the list is drawn filled, once.)
+  setTimeout(function () { if (!tulip.booted && !tulip.launching && $('lov').hidden) $('setup').dataset.state = 'home'; }, 320);
+  // The home's words are drawn in their own faces from the first time they show: the page waits for the fonts (a
+  // moment at most) before it shows the name, and before it shows the rest (homeFonts, used by the first screen).
+  var homeFonts = Promise.race([document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve(), wait(400)]).then(function () { delete $('setup').dataset.fonts; });
   loadCatalog().then(function () {
     renderSetup();
     // a blueprint of ours already running (the page was reloaded): join it instead of asking for a project again
     return Promise.all([http('GET', GW + 'active'), api.get('active')]).then(function (r) {
       var st = r[0], act = r[1];
       var p = act && act.id && PROJECTS.find(function (x) { return x.id === act.id; });
+      // The first screen is decided here, once: a project that is already running is joined (the home never shows),
+      // otherwise the home with its list, already filled. Until now only the mark was on the screen.
       if (st.blueprint === tulip.blueprint && (st.running || (st.launch && st.launch.phase === 'starting')) && p) startLaunch(p, { attach: true });
-      else tab(PROJECTS.length ? 'open' : 'new');
+      else return homeFonts.then(function () { tab.fresh = true; tab('open'); tulip.booted = true; });
       tulip.booted = true;
     });
   }).catch(function (e) { showProgress(); launchFail(++launchRun, 'the app\'s server did not answer (' + e.message + ')'); });

@@ -466,6 +466,13 @@ def in_simulation(page: Page) -> bool:
     return False
 
 
+def show_projects(page: Page) -> None:
+    """The home's list of projects. It is what the home shows by itself; from the New project form it is one press back."""
+    if page.js("document.getElementById('setup').dataset.view === 'new'"):
+        show_projects(page)
+    page.wait_js("!document.getElementById('pane-open').hidden", 10, "the list of projects")
+
+
 def open_project(page: Page, dimos: Dimos, project: dict, timeout: float = 300) -> None:
     """Open a project through the page (Open project -> its row) unless it is the one running."""
     page.wait_js("!!window.tulip", 30)
@@ -478,7 +485,7 @@ def open_project(page: Page, dimos: Dimos, project: dict, timeout: float = 300) 
             page.click("#setup-btn")
             page.click("#leave-yes")
         page.wait_js("!document.getElementById('setup').hidden", 20)
-        page.click("#tab-open")
+        show_projects(page)
         page.wait_js(f"!!document.querySelector('[data-project=\"{project['id']}\"]')", 20)
         page.click(f'[data-project="{project["id"]}"]')
         in_simulation(page)

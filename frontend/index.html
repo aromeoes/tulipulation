@@ -373,6 +373,49 @@ body{font-size:14px}
 .modal h2{font-family:var(--display);text-transform:uppercase;font-size:24px;line-height:1.2;letter-spacing:-.01em;font-weight:400}
 .scrim{background:rgba(26,26,26,.42);backdrop-filter:none}
 #setup{background:var(--bg)}
+/* The home. One column with equal edges; everything on one screen; only the list (or the form's fields) scrolls. */
+.home{display:block;padding:0;overflow:hidden;place-items:initial}
+.home .hwrap{height:100%;max-width:1040px;margin:0 auto;padding:24px 32px 20px;display:flex;flex-direction:column;gap:18px;min-height:0}
+.home .hbrand{display:flex;align-items:center;gap:12px;flex:none;height:28px;color:var(--ink)}
+.home .hbrand img{height:24px;width:auto;display:block}
+.home .hname{font-family:var(--display);text-transform:uppercase;font-size:22px;line-height:1;letter-spacing:-.01em;display:inline-block;width:210px;white-space:nowrap}
+.home[data-fonts="wait"] .hname{visibility:hidden}   /* the name is drawn once, in its own face (its box is there from the start) */
+.home .hbrand .sp{flex:1}
+.home[data-state="boot"] .hlist,.home[data-state="boot"] .hnew{visibility:hidden}   /* nothing but the mark until the page knows what to show */
+.home .hlist,.home .hnew{flex:1 1 0;min-height:0;display:flex;flex-direction:column}
+.home .hnew[hidden],.home .hlist[hidden]{display:none}
+.home .hstart{display:flex;align-items:center;gap:18px;flex:none;padding:4px 0 18px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.home .hbig{height:52px;min-width:232px;padding:0 28px;font-size:16px;font-weight:600;transition:transform .12s ease,box-shadow .12s ease}
+.home .hbig:hover{transform:translateY(-1px);box-shadow:0 3px 0 rgba(27,58,255,.22)}
+.home .hbig:active{transform:translateY(1px);box-shadow:none}
+.home .hsay{color:var(--muted);max-width:44ch}
+.home .hopen{display:flex;align-items:baseline;gap:12px;flex:none;height:44px;padding:16px 0 8px}
+.home h2{margin:0;flex:none;width:200px;white-space:nowrap;font-family:var(--display);text-transform:uppercase;font-size:18px;line-height:1.1;font-weight:400;letter-spacing:-.01em}
+.home .hcols,.home .prow{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) minmax(0,1.3fr) 110px 96px;gap:16px;align-items:center;padding:0 12px}
+.home .hcols{position:sticky;top:0;z-index:1;background:var(--bg);height:26px;font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--faint);border-bottom:1px solid var(--line)}   /* inside the list: its columns are the rows' own, whatever the scrollbar takes */
+.home #plist{flex:1 1 0;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
+.home .prow{width:100%;height:40px;margin:0;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;text-align:left;font-size:13px;transition:background .12s ease}
+.home .prow:hover,.home .prow:focus-visible{background:var(--panel)}
+.home .prow:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.home .prow > *{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.home .prow b{font-weight:600}
+.home .prow span{color:var(--muted)}
+.home .prow .c-mode[data-mode="real"]{color:var(--real)}
+.home .prow .cur{color:var(--accent)}
+.home .prow.skel .skline{width:60%;margin:0;height:11px}
+.home .prow.skel b.skline{width:46%}
+.home .hempty{padding:28px 12px;color:var(--muted)}
+.home .hback{display:flex;align-items:center;gap:16px;flex:none;padding:0 0 14px;border-bottom:1px solid var(--line)}
+.home .hback .btn svg{width:12px;height:12px;stroke:currentColor;fill:none;stroke-width:1.6}
+.home .hform{flex:1 1 0;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:16px 0;display:flex;flex-direction:column;gap:14px}
+.home .hnew footer{flex:none;display:flex;gap:10px;align-items:center;justify-content:space-between;padding:14px 0 0;border-top:1px solid var(--line)}
+@media (max-width:760px){
+  .home .hwrap{padding:18px 16px 16px;gap:16px}
+  .home .hcols{display:none}
+  .home .prow{grid-template-columns:minmax(0,1fr) auto;height:52px;row-gap:0}
+  .home .prow .c-arm,.home .prow .c-cams{display:none}
+}
+@media (prefers-reduced-motion: reduce){.home .hbig,.home .prow{transition:none}.home .hbig:hover,.home .hbig:active{transform:none}}
 input[type=text],input[type=password],input[type=number],textarea,select{background:var(--panel)}
 .viewbox{background:#1a1a1a}
 .loading{color:#ADADAD}
@@ -445,6 +488,38 @@ body{padding:0}
 .dtc .n small{font-weight:400;font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:0 7px;line-height:17px}
 .dtc .w,.dtc .c{grid-column:2;font-size:12px;color:var(--muted)}
 .dtc .c{font-family:var(--mono);font-size:11px}
+/* the Perception panel: blocks under one another, each with a title line; the result is the picture itself */
+.perc .pblk{padding:10px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:8px;min-width:0}
+.perc .pblk:last-child{border-bottom:0}
+.perc .phd{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.perc .phd b{font-weight:600}
+.perc .phd span,.perc .pnote,.perc .pby{font-size:12px;color:var(--muted);margin:0}
+.perc p{margin:0}
+.perc .plink{border:0;background:none;padding:0;color:var(--accent);text-decoration:underline;font-size:12px;margin-right:8px}
+.perc .words .chip[draggable]{cursor:grab}
+.perc .words .chip.drag{opacity:.4}
+.perc .words .chip:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.perc .chip.add{color:var(--accent);border-color:var(--accent);cursor:pointer}
+.perc .ptryf{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center}
+.perc .ptryf input[type=text]{flex:1 1 140px;height:var(--h);min-width:0}
+.perc .pwith{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--muted)}
+.perc .pwith select,.perc .pwith input{height:var(--h-sm);font-size:12px}
+.perc .pwith input[type=number]{width:74px}
+.perc .pcv{background:var(--view);line-height:0}
+.perc .pcv canvas{width:100%;height:auto;display:block}
+.perc .psay{font-weight:600}
+.perc .psay[data-kind=error],.perc .pans[data-kind=error] p:not(.pby){color:var(--stop);font-weight:500}
+.perc .pfound{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:3px;font-size:12px}
+.perc .pfound li{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.perc .pfound i{width:9px;height:9px;flex:none;align-self:center}
+.perc .pfound span{color:var(--muted)}
+.perc .ptries{display:flex;flex-direction:column;gap:4px}
+.perc .ptry{display:flex;gap:8px;align-items:baseline;justify-content:space-between;text-align:left;padding:5px 8px;border:1px solid var(--line);background:var(--panel);font-size:12px}
+.perc .ptry span{color:var(--muted)}
+.perc .ptry[aria-pressed=true]{border-color:var(--ink)}
+.perc .ptwo{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px}
+.perc .pans{border:1px solid var(--line);padding:8px;display:flex;flex-direction:column;gap:6px;min-width:0}
+.perc .pans h4{margin:0;font-size:12px;font-weight:600;letter-spacing:.02em}
 .words{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .words .chip{color:var(--ink);padding-right:3px}
 .words .chip button{width:18px;height:18px;border-radius:50%;display:grid;place-items:center;color:var(--muted)}
@@ -593,6 +668,52 @@ details.adv .in{display:flex;flex-direction:column;gap:14px;padding-top:12px}
       <div class="sugg" id="sugg" hidden></div>
       <form class="sayf" id="say" hidden><input id="say-in" type="text" placeholder="Ask or tell the robot" aria-label="Message to the agent" autocomplete="off"><button class="btn pri" type="submit">Send</button></form>
     </section>
+    <section class="panel" data-id="perception" data-title="Perception">
+      <div class="ph"><span class="t">Perception</span><span class="s" id="perc-sub"></span><span class="sp"></span></div>
+      <div class="pb perc">
+        <p class="empty" id="perc-off" hidden></p>
+        <div id="perc-on">
+          <div class="pblk">
+            <div class="phd"><b>Things to look for</b><span id="perc-list-say"></span></div>
+            <div class="words" id="perc-words" role="list" aria-label="Things to look for"></div>
+            <p class="pnote" id="perc-empty" hidden></p>
+            <p class="pnote"><button class="plink" id="perc-back" type="button" hidden></button><span id="perc-saved" aria-live="polite"></span></p>
+          </div>
+          <div class="pblk">
+            <div class="phd"><b>Try a word</b><span>the detector, on the camera's picture as it is now</span></div>
+            <form class="ptryf" id="perc-try">
+              <input type="text" id="perc-word" list="perc-known" placeholder="A word, or pick one of the list" aria-label="Word to try" autocomplete="off" maxlength="40"><datalist id="perc-known"></datalist>
+              <button class="btn pri" type="submit" id="perc-go">Try</button>
+              <label class="pwith">with <select id="perc-det" aria-label="Detector for this try"></select></label>
+              <label class="pwith">threshold <input type="number" id="perc-thr" min="0" max="1" step="0.01" aria-label="Threshold for this try"></label>
+              <label class="pwith">masks <select id="perc-seg" aria-label="Masks for this try"><option value="">as the project</option><option value="none">none</option><option value="yolo">yolo</option><option value="edgetam">edgetam</option></select></label>
+            </form>
+            <p class="pnote" id="perc-step" aria-live="polite"></p>
+            <div id="perc-res" hidden>
+              <div class="pcv" id="perc-cvbox"><canvas id="perc-cv" aria-label="The picture the detector looked at, with what it found"></canvas></div>
+              <p class="psay" id="perc-say"></p>
+              <p class="pnote" id="perc-used"></p>
+              <ul class="pfound" id="perc-found"></ul>
+            </div>
+            <div class="ptries" id="perc-tries" hidden aria-label="The last tries"></div>
+          </div>
+          <div class="pblk">
+            <div class="phd"><b>What do you see?</b><span>one question, two answers</span></div>
+            <div class="ptryf"><button class="btn" type="button" id="perc-ask">Ask both</button>
+              <label class="pwith">described by <select id="perc-how" aria-label="Who describes the picture"><option value="auto">whichever can run</option><option value="local">the local model</option><option value="openai">OpenAI, with the project's key</option></select></label></div>
+            <div class="ptwo" id="perc-two" hidden>
+              <div class="pans" id="perc-a"><h4>The picture, described</h4><p class="pby" id="perc-a-by"></p><p id="perc-a-txt"></p><p class="pnote" id="perc-offers-say" hidden>Add to the things to look for:</p><div class="words" id="perc-offers"></div></div>
+              <div class="pans" id="perc-b"><h4>The list, detected</h4><p class="pby" id="perc-b-by"></p><p id="perc-b-txt"></p></div>
+            </div>
+          </div>
+          <div class="pblk">
+            <div class="phd"><b>Detector</b><span>a project setting</span></div>
+            <p class="pnote"><span id="perc-det-now"></span></p>
+            <p><button class="btn" type="button" id="perc-det-change">Change the detector…</button></p>
+          </div>
+        </div>
+      </div>
+    </section>
     <section class="panel" data-id="recs" data-title="Recordings">
       <div class="ph"><span class="t">Recordings</span><span class="s" id="recs-sub"></span><span class="sp"></span></div>
       <div class="rtools">
@@ -607,14 +728,28 @@ details.adv .in{display:flex;flex-direction:column;gap:14px;padding-top:12px}
     </section>
   </div>
 
-  <!-- project -->
-  <div class="scrim" id="setup">
-    <div class="modal" role="dialog" aria-label="Project">
-      <header>
-        <div class="seg2" role="tablist"><button role="tab" id="tab-new" aria-selected="true">New project</button><button role="tab" id="tab-open" aria-selected="false">Open project</button></div>
+  <!-- home: the first screen, and the screen between projects. One screen that does not scroll: the list scrolls
+       inside its own area. While the page finds out what to show (a project may already be running) only the mark
+       is there, at the place it keeps; nothing of the home appears and then goes away. -->
+  <div class="scrim home" id="setup" data-state="boot" data-view="list" data-fonts="wait">
+    <div class="hwrap">
+      <header class="hbrand">
+        <img src="assets/dimensional-symbol.svg" alt="Dimensional" width="57" height="24">
+        <span class="hname">Tulipulation</span>
+        <span class="sp"></span>
         <button class="ib" id="setup-x" aria-label="Close" hidden><svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
       </header>
-      <div class="body" id="pane-new">
+      <section class="hlist" id="pane-open" aria-labelledby="hopen-h">
+        <div class="hstart">
+          <button class="btn pri hbig" id="tab-new" type="button">Start new project</button>
+          <span class="hsay">Pick an arm and its cameras, and name the task.</span>
+        </div>
+        <div class="hopen"><h2 id="hopen-h">Open project</h2><span class="muted" id="pcount"></span></div>
+        <div id="plist" role="list" aria-busy="true"><div class="hcols" aria-hidden="true"><span>Name</span><span>Arm</span><span>Cameras</span><span>Last used</span><span>Last run</span></div><div class="prow skel" aria-hidden="true"><b class="skline">&nbsp;</b><span class="skline">&nbsp;</span><span class="skline">&nbsp;</span><span class="skline">&nbsp;</span><span class="skline">&nbsp;</span></div><div class="prow skel" aria-hidden="true"><b class="skline">&nbsp;</b><span class="skline">&nbsp;</span><span class="skline">&nbsp;</span><span class="skline">&nbsp;</span><span class="skline">&nbsp;</span></div><div class="prow skel" aria-hidden="true"><b class="skline">&nbsp;</b><span class="skline">&nbsp;</span><span class="skline">&nbsp;</span><span class="skline">&nbsp;</span><span class="skline">&nbsp;</span></div><div class="prow skel" aria-hidden="true"><b class="skline">&nbsp;</b><span class="skline">&nbsp;</span><span class="skline">&nbsp;</span><span class="skline">&nbsp;</span><span class="skline">&nbsp;</span></div><div class="prow skel" aria-hidden="true"><b class="skline">&nbsp;</b><span class="skline">&nbsp;</span><span class="skline">&nbsp;</span><span class="skline">&nbsp;</span><span class="skline">&nbsp;</span></div><div class="prow skel" aria-hidden="true"><b class="skline">&nbsp;</b><span class="skline">&nbsp;</span><span class="skline">&nbsp;</span><span class="skline">&nbsp;</span><span class="skline">&nbsp;</span></div></div>
+      </section>
+      <section class="hnew" id="pane-new" hidden aria-labelledby="hnew-h">
+        <div class="hback"><button class="btn" id="tab-open" type="button" aria-label="Back to the projects"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3L5 8l5 5"/></svg>Projects</button><h2 id="hnew-h">New project</h2></div>
+        <div class="body hform">
         <div class="two">
           <div class="fl"><label for="pname">Project name</label><input type="text" id="pname" placeholder="My first project" autocomplete="off"></div>
           <div class="fl"><label for="goal">What task are you trying to accomplish?</label><input type="text" id="goal" placeholder="Put the block in the bin" autocomplete="off"></div>
@@ -623,12 +758,12 @@ details.adv .in{display:flex;flex-direction:column;gap:14px;padding-top:12px}
         <div class="fl"><span class="lab"><span>Arm</span></span><div class="arms" id="arms" role="radiogroup" aria-label="Arm"><div class="arm skel" aria-hidden="true"><div class="pvw"><div class="skbox"></div></div><div class="i"><span class="n skline">&nbsp;</span><span class="d skline short">&nbsp;</span></div></div><div class="arm skel" aria-hidden="true"><div class="pvw"><div class="skbox"></div></div><div class="i"><span class="n skline">&nbsp;</span><span class="d skline short">&nbsp;</span></div></div><div class="arm skel" aria-hidden="true"><div class="pvw"><div class="skbox"></div></div><div class="i"><span class="n skline">&nbsp;</span><span class="d skline short">&nbsp;</span></div></div></div></div>
         <div class="fl"><span class="lab"><span>Cameras</span><span id="cam-hint"></span></span><div class="arms" id="cams"><div class="arm skel" aria-hidden="true"><div class="pvw"><div class="skbox"></div></div><div class="i"><span class="n skline">&nbsp;</span><span class="d skline short">&nbsp;</span></div></div><div class="arm add skel" aria-hidden="true"></div></div></div>
               <details class="adv" id="np-adv"><summary>Advanced</summary><div class="in" id="np-seeing"></div></details>
-      </div>
-      <div class="body" id="pane-open" hidden><div id="plist"><div class="prow skel" aria-hidden="true"><div><b class="skline">&nbsp;</b><div class="meta skline short">&nbsp;</div></div><span></span></div><div class="prow skel" aria-hidden="true"><div><b class="skline">&nbsp;</b><div class="meta skline short">&nbsp;</div></div><span></span></div><div class="prow skel" aria-hidden="true"><div><b class="skline">&nbsp;</b><div class="meta skline short">&nbsp;</div></div><span></span></div></div></div>
-      <footer>
-        <span class="bpn" id="bpn"></span>
-        <button class="btn pri" id="launch">Create project</button>
-      </footer>
+        </div>
+        <footer>
+          <span class="bpn" id="bpn"></span>
+          <button class="btn pri" id="launch">Create project</button>
+        </footer>
+      </section>
     </div>
   </div>
 
@@ -751,6 +886,7 @@ details.adv .in{display:flex;flex-direction:column;gap:14px;padding-top:12px}
 <script src="app.js"></script>
 <script src="recs.js"></script>
 <script src="agent.js"></script>
+<script src="perception.js"></script>
 <script src="planner.js"></script>
 <script src="cloud.js"></script>
 <script src="headset.js"></script>

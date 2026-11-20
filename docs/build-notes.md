@@ -302,3 +302,31 @@ Tried against the live app on 2026-11-20, after the server was restarted on it:
 Day to day: a session that leaves its project running leaves it to nobody (the next session has another token and
 refuses). To go on with the same run, the shell exports `TULIP_CHECKS_TOKEN` (any word) to the tools and checks it
 runs one after the other; that never makes a person's run its own, because a person's launch carries no token.
+
+## No hardcoded list, the Perception panel, the home screen (2026-11-20, written offline)
+
+Written in a separate worktree while the owner used the app: everything below passed its offline checks and none
+of it has run on DimOS or been seen in the real app yet. What is still to do with the app is listed last.
+
+| Item | What was there | What it is now | Offline check |
+|---|---|---|---|
+| The list of things to look for | Written twice in code (blueprint and server), a word per object in `bench.py`, object names in the agent's notes | Scene data: `scene/things.json` gives each body of the simulated bench its label, its words and what the agent is told about it (and where the bodies stand). A simulated run looks for the words of the things on its bench, less what the user took out, plus what the user added, in the user's order; the project stores those changes (`perception.look_for.sim`). On real hardware and in Camera only the list is only what the user said is on the bench (`look_for.real`): empty at first. `seeing.look_for()` makes the list for the blueprint, the page makes the same one from the run's `scene_things` | `test_look_for.py`: no word of the scene is in any source file; another scene's data gives another list and other notes; old projects are read as changes |
+| Dynamic | A changed list restarted the project | The stock skills take their words per call, so nothing restarts: the page saves the change, and the chat module tells the agent the new list with the person's next message (`AgentChat.set_look_for`, a note in front of the message that the chat does not show). Changing the detector still restarts the project: scene registration loads its detector when it starts | the note's wording and its place in the code |
+| The agent's notes | Sentences about the bench's objects | Generated from the list and the scene's data (`prompts.system_prompt(..., look_for, things)`), with a different wording when the list is empty | as above |
+| Perception tester | Nothing in DimOS puts its pieces together (table in the report to the owner: boxes only as a stream, masks nowhere, no timing, detector and thresholds fixed while a module runs, a scan is remembered by the pick skills) | `perception_tester.py`: DimOS's own detector, segmenter and vision-language classes run by a module of ours, one try at a time, loaded on demand and let go when idle; a try answers the picture, boxes, confidences, mask outlines, times, settings and, when the camera's place is known, the position. The free description comes from DimOS's local Moondream, or the way DimOS's VLMAgent asks a chat model when the local one cannot run and the project has a key; the answer says which | `test_perception_tester.py`: outlines, positions from depth, words offered, who describes, a try's settings. No model was loaded |
+| Perception panel | The list was a field of Project settings | `frontend/perception.js`: the list (add, remove, reorder), the tester with the last five tries, "What do you see?" asked both ways with words offered for the list, the detector with the way to change it | syntax only |
+| Home | Opening the app showed New project, then switched to Open project | One screen: the mark and the name, "Start new project", "Open project" with the list (name, arm, cameras, last used, last run). Decided before anything of it is drawn; a running project is joined without the home showing; 12 rows fit at 1280x720, 16 at 1440x900; the list scrolls, the page never | `test_home.py` on a stand-in (`home_stand.py`), every frame from navigation to idle: 7 checks |
+
+Limits and open points, as built:
+
+| | |
+|---|---|
+| The free description through OpenAI | Follows VLMAgent's code path (its default model, DimOS's image encoding) inside the tester instead of running the VLMAgent module beside it: calling one module from another needs wiring that could not be tried offline |
+| GPU memory of the tester | Not measured. It holds one model at a time and none when idle; whether Moondream fits beside owlv2 and the simulation on 8 GB is to be measured, and "not enough GPU memory" is said plainly when it does not |
+| The server's own scene table (labels and shapes for the 3D view) | Still in `server/api.py`: it is the 3D view's catalogue, not the list of things to look for. It could be read from the run too |
+| Reordering the list | By dragging a word onto another, or with the arrow keys on a focused word |
+
+Still to do with the app: run every changed path on DimOS (the list at run time, the agent learning a changed list,
+the tester with each detector, both describers, the panel in a browser), adapt the checks that used the old dialog
+and the old word field (`test_seeing.py`, `test_seeing_settings.py`, the first-paint check in `test_scene_quiet.py`,
+P1 and P2), write the checks and record the videos of the new stories, measure the tester's memory.

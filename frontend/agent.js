@@ -13,7 +13,15 @@
   // The suggestions. What needs to know where things are (the pick and place skills) is off, with the reason, while the
   // run has no such skills; asking what is in the picture works whenever DimOS's scene registration is in the run.
   var BLIND = ['Where is the arm?', 'Go home', 'Open the gripper'];
-  function seeing() { var words = (C.proj && C.proj.perception && C.proj.perception.prompts) || []; return ['What do you see?', 'Pick up the ' + (words[0] || 'block'), 'Put it in the bin']; }
+  // The suggestions name nothing by themselves: the thing to pick is the first word of the project's list that is not
+  // the bench's own container, and the place is the container the scene says is fixed to the table (its label).
+  function seeing() {
+    var words = tulip.lookFor ? tulip.lookFor() : [], scene = (tulip.sceneThings && tulip.sceneThings()) || { things: {} }, fixed = null, own = [];
+    Object.keys(scene.things || {}).forEach(function (k) { var t = scene.things[k]; if (t.fixed) { fixed = fixed || t; own = own.concat((t.look_for || []).map(function (w) { return w.toLowerCase(); })); } });
+    var thing = words.filter(function (w) { return own.indexOf(w.toLowerCase()) < 0; })[0];
+    return ['What do you see?'].concat(thing ? ['Pick up the ' + thing] : []).concat(thing && fixed ? ['Put it in the ' + fixed.label] : []);
+  }
+  tulip.onLookFor = (tulip.onLookFor || []).concat([function () { if (C.proj && !$('sugg').hidden) suggest(); }]);   // the chips name the list's things
   function suggest() {
     var places = !!tulip.mods().pick, picture = places || !!tulip.mods().scene, why = (tulip.sight && tulip.sight.why) || 'The agent cannot see in this run';
     $('sugg').innerHTML = '';

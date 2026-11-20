@@ -8,7 +8,7 @@ import time
 
 import pytest
 
-from conftest import in_simulation, unpoint, APP, OUT, SCREENS, api, open_project, point, rotation_between, scene_rect, story_project, wait_until
+from conftest import in_simulation, unpoint, APP, OUT, SCREENS, api, open_project, point, rotation_between, scene_rect, story_project, wait_until, show_projects
 
 CAMERA = "wrist_camera_truth_optical_frame"
 
@@ -25,7 +25,7 @@ def test_P4_starting_a_project_shows_progress(page, dimos):
         wait_until(lambda: not dimos.active().get("running"), 40, "the blueprint to stop")
     page.goto(APP)
     page.wait_js("!!window.tulip && !document.getElementById('setup').hidden", 30)
-    page.click("#tab-open")
+    show_projects(page)
     page.wait_js(f"!!document.querySelector('[data-project=\"{project['id']}\"]')", 20)
     page.click(f'[data-project="{project["id"]}"]')
     in_simulation(page)
@@ -76,7 +76,7 @@ def test_P4_a_failure_says_what_failed(page, dimos):
             dimos.stop()
         page.goto(APP)
         page.wait_js("!!window.tulip && !document.getElementById('setup').hidden", 30)
-        page.click("#tab-open")
+        show_projects(page)
         page.wait_js(f"!!document.querySelector('[data-project=\"{broken['id']}\"]')", 20)
         page.click(f'[data-project="{broken["id"]}"]')
         in_simulation(page)

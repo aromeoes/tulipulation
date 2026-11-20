@@ -33,6 +33,8 @@ class AgentChatConfig(ModuleConfig):
     #: the bin's inside, [[x0, x1], [y0, y1]], and the height of its walls
     bin_inner: list[list[float]] = []
     bin_height: float = 0.06
+    #: the project's list of things to look for when the run started (what the agent's instructions say)
+    look_for: list[str] = []
 
 
 class AgentChat(Module):
@@ -53,6 +55,9 @@ class AgentChat(Module):
         self._bodies: dict[str, tuple[float, float, float]] = {}
         self._before_pick: dict[str, tuple[float, float, float]] = {}
         self._held: str | None = None
+        # the list can change while the project runs (the Perception panel): the agent is told with the next message
+        self._look_for: list[str] = list(self.config.look_for)
+        self._told: list[str] = list(self.config.look_for)
 
     @rpc
     def start(self) -> None:
@@ -138,6 +143,9 @@ class AgentChat(Module):
                 elif tool == "place_at" and "Place complete" in text:
                     threading.Thread(target=self._check_place, daemon=True).start()
         elif isinstance(message, HumanMessage):
+            # the note about a changed list is for the agent: the chat shows what the person typed
+            if text.startswith("(The project's list of things to look for is now") and "\n\n" in text:
+                text = text.split("\n\n", 1)[1]
             self._add("human", text)
 
     @rpc
@@ -147,9 +155,29 @@ class AgentChat(Module):
         if text:
             with self._lock:
                 self._idle = False
+                changed = self._look_for != self._told
+                self._told = list(self._look_for)
+            if changed:
+                from tulipulation.prompts import list_note
+
+                text = list_note(self._told) + "\n\n" + text
             self.human_input.publish(text)
         with self._lock:
             return len(self._entries)
+
+    @rpc
+    def set_look_for(self, words: list[str]) -> dict[str, Any]:
+        """The project's list changed (the Perception panel saved it): the agent learns it with the next message."""
+        from tulipulation import seeing
+
+        with self._lock:
+            self._look_for = seeing.clean(words)
+            return {"look_for": list(self._look_for), "agent_knows": self._look_for == self._told}
+
+    @rpc
+    def look_for(self) -> dict[str, Any]:
+        with self._lock:
+            return {"look_for": list(self._look_for), "agent_knows": self._look_for == self._told}
 
     @rpc
     def chat_since(self, n: int = 0) -> dict[str, Any]:

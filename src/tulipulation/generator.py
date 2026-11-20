@@ -58,6 +58,13 @@ def real_request(project: dict[str, Any]) -> dict[str, Any] | None:
     return asked
 
 
+def _tester(perception: dict[str, Any], real: bool, target_frame: str) -> Any:
+    """The Perception panel's tester, with the project's detector and its choice of who describes a picture."""
+    from tulipulation.perception_tester import PerceptionTester
+
+    return PerceptionTester.blueprint(detector=seeing.detector(perception), real=real, target_frame=target_frame, describe_with=str(perception.get("describe_with") or "auto"))
+
+
 def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
     """The same project on the real arm: DimOS's stock connection for the arm in place of the simulator.
 
@@ -161,6 +168,8 @@ def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
                     max_distance=1.5,
                     min_detections_for_permanent=1,
                 ),
+                # the Perception panel's tester (perception_tester.py): a real camera's place is not known, so no positions
+                _tester(seen_with, real=True, target_frame=""),
             ]
     features = {**DEFAULT_FEATURES, **(project.get("features") or {})}
     has_camera = bool(asked.get("camera") == "oak" and cameras and (cameras[0].get("mount") or {}).get("parent") == "gripper")
@@ -177,8 +186,9 @@ def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
         picture = bool(has_camera and features["perception"])
         parts += [
             McpServer.blueprint(port=MCP_PORT),
-            Agent.blueprint(system_prompt=system_prompt(arm, sees=False, cameras=1 if has_camera else 0, picture=picture, look_for=seeing.prompts(project.get("perception") or {}), real=True, stand_in=bool(asked.get("camera_only")))),
-            AgentChat.blueprint(objects={}, bin_inner=[[0.0, 0.0], [0.0, 0.0]]),
+            Agent.blueprint(system_prompt=system_prompt(arm, sees=False, cameras=1 if has_camera else 0, picture=picture, look_for=seeing.look_for(project.get("perception"), None), real=True, stand_in=bool(asked.get("camera_only")))),
+            # a real bench: the list is only what the user said is on it (it starts empty), never the simulated bench's words
+            AgentChat.blueprint(objects={}, bin_inner=[[0.0, 0.0], [0.0, 0.0]], look_for=seeing.look_for(project.get("perception"), None)),
         ]
     # The recorder and the episode monitor, as in the simulated project: the same streams, the real camera's size.
     if features["recorder"] and project.get("session_dir"):
@@ -294,6 +304,7 @@ def build(project: dict[str, Any]) -> Blueprint:
             base_frame_id="world",  # the simulator's own camera pose, in the planning frame
             reset_joint_positions=list(arm.ready_joints),
             tracked_bodies=bench.tracked(bench.layout_for(arm.arm)),
+            things=bench.on_the_bench(bench.layout_for(arm.arm)),   # the scene's own data: the page reads the list's start from the run
         ),
         Primer.blueprint(),
         # The stock planner, with JSON RPCs over its operator facade for the app's Planner tab.
@@ -335,6 +346,8 @@ def build(project: dict[str, Any]) -> Blueprint:
     # Real hardware always needs the calibration.
     sees = bool(features["perception"] and cameras and (calibrated or project.get("trust_mount")))
     seen_with = project.get("perception") or {}
+    # what this run looks for: the words of the things on its simulated bench, with the user's changes (seeing.py)
+    looked_for = seeing.look_for(seen_with, bench.words(bench.layout_for(arm.arm)))
     # ... and until then DimOS's scene registration still says what is in the picture (below)
     picture = bool(features["perception"] and cameras and not sees)
     if cameras:
@@ -373,6 +386,8 @@ def build(project: dict[str, Any]) -> Blueprint:
                 max_distance=float(seen_with.get("max_distance") or 0.8),
                 min_detections_for_permanent=1,
             ),
+            # the Perception panel's tester (perception_tester.py): the camera's place is known here, so it also says where
+            _tester(seen_with, real=False, target_frame="world"),
         ]
     elif picture:
         # A camera whose place on the arm is not known (not calibrated, and the mount is not taken for it): the same
@@ -387,6 +402,7 @@ def build(project: dict[str, Any]) -> Blueprint:
 
         # what the look found, counted by name, without what is not a thing on the table (scene_facts.py)
         parts.append(PictureFacts.blueprint())
+        parts.append(_tester(seen_with, real=False, target_frame=""))   # the Perception panel's tester: picture only
         parts.append(
             ObjectSceneRegistrationModule.blueprint(
                 target_frame=f"{bench.CAMERA_NAMES[0]}_color_optical_frame",
@@ -407,8 +423,8 @@ def build(project: dict[str, Any]) -> Blueprint:
 
         parts += [
             McpServer.blueprint(port=MCP_PORT),
-            Agent.blueprint(system_prompt=system_prompt(arm, sees=sees, cameras=len(cameras), watch=bool(features.get("watch")), picture=picture, look_for=seeing.prompts(seen_with))),
-            AgentChat.blueprint(objects={name: entry["label"] for name, entry in bench.CATALOG.items()}, bin_inner=[list(bench.BIN_INNER[0]), list(bench.BIN_INNER[1])]),
+            Agent.blueprint(system_prompt=system_prompt(arm, sees=sees, cameras=len(cameras), watch=bool(features.get("watch")), picture=picture, look_for=looked_for, things=bench.on_the_bench(bench.layout_for(arm.arm)))),
+            AgentChat.blueprint(objects=bench.labels(bench.layout_for(arm.arm)), look_for=looked_for, bin_inner=[list(bench.BIN_INNER[0]), list(bench.BIN_INNER[1])]),
         ]
         if features.get("watch") and cameras:
             # DimOS's skills that watch the camera: look_out_for / stop_looking_out (a local moondream model,

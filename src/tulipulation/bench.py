@@ -25,24 +25,55 @@ ARM_XML = {
 
 #: The first camera keeps DimOS's stock stream names (color_image, ...); the others are cam1, cam2, cam3.
 CAMERA_NAMES = ("wrist_camera", "cam1", "cam2", "cam3")
-#: The objects of the bench: the set DimOS's official pick skills take (spike/README.md: three runs each with the
-#: stock grasp, B601 and OpenYAM 3/3 on all three, xArm7 3/3 on the block only), and the detector word for each.
-#: Body names are bench.xml's; `label` is what the app calls them.
-CATALOG = {
-    "block35": {"label": "block", "prompt": "blue cube"},   # "cube" alone also names the red can from above (measured)
-    "box_tall": {"label": "box", "prompt": "brown box"},
-    "can_small": {"label": "can", "prompt": "red can"},
-}
-#: Where they stand: name -> (x, y) or (x, y, yaw in degrees). One scene, with a placement table per arm:
-#: no single placement worked for both the B601 and the OpenYAM (the OpenYAM needs them 3 cm nearer the centre line).
-LAYOUT: dict[str, tuple[float, ...]] = {"block35": (0.36, 0.0, 30.0), "box_tall": (0.30, 0.15), "can_small": (0.30, -0.15)}
-LAYOUT_FOR: dict[str, dict[str, tuple[float, ...]]] = {
-    "openyam": {"block35": (0.38, 0.0, 30.0), "box_tall": (0.33, 0.12), "can_small": (0.33, -0.12)},
-}
+#: What stands on the bench is scene data, not code: scene/things.json names each body's label, the words a
+#: detector knows it by and what the agent is told about it, and where the bodies stand (one placement table per
+#: arm where it differs: no single placement worked for both the B601 and the OpenYAM, which needs them 3 cm
+#: nearer the centre line). The set is the one DimOS's official pick skills take (spike/README.md).
+THINGS_JSON = SCENE_DIR / "things.json"
+
+
+def _scene_data() -> dict:
+    import json
+
+    return json.loads(THINGS_JSON.read_text())
+
+
+def things() -> dict[str, dict]:
+    """Every body the scene data describes: name -> {label, look_for, about, note, fixed}."""
+    return {name: dict(entry) for name, entry in _scene_data()["things"].items()}
 
 
 def layout_for(arm: str) -> dict[str, tuple[float, ...]]:
-    return dict(LAYOUT_FOR.get(arm, LAYOUT))
+    """Where the movable things stand for this arm: body -> (x, y) or (x, y, yaw in degrees)."""
+    placed = _scene_data()["placed"]
+    return {name: tuple(float(v) for v in at) for name, at in placed.get(arm, placed["default"]).items()}
+
+
+def on_the_bench(layout: dict[str, tuple[float, ...]] | None = None) -> dict[str, dict]:
+    """The things a project's bench really holds: the bodies of its layout and what is fixed to the table,
+    each with its scene data (a body the data does not describe is called by its own name and has no words)."""
+    known = things()
+    layout = layout_for("default") if layout is None else layout
+    out = {name: known.get(name, {"label": name, "look_for": []}) for name in layout}
+    out.update({name: entry for name, entry in known.items() if entry.get("fixed")})
+    return out
+
+
+def words(layout: dict[str, tuple[float, ...]] | None = None) -> list[str]:
+    """What a simulated project looks for before the user changes anything: the words of the things on its bench."""
+    out: list[str] = []
+    for entry in on_the_bench(layout).values():
+        for word in entry.get("look_for") or []:
+            if word.lower() not in [w.lower() for w in out]:
+                out.append(word)
+    return out
+
+
+def labels(layout: dict[str, tuple[float, ...]] | None = None) -> dict[str, str]:
+    """Body name -> what the app calls it, for the movable things of a layout."""
+    known = things()
+    layout = layout_for("default") if layout is None else layout
+    return {name: known.get(name, {}).get("label", name) for name in layout}
 
 
 BIN_CENTRE = (0.17, 0.0)
@@ -57,7 +88,7 @@ MOUNT_Z = {"b601": 0.0, "openyam": 0.0764, "xarm7": 0.0}
 
 def tracked(layout: dict[str, tuple[float, ...]] | None = None) -> list[str]:
     """Bodies whose true pose the simulator reports on `body_poses` (drawn by the app's 3D view)."""
-    return [*(layout or LAYOUT), "bin"]
+    return [*(layout_for("default") if layout is None else layout), *(name for name, entry in things().items() if entry.get("fixed"))]
 
 
 def build_tag() -> Path:
