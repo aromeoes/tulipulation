@@ -230,6 +230,16 @@ def perception(project: dict, given: dict | None = None) -> dict:
     return out
 
 
+def trust_mount(project: dict) -> bool:
+    """Whether a project may see with its cameras where their mounts say they are, before any calibration.
+
+    Every project runs in simulation today, where the mount's numbers are exactly where the simulated camera is
+    (measured: the same detections, position error and pick success as after calibrating), so the default is yes.
+    A project can switch it off (`trust_mount: false`); a project on real hardware must not have it.
+    """
+    return bool(project.get("trust_mount", True))
+
+
 def public(project: dict) -> dict:
     """A project as the page sees it: everything but the key itself."""
     out = {key: value for key, value in project.items() if key != "api_key"}

@@ -262,22 +262,31 @@
     var s = Date.now() / 1000 - t; if (s < 90) return 'just now'; if (s < 3600) return Math.round(s / 60) + ' minutes ago'; if (s < 86400) return Math.round(s / 3600) + ' hours ago'; return Math.round(s / 86400) + ' days ago';
   }
   function renderOpen() {
-    $('plist').innerHTML = '';
-    if (!PROJECTS.length) $('plist').appendChild(el('div', 'empty', 'No projects yet. Make one under New project.'));
-    PROJECTS.forEach(function (p) {
-      var b = el('button', 'prow'); b.type = 'button'; b.dataset.project = p.id; var l = el('div', ''); l.style.minWidth = '0';
-      l.appendChild(el('b', '', p.name));
-      var eps = p.episodes || 0, isCur = proj && proj.id === p.id;
-      l.appendChild(el('div', 'meta', armOf(p.arm).name + ' · ' + (p.cameras.length ? p.cameras.map(function (c) { return camOf(c.type).name; }).join(', ') : 'no camera') + ' · ' + p.tasks.length + (p.tasks.length === 1 ? ' task' : ' tasks') + ' · ' + eps + (eps === 1 ? ' episode' : ' episodes') + ' · opened ' + ago(p.opened_at || p.created_at)));
-      b.appendChild(l); b.appendChild(el('span', isCur ? 'cur' : 'muted', isCur ? 'Open now' : 'Open'));
+    var list = $('plist'); list.innerHTML = ''; list.removeAttribute('aria-busy');
+    $('pcount').textContent = PROJECTS.length ? PROJECTS.length + (PROJECTS.length === 1 ? ' project' : ' projects') : '';
+    if (PROJECTS.length) { var head = el('div', 'hcols'); head.setAttribute('aria-hidden', 'true'); ['Name', 'Arm', 'Cameras', 'Last used', 'Last run'].forEach(function (t) { head.appendChild(el('span', '', t)); }); list.appendChild(head); }
+    if (!PROJECTS.length) list.appendChild(el('div', 'hempty', 'No projects yet. Start a new one above: it opens in simulation, so nothing needs to be plugged in.'));
+    // most recently used first; each row opens its project (and asks where to run it when there is a choice)
+    PROJECTS.slice().sort(function (a, b) { return (b.opened_at || b.created_at || 0) - (a.opened_at || a.created_at || 0); }).forEach(function (p) {
+      var b = el('button', 'prow'); b.type = 'button'; b.dataset.project = p.id; b.setAttribute('role', 'listitem');
+      var isCur = proj && proj.id === p.id, cams = p.cameras.length ? p.cameras.map(function (c) { return camOf(c.type).name; }).join(', ') : 'no camera';
+      var mode = isCur ? 'open now' : p.last_mode === 'real' ? 'real hardware' : p.last_mode === 'camera' ? 'camera only' : p.last_mode === 'sim' ? 'simulation' : 'not run yet';
+      b.appendChild(el('b', '', p.name));
+      b.appendChild(el('span', 'c-arm', armOf(p.arm).name)); b.appendChild(el('span', 'c-cams', cams));
+      b.appendChild(el('span', 'c-used', p.opened_at ? ago(p.opened_at) : 'never'));
+      var m = el('span', isCur ? 'c-mode cur' : 'c-mode', mode); m.dataset.mode = p.last_mode === 'real' ? 'real' : p.last_mode || ''; b.appendChild(m);
+      b.title = p.name + ' · ' + armOf(p.arm).name + ' · ' + cams + ' · ' + p.tasks.length + (p.tasks.length === 1 ? ' task' : ' tasks') + ' · ' + (p.episodes || 0) + ((p.episodes || 0) === 1 ? ' episode' : ' episodes');
       b.addEventListener('click', function () { if (isCur) { resetSetupFooter(); $('setup').hidden = true; } else openChoice(p); });
-      $('plist').appendChild(b);
+      list.appendChild(b);
     });
   }
   function tab(which) {
-    var nw = which === 'new'; $('tab-new').setAttribute('aria-selected', String(nw)); $('tab-open').setAttribute('aria-selected', String(!nw));
+    var nw = which === 'new'; $('setup').dataset.view = nw ? 'new' : 'list'; $('setup').dataset.state = 'home';
+    $('tab-new').setAttribute('aria-selected', String(nw)); $('tab-open').setAttribute('aria-selected', String(!nw));   // the two were tabs once; the state is still read from here
     $('pane-new').hidden = !nw; $('pane-open').hidden = nw; $('launch').hidden = !nw; $('bpn').hidden = !nw;
-    if (nw) { if (pv) for (var id in pv.cards) pv.cards[id].drawn = false; } else { renderOpen(); loadCatalog().then(renderOpen); }
+    if (nw) { if (pv) for (var id in pv.cards) pv.cards[id].drawn = false; if (!$('setup').hidden) $('pname').focus(); }
+    else if (tab.fresh) { tab.fresh = false; renderOpen(); }           // the list was loaded a moment ago (the first screen): drawn once, as it is
+    else { renderOpen(); loadCatalog().then(renderOpen); }
   }
   $('tab-new').addEventListener('click', function () { tab('new'); }); $('tab-open').addEventListener('click', function () { tab('open'); });
 
@@ -1175,7 +1184,7 @@
   function renderRecs() { if (tulip.renderRecs) tulip.renderRecs(); }
 
   /* ───────── boot ───────── */
-  var tulip = window.tulip = { ready: false, live: live, rpc: rpc, api: api, seeing: function () { return proj ? proj.perception : null; }, lookFor: lookFor, setLookFor: setLookFor, scene: function () { return sceneThings; }, detectors: function () { return DETECTORS; }, openSettings: function () { openSettings(); }, band: function () { band(); }, http: http, GW: GW, mods: function () { return mods; }, state: function () { return { project: proj && proj.id, launched: launched, estop: estop, replay: !!replay, recording: !!recording, task: tasks[cur] && tasks[cur].name, layout: layout, max: maxId }; }, world: function () { return world3; },
+  var tulip = window.tulip = { ready: false, live: live, rpc: rpc, api: api, seeing: function () { return proj ? proj.perception : null; }, lookFor: lookFor, setLookFor: setLookFor, sceneThings: function () { return sceneThings; }, detectors: function () { return DETECTORS; }, openSettings: function () { openSettings(); }, band: function () { band(); }, http: http, GW: GW, mods: function () { return mods; }, state: function () { return { project: proj && proj.id, launched: launched, estop: estop, replay: !!replay, recording: !!recording, task: tasks[cur] && tasks[cur].name, layout: layout, max: maxId }; }, world: function () { return world3; },
     ctx: { $: $, el: el, fmt: fmt, slug: slug, mb: mb, wait: wait, ICON: ICON, openMenu: openMenu, closeMenu: closeMenu, item: item, notify: notify, band: band, blocked: blocked, saveProject: saveProject, busReady: busReady, renderTask: renderTask,
       get proj() { return proj; }, get tasks() { return tasks; }, get cur() { return cur; }, get estop() { return estop; }, get launched() { return launched; },
       get replay() { return replay; }, set replay(v) { replay = v; }, get recording() { return recording; }, set recording(v) { recording = v; }, get agentBusy() { return agentBusy; }, set agentBusy(v) { agentBusy = v; if (v) releaseAll(); } } };
@@ -1231,14 +1240,22 @@
   renderDock(); band();
   if (!T) { $('main-load').textContent = 'The 3D view could not load here.'; }
   initPreviews();
+  // A slow server: after a third of a second the home shows with skeleton rows in the list's own place, so that
+  // nothing moves when the projects arrive. (A fast one never shows them: the list is drawn filled, once.)
+  setTimeout(function () { if (!tulip.booted && !tulip.launching && $('lov').hidden) $('setup').dataset.state = 'home'; }, 320);
+  // The home's words are drawn in their own faces from the first time they show: the page waits for the fonts (a
+  // moment at most) before it shows the name, and before it shows the rest (homeFonts, used by the first screen).
+  var homeFonts = Promise.race([document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve(), wait(400)]).then(function () { delete $('setup').dataset.fonts; });
   loadCatalog().then(function () {
     renderSetup();
     // a blueprint of ours already running (the page was reloaded): join it instead of asking for a project again
     return Promise.all([http('GET', GW + 'active'), api.get('active')]).then(function (r) {
       var st = r[0], act = r[1];
       var p = act && act.id && PROJECTS.find(function (x) { return x.id === act.id; });
+      // The first screen is decided here, once: a project that is already running is joined (the home never shows),
+      // otherwise the home with its list, already filled. Until now only the mark was on the screen.
       if (st.blueprint === tulip.blueprint && (st.running || (st.launch && st.launch.phase === 'starting')) && p) startLaunch(p, { attach: true });
-      else tab(PROJECTS.length ? 'open' : 'new');
+      else return homeFonts.then(function () { tab.fresh = true; tab('open'); tulip.booted = true; });
       tulip.booted = true;
     });
   }).catch(function (e) { showProgress(); launchFail(++launchRun, 'the app\'s server did not answer (' + e.message + ')'); });

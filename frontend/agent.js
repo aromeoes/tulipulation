@@ -16,7 +16,7 @@
   // The suggestions name nothing by themselves: the thing to pick is the first word of the project's list that is not
   // the bench's own container, and the place is the container the scene says is fixed to the table (its label).
   function seeing() {
-    var words = tulip.lookFor ? tulip.lookFor() : [], scene = (tulip.scene && tulip.scene()) || { things: {} }, fixed = null, own = [];
+    var words = tulip.lookFor ? tulip.lookFor() : [], scene = (tulip.sceneThings && tulip.sceneThings()) || { things: {} }, fixed = null, own = [];
     Object.keys(scene.things || {}).forEach(function (k) { var t = scene.things[k]; if (t.fixed) { fixed = fixed || t; own = own.concat((t.look_for || []).map(function (w) { return w.toLowerCase(); })); } });
     var thing = words.filter(function (w) { return own.indexOf(w.toLowerCase()) < 0; })[0];
     return ['What do you see?'].concat(thing ? ['Pick up the ' + thing] : []).concat(thing && fixed ? ['Put it in the ' + fixed.label] : []);

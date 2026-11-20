@@ -373,6 +373,49 @@ body{font-size:14px}
 .modal h2{font-family:var(--display);text-transform:uppercase;font-size:24px;line-height:1.2;letter-spacing:-.01em;font-weight:400}
 .scrim{background:rgba(26,26,26,.42);backdrop-filter:none}
 #setup{background:var(--bg)}
+/* The home. One column with equal edges; everything on one screen; only the list (or the form's fields) scrolls. */
+.home{display:block;padding:0;overflow:hidden;place-items:initial}
+.home .hwrap{height:100%;max-width:1040px;margin:0 auto;padding:24px 32px 20px;display:flex;flex-direction:column;gap:18px;min-height:0}
+.home .hbrand{display:flex;align-items:center;gap:12px;flex:none;height:28px;color:var(--ink)}
+.home .hbrand img{height:24px;width:auto;display:block}
+.home .hname{font-family:var(--display);text-transform:uppercase;font-size:22px;line-height:1;letter-spacing:-.01em;display:inline-block;width:210px;white-space:nowrap}
+.home[data-fonts="wait"] .hname{visibility:hidden}   /* the name is drawn once, in its own face (its box is there from the start) */
+.home .hbrand .sp{flex:1}
+.home[data-state="boot"] .hlist,.home[data-state="boot"] .hnew{visibility:hidden}   /* nothing but the mark until the page knows what to show */
+.home .hlist,.home .hnew{flex:1 1 0;min-height:0;display:flex;flex-direction:column}
+.home .hnew[hidden],.home .hlist[hidden]{display:none}
+.home .hstart{display:flex;align-items:center;gap:18px;flex:none;padding:4px 0 18px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.home .hbig{height:52px;min-width:232px;padding:0 28px;font-size:16px;font-weight:600;transition:transform .12s ease,box-shadow .12s ease}
+.home .hbig:hover{transform:translateY(-1px);box-shadow:0 3px 0 rgba(27,58,255,.22)}
+.home .hbig:active{transform:translateY(1px);box-shadow:none}
+.home .hsay{color:var(--muted);max-width:44ch}
+.home .hopen{display:flex;align-items:baseline;gap:12px;flex:none;height:44px;padding:16px 0 8px}
+.home h2{margin:0;flex:none;width:200px;white-space:nowrap;font-family:var(--display);text-transform:uppercase;font-size:18px;line-height:1.1;font-weight:400;letter-spacing:-.01em}
+.home .hcols,.home .prow{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) minmax(0,1.3fr) 110px 96px;gap:16px;align-items:center;padding:0 12px}
+.home .hcols{position:sticky;top:0;z-index:1;background:var(--bg);height:26px;font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--faint);border-bottom:1px solid var(--line)}   /* inside the list: its columns are the rows' own, whatever the scrollbar takes */
+.home #plist{flex:1 1 0;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
+.home .prow{width:100%;height:40px;margin:0;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;text-align:left;font-size:13px;transition:background .12s ease}
+.home .prow:hover,.home .prow:focus-visible{background:var(--panel)}
+.home .prow:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.home .prow > *{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.home .prow b{font-weight:600}
+.home .prow span{color:var(--muted)}
+.home .prow .c-mode[data-mode="real"]{color:var(--real)}
+.home .prow .cur{color:var(--accent)}
+.home .prow.skel .skline{width:60%;margin:0;height:11px}
+.home .prow.skel b.skline{width:46%}
+.home .hempty{padding:28px 12px;color:var(--muted)}
+.home .hback{display:flex;align-items:center;gap:16px;flex:none;padding:0 0 14px;border-bottom:1px solid var(--line)}
+.home .hback .btn svg{width:12px;height:12px;stroke:currentColor;fill:none;stroke-width:1.6}
+.home .hform{flex:1 1 0;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:16px 0;display:flex;flex-direction:column;gap:14px}
+.home .hnew footer{flex:none;display:flex;gap:10px;align-items:center;justify-content:space-between;padding:14px 0 0;border-top:1px solid var(--line)}
+@media (max-width:760px){
+  .home .hwrap{padding:18px 16px 16px;gap:16px}
+  .home .hcols{display:none}
+  .home .prow{grid-template-columns:minmax(0,1fr) auto;height:52px;row-gap:0}
+  .home .prow .c-arm,.home .prow .c-cams{display:none}
+}
+@media (prefers-reduced-motion: reduce){.home .hbig,.home .prow{transition:none}.home .hbig:hover,.home .hbig:active{transform:none}}
 input[type=text],input[type=password],input[type=number],textarea,select{background:var(--panel)}
 .viewbox{background:#1a1a1a}
 .loading{color:#ADADAD}
@@ -685,14 +728,28 @@ details.adv .in{display:flex;flex-direction:column;gap:14px;padding-top:12px}
     </section>
   </div>
 
-  <!-- project -->
-  <div class="scrim" id="setup">
-    <div class="modal" role="dialog" aria-label="Project">
-      <header>
-        <div class="seg2" role="tablist"><button role="tab" id="tab-new" aria-selected="true">New project</button><button role="tab" id="tab-open" aria-selected="false">Open project</button></div>
+  <!-- home: the first screen, and the screen between projects. One screen that does not scroll: the list scrolls
+       inside its own area. While the page finds out what to show (a project may already be running) only the mark
+       is there, at the place it keeps; nothing of the home appears and then goes away. -->
+  <div class="scrim home" id="setup" data-state="boot" data-view="list" data-fonts="wait">
+    <div class="hwrap">
+      <header class="hbrand">
+        <img src="assets/dimensional-symbol.svg" alt="Dimensional" width="57" height="24">
+        <span class="hname">Tulipulation</span>
+        <span class="sp"></span>
         <button class="ib" id="setup-x" aria-label="Close" hidden><svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
       </header>
-      <div class="body" id="pane-new">
+      <section class="hlist" id="pane-open" aria-labelledby="hopen-h">
+        <div class="hstart">
+          <button class="btn pri hbig" id="tab-new" type="button">Start new project</button>
+          <span class="hsay">Pick an arm and its cameras, and name the task. It opens in simulation.</span>
+        </div>
+        <div class="hopen"><h2 id="hopen-h">Open project</h2><span class="muted" id="pcount"></span></div>
+        <div id="plist" role="list" aria-busy="true"><div class="hcols" aria-hidden="true"><span>Name</span><span>Arm</span><span>Cameras</span><span>Last used</span><span>Last run</span></div><div class="prow skel" aria-hidden="true"><b class="skline">&nbsp;</b><span class="skline">&nbsp;</span><span class="skline">&nbsp;</span><span class="skline">&nbsp;</span><span class="skline">&nbsp;</span></div><div class="prow skel" aria-hidden="true"><b class="skline">&nbsp;</b><span class="skline">&nbsp;</span><span class="skline">&nbsp;</span><span class="skline">&nbsp;</span><span class="skline">&nbsp;</span></div><div class="prow skel" aria-hidden="true"><b class="skline">&nbsp;</b><span class="skline">&nbsp;</span><span class="skline">&nbsp;</span><span class="skline">&nbsp;</span><span class="skline">&nbsp;</span></div><div class="prow skel" aria-hidden="true"><b class="skline">&nbsp;</b><span class="skline">&nbsp;</span><span class="skline">&nbsp;</span><span class="skline">&nbsp;</span><span class="skline">&nbsp;</span></div><div class="prow skel" aria-hidden="true"><b class="skline">&nbsp;</b><span class="skline">&nbsp;</span><span class="skline">&nbsp;</span><span class="skline">&nbsp;</span><span class="skline">&nbsp;</span></div><div class="prow skel" aria-hidden="true"><b class="skline">&nbsp;</b><span class="skline">&nbsp;</span><span class="skline">&nbsp;</span><span class="skline">&nbsp;</span><span class="skline">&nbsp;</span></div></div>
+      </section>
+      <section class="hnew" id="pane-new" hidden aria-labelledby="hnew-h">
+        <div class="hback"><button class="btn" id="tab-open" type="button" aria-label="Back to the projects"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3L5 8l5 5"/></svg>Projects</button><h2 id="hnew-h">New project</h2></div>
+        <div class="body hform">
         <div class="two">
           <div class="fl"><label for="pname">Project name</label><input type="text" id="pname" placeholder="My first project" autocomplete="off"></div>
           <div class="fl"><label for="goal">What task are you trying to accomplish?</label><input type="text" id="goal" placeholder="Put the block in the bin" autocomplete="off"></div>
@@ -701,12 +758,12 @@ details.adv .in{display:flex;flex-direction:column;gap:14px;padding-top:12px}
         <div class="fl"><span class="lab"><span>Arm</span></span><div class="arms" id="arms" role="radiogroup" aria-label="Arm"><div class="arm skel" aria-hidden="true"><div class="pvw"><div class="skbox"></div></div><div class="i"><span class="n skline">&nbsp;</span><span class="d skline short">&nbsp;</span></div></div><div class="arm skel" aria-hidden="true"><div class="pvw"><div class="skbox"></div></div><div class="i"><span class="n skline">&nbsp;</span><span class="d skline short">&nbsp;</span></div></div><div class="arm skel" aria-hidden="true"><div class="pvw"><div class="skbox"></div></div><div class="i"><span class="n skline">&nbsp;</span><span class="d skline short">&nbsp;</span></div></div></div></div>
         <div class="fl"><span class="lab"><span>Cameras</span><span id="cam-hint"></span></span><div class="arms" id="cams"><div class="arm skel" aria-hidden="true"><div class="pvw"><div class="skbox"></div></div><div class="i"><span class="n skline">&nbsp;</span><span class="d skline short">&nbsp;</span></div></div><div class="arm add skel" aria-hidden="true"></div></div></div>
               <details class="adv" id="np-adv"><summary>Advanced</summary><div class="in" id="np-seeing"></div></details>
-      </div>
-      <div class="body" id="pane-open" hidden><div id="plist"><div class="prow skel" aria-hidden="true"><div><b class="skline">&nbsp;</b><div class="meta skline short">&nbsp;</div></div><span></span></div><div class="prow skel" aria-hidden="true"><div><b class="skline">&nbsp;</b><div class="meta skline short">&nbsp;</div></div><span></span></div><div class="prow skel" aria-hidden="true"><div><b class="skline">&nbsp;</b><div class="meta skline short">&nbsp;</div></div><span></span></div></div></div>
-      <footer>
-        <span class="bpn" id="bpn"></span>
-        <button class="btn pri" id="launch">Create project</button>
-      </footer>
+        </div>
+        <footer>
+          <span class="bpn" id="bpn"></span>
+          <button class="btn pri" id="launch">Create project</button>
+        </footer>
+      </section>
     </div>
   </div>
 

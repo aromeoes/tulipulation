@@ -50,7 +50,7 @@
     if (!list.length) empty.textContent = real
       ? 'What is on your bench? Name the things above, one at a time. Or press "Ask both" below: the description offers words to add with one click.'
       : 'Nothing to look for. Name a thing above, or put back the words of the things on the bench.';
-    var back = $('perc-back'), scene = tulip.scene();
+    var back = $('perc-back'), scene = tulip.sceneThings();
     var missing = !real && scene ? scene.words.filter(function (w) { return list.map(low).indexOf(low(w)) < 0; }) : [];
     back.hidden = !missing.length; back.textContent = missing.length ? 'Put back: ' + missing.join(', ') : '';
     back.onclick = function () { save(list.concat(missing)); };
