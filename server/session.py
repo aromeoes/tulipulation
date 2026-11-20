@@ -63,10 +63,6 @@ PASS_BYTES = 400e6
 #: and takes at most this long over it, so that episodes' events are never read late
 PASS_SECONDS = 1.5
 PERIOD_S = 2.0
-#: the write-ahead log is started over when its file is larger than this
-WAL_START_OVER = 64e6
-#: and only when no more than this many of its pages are still to be copied into the database
-WAL_LEFT_PAGES = 256
 #: a delete that held the file longer than this ends the pass (and is listed in the state)
 SLOW_MS = 150.0
 #: the run is over when the gateway says so and nothing was written for this long; a launch that never ran, after the second
@@ -108,6 +104,7 @@ class Keeper:
     freed: int = 0
     passes: int = 0
     used: int = 0
+    wal: int = 0
     rate: float = 0.0
     last: tuple[float, int, int] | None = None
     ran: bool = False
@@ -117,7 +114,6 @@ class Keeper:
     deletes: int = 0
     slow: list = field(default_factory=list)
     backed_off: bool = False
-    started_over: int = 0
     deadline: float = 0.0
     delete_ms: float = 0.0
     busy: int = 0
@@ -166,20 +162,26 @@ class Keeper:
             hold = next((h for h in reversed(self.holds) if h.end is None or h.capped), None) or (self.holds[-1] if self.holds else None)
             episode = None
             if hold is not None:
-                room = max(0.0, EPISODE_SHARE * limit - self.used)
+                room = max(0.0, self._ends_at(limit) - self.used)
                 episode = {
                     "start": hold.start, "end": hold.end, "capped": hold.capped,
-                    "warn": hold.end is None and self.used >= WARN_SHARE * limit,
+                    "warn": hold.end is None and self.used >= WARN_SHARE / EPISODE_SHARE * self._ends_at(limit),
                     "seconds_left": round(room / self.rate) if (hold.end is None and self.rate > 1e3) else None,
                 }
             return {
                 "limit_gb": settings["limit_gb"], "limit_bytes": int(limit), "idle_keep_s": settings["idle_keep_s"],
-                "episode_bytes": int(EPISODE_SHARE * limit),
+                "episode_bytes": int(self._ends_at(limit)),
                 "running": bool(folder and self.ran), "folder": str(folder) if folder else None,
                 "bytes": disk_bytes(folder) if folder else 0, "used_bytes": self.used, "write_bytes_s": round(self.rate),
-                "freed_bytes": self.freed, "passes": self.passes, "deletes": self.deletes, "mean_delete_ms": round(self.delete_ms / self.deletes, 1) if self.deletes else 0.0, "slowest_delete_ms": round(self.slowest_ms, 1), "slow_deletes": list(self.slow), "log_started_over": self.started_over, "waited_for_recorder": self.busy,
+                "freed_bytes": self.freed, "passes": self.passes, "deletes": self.deletes, "mean_delete_ms": round(self.delete_ms / self.deletes, 1) if self.deletes else 0.0, "slowest_delete_ms": round(self.slowest_ms, 1), "slow_deletes": list(self.slow), "log_bytes": _size(folder / "recording.db-wal") if folder else 0, "waited_for_recorder": self.busy,
                 "episode": episode, "error": self.error,
             }
+
+    def _ends_at(self, limit: float) -> float:
+        """How much may be in use before an episode is ended: its share of the ceiling, less the log's file and less
+        the seconds after an episode that are always kept (at the rate the recorder writes), so that the episode,
+        those seconds and the log together stay under the ceiling. With a 10 GB ceiling this is about 8.3 GB."""
+        return max(0.0, EPISODE_SHARE * limit - self.wal - self.rate * LEAST_KEEP_S)
 
     # ───────── what the episode routes tell ─────────
     def finished(self, start: float, end: float) -> None:
@@ -270,7 +272,7 @@ class Keeper:
             self.folder, self.holds, self.seen_status, self.resume = folder, [], 0, {}
             self.cut, self.first_look = [], True
             self.freed = self.passes = self.used = self.busy = self.deletes = 0
-            self.delete_ms, self.slow, self.started_over = 0.0, [], 0
+            self.delete_ms, self.slow = 0.0, []
             self.rate, self.last, self.ran, self.over, self.slowest_ms = 0.0, None, False, False, 0.0
             return True
 
@@ -365,31 +367,17 @@ class Keeper:
             keep = max(LEAST_KEEP_S, keep * 0.7)
             budget -= self._free(db, streams, holds, now - keep, min(budget, used - trim + STEP_BYTES))
             used = self._used(db)
-        # the log's file keeps the size of its largest moment (a long cut holds the recorder's checkpoints back):
-        # when it is large, start it over at nothing. Starting over takes the file from the recorder while what is
-        # left in the log is copied, so it is done only when next to nothing is left: a passive checkpoint (which
-        # takes nothing from the recorder) says how much, and anything else waits for a later pass
-        if wal > WAL_START_OVER and not any(h.cutting for h in self.holds):
-            began = time.time()
-            try:
-                db.execute("pragma busy_timeout=50")
-                _, frames, done = db.execute("pragma wal_checkpoint(PASSIVE)").fetchone()
-                if frames >= 0 and frames - done <= WAL_LEFT_PAGES:
-                    db.execute("pragma wal_checkpoint(TRUNCATE)").fetchall()
-                    self.started_over += 1
-            except sqlite3.OperationalError:
-                pass
-            finally:
-                db.execute("pragma busy_timeout=2000")
-            took = (time.time() - began) * 1000
-            if took > SLOW_MS:
-                self.slow = [*self.slow[-9:], {"at": round(began, 1), "ms": round(took), "stream": "(log started over)", "rows": 0}]
-            wal = _size(self.folder / "recording.db-wal") if self.folder else 0
+        # The log's file keeps the size of its largest moment (a long cut holds the recorder's checkpoints back) until
+        # the project stops. It is counted against the ceiling (`wal` above) and left alone: starting it over from
+        # here was tried and taken out. A truncating checkpoint holds the file while it copies what the recorder
+        # wrote in the meantime, and a passive one keeps the recorder's own checkpoints out; in a run with a small
+        # ceiling the two held the recorder for 10 to 15 seconds at a time, and episodes lost those seconds.
         # 3. an episode alone at its share: it ends here (its rows stay, the seconds after it are let go)
         with self.lock:
             self.used = used
             self.passes += 1
-            if used + wal >= EPISODE_SHARE * limit:
+            self.wal = wal
+            if used >= self._ends_at(limit):
                 for hold in self.holds:
                     if hold.end is None:
                         hold.end, hold.capped = now, True

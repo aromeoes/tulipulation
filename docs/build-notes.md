@@ -289,5 +289,16 @@ looked at the run's kind (a real arm connection or not), which says nothing abou
 | The tools | `tools/gw.py` (launch, stop, rpc, app-restart) and `desktop/run.sh stop` refuse the same way; a person at the machine stops the Desktop with `desktop/run.sh stop --anyway` |
 
 Check: `tests/stories/test_own_runs.py` (46 cases, no app needed: the server's rule called directly, the helpers
-against a stand-in). Not yet run against the live app: that needs the new server (`tools/gw.py app-restart`),
-which waits until the app is free.
+against a stand-in).
+
+Tried against the live app on 2026-11-20, after the server was restarted on it:
+
+| Case | What happened |
+|---|---|
+| A run launched without a token (as a person's page does) | `pytest` on one check, and on two whole files, ended at once with "The app is in use by someone else: run ... was not launched by these checks (it has no token: a person's)", return code 3, no check started. `tools/gw.py stop` and `rpc` (with and without a token of the shell), `tests/manual/launch.py` and `desktop/run.sh stop` refused. The run was still up afterwards with the same id, its episode monitor untouched |
+| A check that launches its own project through the page | Accepted: the run carried the session's token and the check passed |
+| A request without a token while the checks' run is up (what happened at 13:12: someone presses "Camera only") | From that moment the run reads as nobody's: the tools refuse and `pytest` ends with the same sentence |
+
+Day to day: a session that leaves its project running leaves it to nobody (the next session has another token and
+refuses). To go on with the same run, the shell exports `TULIP_CHECKS_TOKEN` (any word) to the tools and checks it
+runs one after the other; that never makes a person's run its own, because a person's launch carries no token.

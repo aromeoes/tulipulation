@@ -50,7 +50,7 @@ thread of the app's server works on it from outside, every two seconds:
 | An episode's rows are held | From the monitor's `start` event (the recorder writes the monitor's events into the session's `status` stream, so the session itself says when an episode is on) until it is saved and cut, or discarded. An episode that waits in the save dialog is held for as long as the dialog is open |
 | The seconds after an episode's end are not its own | The page's Finish tells the server the end; later rows go again after 60 s while the dialog is open |
 | The latest commands stay | The newest 3000 rows of the command stream older than the kept minute are never deleted: the cut carries each joint's last command into the episode |
-| A ceiling of 10 GB | A setting. With no episode the session stays under 80 % of it (the kept minute shrinks, down to 15 s, if a minute is more than that). An episode may take 85 %: the rest is for the write-ahead log and the seconds after it |
+| A ceiling of 10 GB | A setting. With no episode the session stays under 80 % of it (the kept minute shrinks, down to 15 s, if a minute is more than that). An episode is ended when what is in use reaches 85 % of the ceiling less the log's file and less 15 s of the recorder's writing (about 8.3 GB of 10): the rest is for the write-ahead log and the seconds after it |
 | When the project stops, the folder goes | The gateway says no run of this app is up and nothing was written for 10 s: the `sessions` folder is removed. A launch that never ran is removed after 15 minutes |
 | On btrfs the session is written in place | The folder gets the No_COW attribute before the recorder starts (what `chattr +C` does; other filesystems refuse it and write in place anyway). Without it btrfs writes every changed page somewhere new and compresses it, and deletes that take 1 ms took up to a second now and then |
 | The same on real hardware | The keeper knows nothing about the streams: it reads their list from the session. Seen on a Camera only run (the real variant on the mock connection with the real OAK, 1.5 MB a second): after five minutes the session was 0.2 GB on disk with 0.09 GB in use, 283 MB deleted in 455 transactions of 0.7 ms. Not measured on the real arm |
@@ -63,7 +63,7 @@ make it so, each found the hard way:
 |---|---|
 | `secure_delete=OFF` | Arch's and Debian's SQLite overwrite deleted pages with zeros: deleting 10 MB wrote 10 MB, a delete took 10 ms, the write-ahead log grew by hundreds of megabytes after a large episode |
 | `synchronous=NORMAL` | Every delete waited for the disk: up to a second with the file held |
-| `wal_autocheckpoint=0` | A checkpoint started from the server races the recorder's writes, never finishes and keeps the recorder's own out: the log grows without end. The recorder alone checkpoints; the server only starts the log over (a truncating checkpoint) when its file has passed 64 MB and nobody reads |
+| `wal_autocheckpoint=0` | A checkpoint started from the server races the recorder's writes, never finishes and keeps the recorder's own out: the log grows without end. The recorder alone checkpoints, and the server never checkpoints at all. An earlier version started the log over (a truncating checkpoint) when its file had passed 64 MB: in a later run that held the recorder for 10 to 15 seconds at a time and episodes lost those seconds, so it was taken out. The log's file keeps the size of its largest moment (a long cut) until the project stops; it is counted against the ceiling |
 
 A delete that holds the file longer than 150 ms ends the pass (the disk is busy; the next pass goes on), and
 between two deletes the server waits twice as long as the delete took.
@@ -72,12 +72,14 @@ between two deletes the server waits twice as long as the delete took.
 
 | Moment | What happens |
 |---|---|
-| The session reaches 65 % of the ceiling while an episode is recorded | The episode's clock turns amber and counts down ("ends in 3:10"), and a notification says that the episode is ended at 8.5 GB and that finishing before then lets you choose its end |
-| It reaches 85 % | The server ends the episode there: its rows stay held, the seconds after it are let go. The page opens the save dialog with the warning "ended at the session limit (10 GB)". Save or Discard as usual |
+| The session reaches 65 % of the ceiling while an episode is recorded | The episode's clock turns amber and counts down ("ends in 3:10"), and a notification says that the episode is ended at about 8.3 GB and that finishing before then lets you choose its end |
+| It reaches the point above | The server ends the episode there: its rows stay held, the seconds after it are let go. The page opens the save dialog with the warning "ended at the session limit (10 GB)". Save or Discard as usual |
 | Nobody has the page open (an episode started on the headset) | The same end is applied when the episode is saved: `end` is cut to where it was ended |
 
 Nothing of an episode is ever deleted while it is recorded or waits to be saved; an episode cannot go on past
-its share. At the Legion's rate (10.3 MB a second) that is an episode of about 13 minutes; at the server's 4.8 MB
+its share. At 10.3 MB a second (the Legion, the arm at its start pose) that is an episode of about 13 minutes, and about
+4 minutes at 35 MB a second (the same bench when the camera looks at the table from close by: depth then does
+not compress, and the kept minute between episodes is 2.1 GB instead of 0.6); at the server's 4.8 MB
 a second about 28 minutes; with the real OAK (1.5 MB a second) about an hour and a half. Depth is 95 % of it
 (see below). Only the 3 GB and 0.6 GB ceilings were run to their end; the 10 GB one was not.
 
@@ -151,9 +153,9 @@ at minute 2 was never finished (11 minutes, two ordinary episodes before and aft
 | 240 | 1.13 GB | recording; "154 s left" |
 | 324 | 2.0 GB | warned: 204 s into the episode, "58 s left" |
 | 370 | 2.46 GB | "11 s left" |
-| 379 | 2.55 GB | ended by the server at 85 % of 3 GB: 258.8 s, 2.50 GB, with the warning "ended at the session limit (3 GB)" |
-| 392 | 2.84 GB | saved in 12.7 s; the largest moment of the run (the log grew to 0.13 GB during the copy and was started over once, in 0.18 s) |
-| 420 to 655 | 2.74 GB on disk, 0.64 GB in use | the file keeps its size and is reused; the third episode (30 s) saved in 1.1 s |
+| 379 | 2.55 GB | ended by the server at 85 % of 3 GB: 258.8 s, 2.50 GB, with the warning "ended at the session limit (3 GB)". (The final version ends it about 0.17 GB earlier, so that the 15 s kept after it also fit under the ceiling) |
+| 392 | 2.84 GB | saved in 12.7 s; the largest moment of the run (the log grew to 0.13 GB during the copy) |
+| 420 to 655 | 2.74 GB on disk, 0.64 GB in use | the file keeps its size and is reused; the third episode (30 s) saved in 1.1 s. (In this run the log was started over once after the save, which the final version no longer does: with it the 0.13 GB of log stay, 2.84 GB on disk) |
 
 | | |
 |---|---|

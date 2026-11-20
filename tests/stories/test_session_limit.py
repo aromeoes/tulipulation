@@ -196,12 +196,19 @@ def test_the_running_session_stays_under_its_ceiling_and_an_episode_ends_there(b
 
     watcher = threading.Thread(target=watch, daemon=True)
     try:
-        # a small ceiling, so that the check does not take a quarter of an hour: 0.6 GB, 30 s kept between episodes
-        said = api("PUT", "session", {"limit_gb": 0.6, "idle_keep_s": 30})
+        # A small ceiling, so that the check does not take a quarter of an hour. How small depends on how fast the
+        # recorder writes right now (10 to 37 MB a second on this bench: depth compresses or not with the view): the
+        # ceiling is set so that an episode of about half a minute reaches its end, with 30 s kept between episodes.
+        wait_until(lambda: api("GET", "session")["write_bytes_s"] > 1e6 and api("GET", "session")["passes"] > 5, 60, "the recorder's rate to be known")
+        now = api("GET", "session")
+        rate = now["write_bytes_s"]
+        wanted = round((60 * rate + now["log_bytes"]) / 0.85 / 1e9 + 0.05, 1)
+        said = api("PUT", "session", {"limit_gb": max(0.6, wanted), "idle_keep_s": 30})
         limit = said["limit_bytes"]
-        assert limit == int(0.6e9)
-        watcher.start()
+        assert limit == int(max(0.6, wanted) * 1e9)
+        # the project was running under a larger ceiling: first the session comes down under the new one
         wait_until(lambda: api("GET", "session")["used_bytes"] < 0.8 * limit and api("GET", "session")["passes"] > 3, 120, "the session to come under its ceiling")
+        watcher.start()
         page.pump(20.0)
         idle = api("GET", "session")
         assert idle["used_bytes"] < 0.8 * limit and idle["write_bytes_s"] > 1e6 and idle["episode"] is None, idle
@@ -230,7 +237,7 @@ def test_the_running_session_stays_under_its_ceiling_and_an_episode_ends_there(b
             # nothing of it was deleted on the way: every stream at the rate it is published at
             assert rates["depth_image"] > 25 and rates["color_image"] > 25 and rates["coordinator_joint_state"] > 90 and rates["tf"] > 80, rates
             size = sum(s["bytes"] for s in saved["streams"])
-            assert 0.45 * limit < size < 0.85 * limit, f"the ended episode holds {size / 1e6:.0f} MB under a ceiling of {limit / 1e6:.0f} MB"
+            assert 12 * rate < size < 0.85 * limit, f"at {rate / 1e6:.0f} MB a second the ended episode holds {size / 1e6:.0f} MB under a ceiling of {limit / 1e6:.0f} MB"
             # and the recorder was never kept from the file long enough to lose pictures: no hole in them
             gaps = longest_gaps(Path(saved["path"]))
             (OUT / "session_limit.json").write_text(json.dumps({"limit_bytes": limit, "episode_s": length, "episode_bytes": size, "rates": rates, "longest_gap_s": gaps, "session": api("GET", "session")}, indent=1))
