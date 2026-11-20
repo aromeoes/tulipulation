@@ -58,6 +58,13 @@ def real_request(project: dict[str, Any]) -> dict[str, Any] | None:
     return asked
 
 
+def _tester(perception: dict[str, Any], real: bool, target_frame: str) -> Any:
+    """The Perception panel's tester, with the project's detector and its choice of who describes a picture."""
+    from tulipulation.perception_tester import PerceptionTester
+
+    return PerceptionTester.blueprint(detector=seeing.detector(perception), real=real, target_frame=target_frame, describe_with=str(perception.get("describe_with") or "auto"))
+
+
 def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
     """The same project on the real arm: DimOS's stock connection for the arm in place of the simulator.
 
@@ -161,6 +168,8 @@ def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
                     max_distance=1.5,
                     min_detections_for_permanent=1,
                 ),
+                # the Perception panel's tester (perception_tester.py): a real camera's place is not known, so no positions
+                _tester(seen_with, real=True, target_frame=""),
             ]
     features = {**DEFAULT_FEATURES, **(project.get("features") or {})}
     has_camera = bool(asked.get("camera") == "oak" and cameras and (cameras[0].get("mount") or {}).get("parent") == "gripper")
@@ -377,6 +386,8 @@ def build(project: dict[str, Any]) -> Blueprint:
                 max_distance=float(seen_with.get("max_distance") or 0.8),
                 min_detections_for_permanent=1,
             ),
+            # the Perception panel's tester (perception_tester.py): the camera's place is known here, so it also says where
+            _tester(seen_with, real=False, target_frame="world"),
         ]
     elif picture:
         # A camera whose place on the arm is not known (not calibrated, and the mount is not taken for it): the same
@@ -391,6 +402,7 @@ def build(project: dict[str, Any]) -> Blueprint:
 
         # what the look found, counted by name, without what is not a thing on the table (scene_facts.py)
         parts.append(PictureFacts.blueprint())
+        parts.append(_tester(seen_with, real=False, target_frame=""))   # the Perception panel's tester: picture only
         parts.append(
             ObjectSceneRegistrationModule.blueprint(
                 target_frame=f"{bench.CAMERA_NAMES[0]}_color_optical_frame",
