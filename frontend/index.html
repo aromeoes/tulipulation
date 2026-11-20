@@ -198,6 +198,7 @@ input::placeholder,textarea::placeholder{color:var(--faint)}
 .msg .mtxt{white-space:pre-wrap}
 .chat .call.res .byl{display:block;width:max-content;margin:1px 0 3px}
 .chat .call.res[data-by]{max-height:none;overflow:visible}   /* an answer with a name is read whole */
+.plwhy{margin:2px 0 6px;font-size:12px;line-height:1.35;color:var(--stop)}   /* why a target has no answer */
 .msg .mfig{display:block;margin-top:4px;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
 .aline{flex:none;display:flex;align-items:center;flex-wrap:wrap;gap:2px 8px;min-height:28px;padding:4px 10px;border-top:1px solid var(--line);font-size:12px;color:var(--muted);background:var(--panel)}
 .aline .sp{flex:1}
@@ -700,6 +701,7 @@ details.adv .in{display:flex;flex-direction:column;gap:14px;padding-top:12px}
           <div class="vrow"><span class="muted">Planning Groups</span><button class="k on" style="height:24px" aria-pressed="true">arm</button></div>
           <div class="vrow"><label class="muted" for="pl-preset">Target preset</label><select id="pl-preset"><option>Select preset...</option><option>Current</option></select></div>
           <div class="vrow"><span class="muted">Feasibility</span><code id="pl-feas">unknown</code></div>
+          <p class="plwhy" id="pl-why" hidden aria-live="polite"></p>
           <div class="vrow"><label class="muted" for="pl-speed">Next plan speed</label><span style="display:flex;gap:6px;align-items:center;min-width:0"><input type="range" id="pl-speed" min="0.05" max="1" step="0.05" value="1" style="min-width:0;flex:1 1 60px"><span class="mono" id="pl-speed-v">1.00</span></span></div>
           <div class="vrow"><label class="muted" for="pl-mode">Planning mode</label><select id="pl-mode"><option value="joint">Joint space</option><option value="cart">Cartesian space</option></select></div>
           <button class="btn pri" id="pl-plan" disabled>Plan</button>

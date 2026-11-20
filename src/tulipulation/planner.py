@@ -29,6 +29,23 @@ from dimos.msgs.geometry_msgs.Vector3 import Vector3
 from dimos.msgs.sensor_msgs.JointState import JointState
 
 
+#: A joint this near the end of its range (rad) is said to be at its limit.
+NEAR_LIMIT = 0.12
+
+
+def why_no_solution(names: list[str], joints: list[float], limits: dict[str, tuple[float, float]]) -> str:
+    """Words for a target that has no joint solution, from where the arm (or the last solution) is."""
+    near = []
+    for name, value in zip(names, joints):
+        low, high = limits.get(name, (float("-inf"), float("inf")))
+        if high - value < NEAR_LIMIT or value - low < NEAR_LIMIT:
+            limit = high if high - value < value - low else low
+            near.append(f"{name.split('/')[-1]} is at the end of its range ({value:.2f} of {limit:.2f} rad)")
+    if near:
+        return "No joint solution: " + " and ".join(near) + ", so the arm cannot go further that way with the hand held like this. Turn the target with the rings, or move it another way."
+    return "No joint solution: the target is out of the arm's reach, or the hand cannot be held like this there."
+
+
 class PlannerDoor(ManipulationModule):
     """ManipulationModule + JSON RPCs over its operator facade."""
 
@@ -119,12 +136,32 @@ class PlannerDoor(ManipulationModule):
             names = list(self.get_state().groups[group].joints.name)
             seed_state = JointState({"name": names, "position": list(seed)})
         result = self._operator().evaluate_pose_target(PoseTargetRequest({group: self._pose(pose)}, seed=seed_state))
+        feasible = bool(result.success and result.collision_free)
         return {
-            "feasible": bool(result.success and result.collision_free),
+            "feasible": feasible,
             "status": result.status,
             "message": result.message,
+            "why": None if feasible else self._why(group, list(seed) if seed else None, result),
             "joints": self._joints(result.target_joints),
         }
+
+    def _limits(self, names: list[str]) -> dict[str, tuple[float, float]]:
+        """The position limits the planner holds each of these joints to; {} when they cannot be read."""
+        try:
+            lower, upper = self._world_monitor.world.get_prepared_model().joint_space.select(tuple(names)).position_limits()
+            return {name: (float(lo), float(hi)) for name, lo, hi in zip(names, lower, upper)}
+        except Exception:
+            return {}
+
+    def _why(self, group: str, seed: list[float] | None, result: Any) -> str:
+        """Why a target has no answer, in words a person can act on. DimOS's inverse kinematics says only that it
+        did not converge; the usual reason on a small arm is a joint at the end of its range."""
+        if getattr(result, "success", False) and not getattr(result, "collision_free", True):
+            return "The arm would touch something there."
+        joints = self.get_state().groups[group].joints
+        names = list(joints.name)
+        at = seed if seed and len(seed) == len(names) else [float(v) for v in joints.position]
+        return why_no_solution(names, at, self._limits(names))
 
     @rpc
     def door_last_pose(self) -> dict[str, Any] | None:
