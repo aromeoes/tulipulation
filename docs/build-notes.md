@@ -272,3 +272,22 @@ What the new wrist mount of the B601 brought with it, and what was done about it
 | Session size | The recorder's session grew by 11 MB a second for as long as a project ran (10.7 GB in 16 minutes); two forgotten projects filled the server's disk | `server/session.py`: a thread of the app's server deletes rows older than a minute that belong to no episode, from outside the recorder; the file stops growing at about 0.8 GB. Ceiling 10 GB (a setting): an episode is warned of it and ended at 85 % of it. The folder goes when the project stops. `docs/session-limit.md` has the reasoning, the measurements and what depth costs | `test_session_limit.py` (one check without DimOS, one on the simulated bench), `tests/manual/session_growth.py`, `tests/manual/session_holes.py` |
 | The export's schema | Read from the live session's folder | Copied into the project at every save, since the session folder no longer outlives the run | by the export check |
 | Saving late in a long run | The cut read the whole session: 65 s for a 45 s episode after 10 minutes | 1 s: the session is small | measured |
+
+## The checks act only on their own runs (2026-11-20)
+
+On 2026-11-20 the owner opened the app while checks were running on a simulated project and pressed "Camera
+only"; the checks went on recording and saving episodes on his run, and a probe stopped it. The guard until then
+looked at the run's kind (a real arm connection or not), which says nothing about whose the run is.
+
+| Rule | How |
+|---|---|
+| A run belongs to whoever launched it | Every launch through the app's server can carry a token (`launched_by` in `activate`, or `POST api/run` before a launch through the Launcher itself). The page of a person sends none. The server notes the token with the time, ties it to the first run that starts after it, and answers `GET api/run`: the run that is up and its token. `server/owner.py` is the rule |
+| The checks' token | New for every test session and every tool run (`conftest.TOKEN`). Their pages carry it too (`window.__tulipChecks`, set before the page loads; `frontend/app.js` sends it with a launch). A shell that runs a tool and then checks on the same run on purpose exports `TULIP_CHECKS_TOKEN` to both |
+| A run without the session's token is a person's | Whatever its kind: simulated, camera only, mock or real. A run with another session's token counts the same, and so does a run the server cannot speak for (an older server) |
+| Then nothing is touched | Every request of the helpers that starts, stops, commands or changes something (the Launcher, the dimos gateway's stop and RPCs, the app's non-GET routes, the app's server restart) asks first, and so does every click, key, typed text, scroll and wait on a page of the checks. Reads are not refused |
+| And the session ends at once | `pytest.exit` with "The app is in use by someone else: ...", return code 3, instead of failing check after check; a tool ends with the same sentence. Tidying is skipped too |
+| The tools | `tools/gw.py` (launch, stop, rpc, app-restart) and `desktop/run.sh stop` refuse the same way; a person at the machine stops the Desktop with `desktop/run.sh stop --anyway` |
+
+Check: `tests/stories/test_own_runs.py` (46 cases, no app needed: the server's rule called directly, the helpers
+against a stand-in). Not yet run against the live app: that needs the new server (`tools/gw.py app-restart`),
+which waits until the app is free.

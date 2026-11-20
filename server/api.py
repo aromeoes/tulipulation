@@ -15,6 +15,7 @@ import uuid
 
 import episodes as ep
 import hardware
+import owner
 import session
 
 BLUEPRINT = "tulipulation.project"
@@ -407,6 +408,8 @@ def activate(project_id: str, body: dict) -> dict:
             stored = load_project(project_id)
             stored["last_mode"] = "sim" if real is None else "camera" if real.get("camera_only") else "real"
             save_project(stored)
+    # whose launch this is: the checks and tools send a token, a person's page sends none (server/owner.py)
+    claim_launch(body.get("launched_by"))
     directory = state_dir()
     directory.mkdir(parents=True, exist_ok=True)
     tmp = directory / "active-project.tmp"
@@ -423,6 +426,48 @@ def activate(project_id: str, body: dict) -> dict:
         "project": public(project),
         "real": {"connection": real["connection"], "can_port": real["can_port"], "camera": real.get("camera"), **({"camera_only": True} if real.get("camera_only") else {})} if real is not None else None,
     }
+
+
+# ───────── whose run it is (server/owner.py has the rule) ─────────
+def _owner_file() -> Path:
+    return state_dir() / "run-owner.json"
+
+
+def _owner_note() -> dict | None:
+    try:
+        return json.loads(_owner_file().read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def _write_owner(record: dict) -> None:
+    directory = state_dir()
+    directory.mkdir(parents=True, exist_ok=True)
+    tmp = directory / "run-owner.tmp"
+    tmp.write_text(json.dumps(record))
+    tmp.replace(_owner_file())
+
+
+def claim_launch(launched_by) -> dict:
+    """Note who asks for the next launch: a token (the checks and tools send theirs) or nobody (a person)."""
+    with _lock:
+        record = owner.note(launched_by, time.time(), _owner_note())
+        _write_owner(record)
+    return record
+
+
+def run_state() -> dict:
+    """The run that is up and whose it is. A run tied to no token is a person's."""
+    import urllib.request
+
+    with urllib.request.urlopen(f"{CONFIG.desktop_url}/gateways/dimos/active", timeout=10) as response:
+        active = json.loads(response.read())
+    with _lock:
+        before = _owner_note()
+        said, record = owner.describe(active, before, BLUEPRINT)
+        if record is not None and record != before:
+            _write_owner(record)
+    return said
 
 
 # ───────── episodes ─────────
@@ -756,6 +801,12 @@ def route(method: str, path: str, query: dict, body: dict):
             return create_project(body)
     if parts == ["recording", "preview"] and method == "POST":
         return preview_episode(body)
+    if parts == ["run"]:
+        # whose run is up: the checks ask before they start, stop, switch or record anything
+        if method == "GET":
+            return run_state()
+        if method == "POST":
+            return {k: v for k, v in claim_launch(body.get("launched_by")).items() if k != "also"}
     if parts == ["session"]:
         # the recorder's session: its ceiling (a setting), what it takes on disk, the episode being recorded
         if method == "GET":

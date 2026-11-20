@@ -26,15 +26,23 @@ PORT = int(os.environ.get("TULIP_CDP_PORT") or 9366)
 PACE = 0.7 if os.environ.get("TULIP_RECORD") else 0.0
 
 
+#: Called with every page this module opens, before its first document loads. The checks' conftest puts its
+#: token into the page here (so that a launch from it is known as the checks' own) and its guard on the page.
+ON_PAGE: list = []
+
+
 class Page:
     def __init__(self, ws_url: str) -> None:
         self.ws_url = ws_url
         self.ws = connect(ws_url, max_size=200_000_000, ping_interval=None)   # a busy browser answers pings late; the checks have their own time limits
         self.n = 0
         self.console: list[str] = []
+        self.guard = None   # asked before every action on the page (see _ask)
         self.call("Runtime.enable")
         self.call("Log.enable")
         self.call("Page.enable")
+        for prepare in ON_PAGE:   # before the first document loads
+            prepare(self)
 
     def call(self, method: str, params: dict | None = None, timeout: float = 60) -> dict:
         self.n += 1
@@ -102,6 +110,7 @@ class Page:
             else:
                 if last:
                     return last
+            self._ask()
             time.sleep(0.25)
         raise TimeoutError(f"timed out after {seconds} s waiting for {what or expression} (last: {last!r})")
 
@@ -110,6 +119,7 @@ class Page:
         end = time.time() + seconds
         while time.time() < end:
             self.js("0")
+            self._ask()
             time.sleep(0.1)
 
     def shot(self, path: str | Path) -> None:
@@ -124,7 +134,14 @@ class Page:
         return value
 
     def mouse(self, kind: str, x: float, y: float, **extra) -> None:
+        if kind in ("mousePressed", "mouseWheel"):
+            self._ask()
         self.call("Input.dispatchMouseEvent", {"type": kind, "x": x, "y": y, **extra})
+
+    def _ask(self) -> None:
+        """Before the page is acted on: whoever drives it may refuse (the checks do, on a run that is not theirs)."""
+        if self.guard is not None:
+            self.guard()
 
     def click(self, selector: str) -> None:
         self.js(f"(() => {{ const e = document.querySelector({json.dumps(selector)}); if (e && e.scrollIntoView) e.scrollIntoView({{block: 'nearest', inline: 'nearest'}}) }})()")
@@ -154,6 +171,8 @@ class Page:
     def key(self, kind: str, key: str, shift: bool = False) -> None:
         code, vk = self._CODES.get(key, (f"Key{key.upper()}", ord(key.upper()[0])))
         params = {"type": kind, "key": key.upper() if shift and len(key) == 1 else key, "code": code, "windowsVirtualKeyCode": vk, "modifiers": 8 if shift else 0}
+        if kind == "keyDown":
+            self._ask()
         self.call("Input.dispatchKeyEvent", params)
 
     def key_hold(self, key: str, seconds: float, shift: bool = False) -> None:
@@ -166,6 +185,7 @@ class Page:
             self.key("keyUp", "Shift")
 
     def type(self, selector: str, text: str) -> None:
+        self._ask()
         self.js(f"(() => {{ const e = document.querySelector({json.dumps(selector)}); e.focus(); e.value = {json.dumps(text)}; e.dispatchEvent(new Event('input', {{bubbles: true}})); }})()")
         if PACE:
             self.pump(PACE)
