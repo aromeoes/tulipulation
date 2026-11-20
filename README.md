@@ -1,8 +1,8 @@
 # Tulipulation
 
 DimOS Desktop app for arm manipulation: projects, a simulated bench, teleop (keyboard, planner, headset), episodes,
-the DimOS agent. Every project runs in simulation; a Seeed B601-DM project can also run on the real arm
-(`docs/real-hardware.md`).
+the DimOS agent. Every project runs in simulation; a Seeed B601-DM project can also run on the real arm,
+or with its real camera only and no arm driven (`docs/real-hardware.md`).
 
 | Read | For |
 |---|---|

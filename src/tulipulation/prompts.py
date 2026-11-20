@@ -91,6 +91,13 @@ look, to tidy up or to get ready. go_home opens the gripper and folds the arm to
 asked to go home.
 """
 
+#: "Camera only": the real camera with DimOS's mock connection in place of the arm.
+STAND_IN_NOTE = """
+- The camera is the real one on the person's desk. No real arm is connected: the arm you command is a stand-in \
+that moves only in the drawing, so nothing on the desk can be moved, picked or placed. When asked to move or pick \
+something real, say that no arm is connected in this mode (Camera only) before or instead of calling a tool.
+"""
+
 #: When the pick skills are not in the run (scan_objects, detect, select, pick_object, place_at are absent).
 BLIND_NOTES = """
 
@@ -111,10 +118,11 @@ in words, without positions. Asked for one of them by name, or to watch out for 
 it answered: that is not a request to scan, and the one-sentence answer below is not for it."""
 
 
-def system_prompt(arm: arms.ArmSpec, sees: bool = True, cameras: int = 1, watch: bool = False, picture: bool = False, look_for: list[str] | None = None, real: bool = False) -> str:
+def system_prompt(arm: arms.ArmSpec, sees: bool = True, cameras: int = 1, watch: bool = False, picture: bool = False, look_for: list[str] | None = None, real: bool = False, stand_in: bool = False) -> str:
     """The prompt for a run. `sees`: the pick skills (scan, pick, place) are in the blueprint. `picture`: they are
     not, but the scene registration's detect skill is (a camera that is not calibrated). `look_for`: the project's
-    list of things to look for."""
+    list of things to look for. `real`: the real arm; with `stand_in` the real camera only, on DimOS's mock connection."""
+    real_note = "" if not real else STAND_IN_NOTE if stand_in else REAL_NOTE
     name = arms.CATALOG.get(arm.arm, {}).get("name", arm.arm)
     from tulipulation import bench, seeing
 
@@ -125,7 +133,7 @@ def system_prompt(arm: arms.ArmSpec, sees: bool = True, cameras: int = 1, watch:
         bench_words = "" if real else ' \
 The bin is an open dark box: it comes back as "black box".'
         return (MANIPULATION_AGENT_SYSTEM_PROMPT + PICTURE_NOTES.format(arm_name=name, dof=len(arm.arm_joints), scan_list=scan_list, answer=answer, watching=WATCHING if watch else "", before_look=before_look, bench_words=bench_words)
-                + (REAL_NOTE if real else "") + TOOLS_NOTE)
+                + real_note + TOOLS_NOTE)
     if not sees:
         if cameras:
             why = "the camera is not calibrated against the arm yet"
@@ -133,6 +141,6 @@ The bin is an open dark box: it comes back as "black box".'
         else:
             why = "this project has no camera"
             answer = "I cannot see: this project has no camera."
-        return MANIPULATION_AGENT_SYSTEM_PROMPT + BLIND_NOTES.format(arm_name=name, dof=len(arm.arm_joints), why=why, answer=answer, watching=WATCHING if watch else "") + (REAL_NOTE if real else "") + TOOLS_NOTE
+        return MANIPULATION_AGENT_SYSTEM_PROMPT + BLIND_NOTES.format(arm_name=name, dof=len(arm.arm_joints), why=why, answer=answer, watching=WATCHING if watch else "") + real_note + TOOLS_NOTE
     home = ", ".join(f"{value:g}" for value in arm.view_joints)
     return MANIPULATION_AGENT_SYSTEM_PROMPT + BENCH_NOTES.format(arm_name=name, dof=len(arm.arm_joints), bin_x=bench.BIN_CENTRE[0], bin_y=bench.BIN_CENTRE[1], scan_list=scan_list, home_joints=home) + TOOLS_NOTE

@@ -257,3 +257,9 @@ What the new wrist mount of the B601 brought with it, and what was done about it
 | Seeing on real | With the simulated default (owlv2 at 0.07) the real desk gave "12 black boxes" | A project on the default detector gets DimOS's default for real hardware there (moondream with edgetam): "one blue cube, one brown box, and one black box" on the owner's desk | by hand, `docs/screens/real/mock-real-camera.png` |
 | Recording on real | With a connection module the coordinator does not publish `coordinator_joint_command` | The real variant's recorder takes the action from `arm_position_command`, the stream the coordinator sends to the connection. Episodes are tagged simulated, real or mock | `test_real_mode.py::test_S3_real_variant_runs_on_the_mock_connection` |
 | Agent on real | The simulated notes send the arm home before looking | Notes for a real arm: it moves only what was asked, never to look | by hand on the mock connection: detect and seen_things, no motion |
+
+## Camera only (2026-11-20)
+
+| Item | What was there | What it is now | Check |
+|---|---|---|---|
+| The real camera without the arm | The real camera appeared only in the real variant, which the page offers only when the arm's bridge is detected; "mock connection with the real OAK" was a hand-made launch | A third mode, "Camera only": the real variant on DimOS's stock `MockJointConnection` with the OAK driver, asked for by `"real": "camera"`. Offered when the project's wrist camera is detected, started without the held confirmation, never names a port. Band CAMERA ONLY; the agent's notes say that no arm is connected; a relaunch (mount, settings) stays in the mode | `test_real_mode.py::test_S7_...` with the real OAK, video S7 |

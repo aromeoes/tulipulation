@@ -177,7 +177,7 @@ def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
         picture = bool(has_camera and features["perception"])
         parts += [
             McpServer.blueprint(port=MCP_PORT),
-            Agent.blueprint(system_prompt=system_prompt(arm, sees=False, cameras=1 if has_camera else 0, picture=picture, look_for=seeing.prompts(project.get("perception") or {}), real=True)),
+            Agent.blueprint(system_prompt=system_prompt(arm, sees=False, cameras=1 if has_camera else 0, picture=picture, look_for=seeing.prompts(project.get("perception") or {}), real=True, stand_in=bool(asked.get("camera_only")))),
             AgentChat.blueprint(objects={}, bin_inner=[[0.0, 0.0], [0.0, 0.0]]),
         ]
     # The recorder and the episode monitor, as in the simulated project: the same streams, the real camera's size.

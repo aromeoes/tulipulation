@@ -326,12 +326,17 @@ def real_launch(project: dict, body: dict) -> dict | None:
     Real hardware is asked for only by `"real": true` in this one request, which the page sends after the person
     held the confirmation. It is stamped with the time and is good for this launch only (the blueprint ignores an
     older stamp). `"real": "mock"` composes the same real variant on DimOS's mock connection: no bus is opened
-    (the checks use it)."""
+    (the checks use it). `"real": "camera"` is the page's "Camera only": the same mock connection with the
+    project's real camera. Nothing can move, so it needs no confirmation, and it never names a port."""
     asked = body.get("real")
     if not asked:
         return None
     if asked == "mock":
         return {"connection": "mock", "can_port": None, "confirmed_at": time.time()}
+    if asked == "camera":
+        if project.get("arm") not in REAL_ARMS:
+            raise ApiError(400, f"This version runs the real camera only in a Seeed B601-DM project (this one has the {project.get('arm')}).")
+        return {"connection": "mock", "can_port": None, "confirmed_at": time.time(), "camera_only": True}
     if asked is not True:
         raise ApiError(400, "real must be true")
     known = REAL_ARMS.get(project.get("arm"))
@@ -382,16 +387,18 @@ def activate(project_id: str, body: dict) -> dict:
         # of the project's cameras, the real run has the wrist camera when it is an OAK and one is plugged in
         # (its driver is the app's OakCamera module); the others are simulated cameras and stay out
         wrist = [c for c in active["cameras"][:1] if c.get("type") == "oak" and (c.get("mount") or {}).get("parent") == "gripper"]
-        found = hardware.scan()["cameras"].get("oak", {}).get("found") if real["connection"] != "mock" or body.get("camera") else False
+        found = hardware.scan()["cameras"].get("oak", {}).get("found") if real["connection"] != "mock" or body.get("camera") or real.get("camera_only") else False
+        if real.get("camera_only") and not (wrist and found):
+            raise ApiError(409, "Camera only needs the project's wrist camera: " + ("no OAK camera is plugged into this machine." if wrist else "this project's first camera is not an OAK on the gripper."))
         active["cameras"] = wrist if (wrist and found) else []
         real["camera"] = "oak" if active["cameras"] else None
         active["real"] = real
         active["trust_mount"] = False   # a real camera's place is never taken from its mount
-    # the mode the project last ran in: offered first the next time it is opened (the mock connection is a check's)
-    if not (real is not None and real["connection"] == "mock"):
+    # the mode the project last ran in: offered first the next time it is opened (the bare mock connection is a check's)
+    if real is None or real["connection"] != "mock" or real.get("camera_only"):
         with _lock:
             stored = load_project(project_id)
-            stored["last_mode"] = "real" if real is not None else "sim"
+            stored["last_mode"] = "sim" if real is None else "camera" if real.get("camera_only") else "real"
             save_project(stored)
     directory = state_dir()
     directory.mkdir(parents=True, exist_ok=True)
@@ -407,7 +414,7 @@ def activate(project_id: str, body: dict) -> dict:
             "modules": {},
         },
         "project": public(project),
-        "real": {"connection": real["connection"], "can_port": real["can_port"], "camera": real.get("camera")} if real is not None else None,
+        "real": {"connection": real["connection"], "can_port": real["can_port"], "camera": real.get("camera"), **({"camera_only": True} if real.get("camera_only") else {})} if real is not None else None,
     }
 
 

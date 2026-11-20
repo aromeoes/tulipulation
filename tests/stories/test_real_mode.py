@@ -14,7 +14,7 @@ import time
 
 import pytest
 
-from conftest import APP, OUT, SCREENS, api, call, in_simulation, point, serial_ports_held, story, story_project, wait_until
+from conftest import APP, OUT, SCREENS, api, call, cut_wait, in_simulation, point, scene_rect, serial_ports_held, story, story_project, wait_until
 
 SHOTS = SCREENS / "real"
 
@@ -78,8 +78,8 @@ def test_S3_opening_asks_where_to_run_and_every_launch_shows_over_the_workbench(
     page.wait_js(f"!!document.querySelector('[data-project=\"{project['id']}\"]')", 20)
     page.click(f'[data-project="{project["id"]}"]')
     page.wait_js("!document.getElementById('modeask').hidden", 5, "the choice of mode")
-    choice = page.js("({h: document.getElementById('modeask-h').textContent, options: [...document.querySelectorAll('.modes .mode b')].map(b => b.textContent), real: document.getElementById('mode-real-say').textContent})")
-    assert choice["h"] == f"Open {project['name']}" and sorted(choice["options"]) == ["Real hardware", "Simulation"] and "Seeed B601-DM" in choice["real"], choice
+    choice = page.js("({h: document.getElementById('modeask-h').textContent, options: [...document.querySelectorAll('.modes .mode:not([hidden]) b')].map(b => b.textContent), real: document.getElementById('mode-real-say').textContent})")
+    assert choice["h"] == f"Open {project['name']}" and {"Real hardware", "Simulation"} <= set(choice["options"]) <= {"Real hardware", "Simulation", "Camera only"} and "Seeed B601-DM" in choice["real"], choice
     page.shot(SHOTS / "open-choice.png")
     point(page, "#modeask .modal", 3.5, "simulation or real hardware")
     # real hardware: a confirmation that says what will happen; nothing connects unless the button is HELD
@@ -247,7 +247,150 @@ def test_S3_real_variant_runs_on_the_mock_connection(page, dimos):
         wait_until(lambda: not dimos.active().get("running"), 60, "the mock run to stop")
 
 
-REACHABLE = """(() => { const ids = ['tab-new', 'tab-open', 'launch', 'setup-btn', 'pset-btn', 'mode-sim', 'mode-real', 'to-real', 'to-sim'];
+def oak_plugged_in() -> bool:
+    return any(c["id"] == "oak" and c.get("found") for c in api("GET", "state")["cameras"])
+
+
+def test_S7_camera_only_runs_the_real_camera_with_no_arm(page, dimos):
+    """Camera only: the project's real camera (the OAK plugged into this machine) with DimOS's mock connection in
+    place of the arm. Offered whether or not the arm's bridge is plugged in, started without the held confirmation,
+    and it cannot open the arm's port: the launch names no port and no process of the run holds a serial device."""
+    from test_slice3 import chat
+
+    SHOTS.mkdir(parents=True, exist_ok=True)
+    if not oak_plugged_in():
+        pytest.skip("no OAK camera is plugged in: Camera only is offered when the project's camera is detected")
+    project = story_project()
+    if dimos.active().get("running"):
+        dimos.stop()
+        wait_until(lambda: not dimos.active().get("running"), 60, "the project to stop")
+    story("S7")
+    page.goto(APP)
+    page.wait_js("!!window.tulip && tulip.booted && !document.getElementById('setup').hidden && !tulip.launching", 120, "the project dialog")
+    page.click("#tab-open")
+    page.wait_js(f"!!document.querySelector('[data-project=\"{project['id']}\"]')", 20)
+    page.click(f'[data-project="{project["id"]}"]')
+    page.wait_js("!document.getElementById('modeask').hidden", 5, "the choice of mode")
+    choice = page.js("({options: [...document.querySelectorAll('.modes .mode:not([hidden])')].map(b => b.querySelector('b').textContent), cam: document.getElementById('mode-cam-say').textContent, note: document.getElementById('modeask-note').hidden ? '' : document.getElementById('modeask-note').textContent})")
+    assert "Camera only" in choice["options"] and "Simulation" in choice["options"], choice
+    assert "No arm is driven" in choice["cam"] and "OAK" in choice["cam"], choice
+    # the arm's bridge decides only whether Real hardware is offered beside it
+    assert ("Real hardware" in choice["options"]) == b601_plugged_in() and bool(choice["note"]) == (not b601_plugged_in()), choice
+    page.shot(SHOTS / "camera-only-choice.png")
+    point(page, "#mode-cam", 3.5, "the real camera, no arm driven")
+    page.click("#mode-cam")
+    # no held confirmation: the launch starts at once, and says what it is
+    page.wait_js("!document.getElementById('lov').hidden", 5, "the launch")
+    assert page.js("document.getElementById('sheet').hidden") and "camera only" in page.js("document.getElementById('lov-mode').textContent")
+    page.pump(2.0)
+    try:
+        page.wait_js("tulip.ready", 300, "the project with the real camera")
+        asked = api("GET", "active")["real"]
+        assert asked["connection"] == "mock" and asked["can_port"] is None and asked.get("camera_only") and asked["camera"] == "oak", asked
+        classes = {m["id"]: m["class"] for m in dimos.active_modules()}
+        assert classes.get("mockjointconnection") == "MockJointConnection" and "B601DMConnection" not in classes.values() and "OakCamera" in classes.values(), classes
+        assert "mujocosimmodule" not in classes, classes
+        assert serial_ports_held() == [], "a process of the camera-only run has a serial port open"
+        page.wait_js("tulip.live.images[0] > 5", 60, "pictures from the real camera")
+        page.pump(1.5)
+        shown = page.js("({real: tulip.real, only: tulip.cameraOnly, what: document.getElementById('band-what').textContent, say: document.getElementById('band-say').textContent, toSim: !document.getElementById('to-sim').hidden, toCam: !document.getElementById('to-cam').hidden, toReal: !document.getElementById('to-real').hidden, hw: document.getElementById('band-hw-txt').textContent, tele: document.getElementById('tele-note').hidden ? '' : document.getElementById('tele-note').textContent, panels: [...document.querySelectorAll('#dock .panel')].map(p => p.dataset.id), cam: document.querySelector('#dock .panel[data-id=\"cam0\"] .ph').title, sub: document.getElementById('view-sub').textContent, rig: tulip.world().views[0].rig.visible})")
+        assert shown["only"] and shown["what"] == "CAMERA ONLY" and "no arm is connected" in shown["say"] and "OAK" in shown["say"], shown
+        assert "REAL" not in shown["what"] and shown["toSim"] and not shown["toCam"] and shown["toReal"], shown
+        assert "only the drawn arm" in shown["tele"] and "cam0" in shown["panels"] and "OAK" in shown["cam"] and "(real)" in shown["cam"] and "no real arm" in shown["sub"], shown
+        size = page.js("(() => { const c = document.getElementById('camcv0'); return [c.width, c.height] })()")
+        assert size == [1280, 720], f"the camera panel draws {size}: not the OAK's picture"
+        page.shot(SHOTS / "camera-only.png")
+        point(page, "#band", 3.5, "CAMERA ONLY: no arm is connected")
+        point(page, '#dock .panel[data-id="cam0"]', 3.5, "the real camera's picture")
+        point(page, "#tele-note", 3.0, "the keys move only the drawn arm")
+        assert "No arm is connected" in page.js("document.getElementById('calib-need-txt').textContent")
+        # the frustum is drawn from the mount (DimOS's tf for the camera's frame), and follows the drawn arm
+        assert shown["rig"], "no camera frustum in the 3D view"
+        drawn = "(() => { const r = tulip.world().views[0].rig; return {at: r.getWorldPosition(r.position.clone()).toArray(), on_hand: r.quaternion.toArray()} })()"
+        p0 = page.js(drawn)["at"]
+        page.js("document.activeElement && document.activeElement.blur()")
+        page.click('[data-tab="kb"]')
+        page.click("#mainbox")
+        j0 = dimos.joints()
+        page.key_hold("q", 1.2)
+        page.pump(0.8)
+        j1 = dimos.joints()
+        assert max(abs(j1[k] - j0[k]) for k in j0) > 0.03, "the keys did not move the drawn arm"
+        p1 = page.js(drawn)["at"]
+        assert math.dist(p0, p1) > 0.01, "the frustum did not follow the drawn arm"
+        assert serial_ports_held() == []
+        # an episode: recorded with the real camera's pictures, tagged as mock (no arm)
+        page.click("#rec")
+        page.pump(1.0)
+        page.click("#mainbox")
+        page.key_hold("e", 1.0)
+        page.pump(1.5)
+        page.click("#rec-finish")
+        page.wait_js("!document.getElementById('save').hidden && !document.getElementById('save-yes').disabled", 30, "the save dialog")
+        streams = {r[0]: int(r[3].replace(",", "")) for r in page.js("[...document.querySelectorAll('#sv-streams tr')].map(r => [...r.children].map(c => c.textContent))") if r and len(r) > 3 and r[3].replace(",", "").isdigit()}
+        assert streams.get("color_image", 0) > 20 and streams.get("depth_image", 0) > 5 and streams.get("coordinator_joint_state", 0) > 50, streams
+        page.js("document.getElementById('save-name').value = 'Camera only'")
+        page.click("#save-yes")
+        page.wait_js("document.getElementById('save').hidden", 60, "the save")
+        page.pump(1.5)
+        last = api("GET", f"projects/{project['id']}/episodes")["episodes"][-1]
+        try:
+            assert last["name"].startswith("Camera only") and last["mode"] == "mock", last
+            assert page.js("document.querySelector('#rlist .rrow .meta').textContent").startswith("mock · ")
+        finally:
+            api("DELETE", f"projects/{project['id']}/episodes/{last['id']}")
+        # the agent says what the real camera sees, looking for the project's own list
+        said = None
+        if page.js("!!tulip.mods().agent && !document.getElementById('chat').hidden && document.getElementById('keyask').hidden"):
+            chips = page.js("[...document.querySelectorAll('#sugg .chip')].map(c => c.textContent)")
+            said = chat(page, dimos, "What do you see?")
+            looked = [e for e in said["entries"] if e["kind"] == "call" and e["tool"] in ("detect", "seen_things", "scan_objects")]
+            assert looked and said["answer"].strip(), said
+            words = [e["args"].get("prompts") for e in looked if e["args"].get("prompts")]
+            wanted = set(api("GET", f"projects/{project['id']}")["perception"]["prompts"])
+            assert words and all(wanted <= set(w) for w in words), (words, wanted)
+            point(page, "#chat .msg.ai >>last", 4.0, "what the real camera sees")
+            said = {"chips": chips, "calls": said["calls"], "looked_for": words, "answer": said["answer"]}
+        # the mount editor: 10 degrees more tilt; the project restarts in the same mode and the frustum is there
+        mount0 = page.js(drawn)["on_hand"]
+        page.click('#dock .panel[data-id="cam0"] .mnt')
+        tilt = float(page.js("document.querySelector('.menu.pop [data-field=tilt]').value"))
+        page.type('.menu.pop [data-field="tilt"]', str(tilt + 10))
+        point(page, ".menu.pop", 3.0, "the mount: 10 degrees more tilt")
+        page.click('.menu.pop [data-act="apply"]')
+        try:
+            page.wait_js("!tulip.ready", 20)
+            cut_wait(page, "tulip.ready && tulip.live.images[0] > 3", 400, "the restart after the mount change")
+            page.pump(2.0)
+            again = {m["id"]: m["class"] for m in dimos.active_modules()}
+            assert again.get("mockjointconnection") == "MockJointConnection" and "B601DMConnection" not in again.values() and "OakCamera" in again.values(), again
+            assert page.js("tulip.cameraOnly && document.getElementById('band-what').textContent") == "CAMERA ONLY"
+            assert serial_ports_held() == []
+            assert api("GET", f"projects/{project['id']}")["cameras"][0]["mount"]["tilt"] == tilt + 10
+            page.wait_js("tulip.world().views[0].rig.visible", 30, "the frustum after the restart")
+            page.pump(1.0)
+            mount1 = page.js(drawn)["on_hand"]
+            turned = 2 * math.degrees(math.acos(min(1.0, abs(sum(a * b for a, b in zip(mount0, mount1))))))
+            assert abs(turned - 10) < 0.5, f"the drawn camera turned {turned:.1f} degrees on the hand for 10 degrees more tilt"
+            point(page, scene_rect(page, "camera0") or "#mainbox", 3.0, "the frustum, from the mount")
+        finally:
+            stored = api("GET", f"projects/{project['id']}")
+            stored["cameras"][0]["mount"]["tilt"] = tilt
+            api("PUT", f"projects/{project['id']}", {"cameras": stored["cameras"]})
+        # back to simulation is one press and a plain question (nothing drops: there is no arm)
+        page.click("#to-sim")
+        page.wait_js("!document.getElementById('leave').hidden", 5)
+        assert page.js("document.getElementById('leave-say').textContent") == "The real camera stops and the simulated bench starts."
+        page.click("#leave-no")
+        (OUT / "S7_camera_only.json").write_text(json.dumps({"choice": choice, "shown": shown, "streams": streams, "agent": said, "mount_turn_deg": turned}, indent=1))
+        story()
+    finally:
+        assert "B601DMConnection" not in {m["class"] for m in dimos.active_modules()} if dimos.active().get("running") else True
+        dimos.stop()
+        wait_until(lambda: not dimos.active().get("running"), 60, "the camera-only run to stop")
+
+
+REACHABLE = """(() => { const ids = ['tab-new', 'tab-open', 'launch', 'setup-btn', 'pset-btn', 'mode-sim', 'mode-real', 'mode-cam', 'to-real', 'to-cam', 'to-sim'];
   const els = ids.map(i => document.getElementById(i)).concat([...document.querySelectorAll('#plist .prow')]).filter(Boolean);
   const seen = e => { if (e.closest('[inert]') || e.closest('[hidden]')) return false; const r = e.getBoundingClientRect(); if (!r.width || !r.height) return false;
     const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!top && (top === e || e.contains(top)); };
