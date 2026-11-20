@@ -265,7 +265,7 @@
     var list = $('plist'); list.innerHTML = ''; list.removeAttribute('aria-busy');
     $('pcount').textContent = PROJECTS.length ? PROJECTS.length + (PROJECTS.length === 1 ? ' project' : ' projects') : '';
     if (PROJECTS.length) { var head = el('div', 'hcols'); head.setAttribute('aria-hidden', 'true'); ['Name', 'Arm', 'Cameras', 'Last used', 'Last run'].forEach(function (t) { head.appendChild(el('span', '', t)); }); list.appendChild(head); }
-    if (!PROJECTS.length) list.appendChild(el('div', 'hempty', 'No projects yet. Start a new one above: it opens in simulation, so nothing needs to be plugged in.'));
+    if (!PROJECTS.length) list.appendChild(el('div', 'hempty', 'No projects yet. Start a new one above: a project can run in simulation, so nothing needs to be plugged in.'));
     // most recently used first; each row opens its project (and asks where to run it when there is a choice)
     PROJECTS.slice().sort(function (a, b) { return (b.opened_at || b.created_at || 0) - (a.opened_at || a.created_at || 0); }).forEach(function (p) {
       var b = el('button', 'prow'); b.type = 'button'; b.dataset.project = p.id; b.setAttribute('role', 'listitem');
