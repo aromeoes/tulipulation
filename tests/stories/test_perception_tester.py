@@ -80,8 +80,36 @@ def test_a_try_runs_the_projects_settings_unless_it_names_a_detector():
     assert set(seeing.PRESETS) == {"owlv2", "moondream", "yoloe"}
 
 
-def test_the_tester_writes_nothing_into_the_runs_memory():
+def test_a_try_runs_on_the_models_the_project_already_holds():
+    # Camera only: the project looks with Moondream and EdgeTAM (about 5 GB of an 8 GB card): a try loads nothing
+    camera_only = {"detector_backend": "moondream", "segmentation_backend": "edgetam", "has_segmenter": True}
+    assert pt.sharing({"detector_backend": "moondream", "segmentation_backend": "edgetam"}, camera_only) == {"detector": "project", "segmenter": "project"}
+    assert pt.sharing({"detector_backend": "moondream", "segmentation_backend": "none"}, camera_only) == {"detector": "project", "segmenter": "none"}
+    # the simulated default: owlv2 takes its threshold with each call, so another threshold needs no other model
+    simulated = {"detector_backend": "owlv2", "segmentation_backend": "yolo", "detector_confidence": 0.07, "has_segmenter": True}
+    assert pt.sharing({"detector_backend": "owlv2", "segmentation_backend": "yolo", "detector_confidence": 0.4}, simulated) == {"detector": "project", "segmenter": "project"}
+    # only a different detector, or different masks, loads something beside the project's
+    assert pt.sharing({"detector_backend": "owlv2", "segmentation_backend": "yolo"}, camera_only) == {"detector": "extra", "segmenter": "extra"}
+    assert pt.sharing({"detector_backend": "moondream", "segmentation_backend": "edgetam"}, simulated) == {"detector": "extra", "segmenter": "extra"}
+    assert pt.sharing({"detector_backend": "owlv2", "segmentation_backend": "edgetam", "detector_confidence": 0.07}, simulated) == {"detector": "project", "segmenter": "extra"}
+    # YOLO-E fixes its threshold when it is made, and brings its own masks
+    yoloe = {"detector_backend": "yoloe", "segmentation_backend": "none", "detector_confidence": 0.25, "prompt_mode": "prompt", "has_segmenter": False}
+    assert pt.sharing({"detector_backend": "yoloe", "segmentation_backend": "yolo", "detector_confidence": 0.25, "prompt_mode": "prompt"}, yoloe) == {"detector": "project", "segmenter": "none"}
+    assert pt.sharing({"detector_backend": "yoloe", "segmentation_backend": "yolo", "detector_confidence": 0.5, "prompt_mode": "prompt"}, yoloe)["detector"] == "extra"
+
+
+def test_the_tries_are_part_of_scene_registration_and_leave_no_trace_in_it():
+    from dimos.perception.experimental.object_scene_registration import ObjectSceneRegistrationModule
+
+    assert issubclass(pt.SceneRegistration, ObjectSceneRegistrationModule), "the tries run inside the module that holds the project's models"
+    assert {"try_words", "describe", "tried", "tester_status", "describe_picture", "scan_scene", "get_detected_objects"} <= set(dir(pt.SceneRegistration))
     source = (REPO / "src" / "tulipulation" / "perception_tester.py").read_text()
-    # it has no stream out and calls no other module: scene registration's object list is never touched
-    assert "Out[" not in source and "scan_scene" not in source.split('"""', 2)[2] and "set_prompts(text=words)" in source
-    assert {"try_words", "describe", "tried", "tester_status", "describe_picture"} <= set(dir(pt.PerceptionTester))
+    body = source[source.index("class SceneRegistration("):]
+    # a try asks the detector and the segmenter and stops there: no object list, no published detections, no scan
+    for trace in ("_object_db", ".publish(", "_process_images(", "scan_scene(", "_scan_scene_objects("):
+        assert trace not in body, f"a try touches {trace}"
+    assert "with self._processing_lock:" in body, "a try and the module's own pass never use a model at the same moment"
+    # when another model does not fit, the answer names what is in the way and the way on
+    assert "try with it instead" in body and '"instead": "project"' in body
+    # the description uses the project's own model when that is Moondream
+    assert 'self._detector_backend == "moondream"' in body and "self._detector.query(" in body
