@@ -1,19 +1,28 @@
 # Stories status
 
-Checked on the Legion on 2026-11-19, simulation only (DimOS `desktop-gateway-v8.5.1`, Desktop 0.2.279 in its own
-home on port 5575), recorded on video (`tests/record/run.py`). The suite has 63 checks. It was run in two halves
-(23 and 41 checks, the two-page check in both): 58 passed at once and 6 failed. The 6: the two-page check once
-(the second page's project did not become ready within 300 s; it passed in the other half and twice alone, the cause
-is not known), E6 (the view kept the replay's pose after going back to live: fixed in the app), T3 (the check's ring
-drag hit an arrow of the new, thicker handle: check corrected), A5 (the agent did not call `query` in the run without
-sight: prompt corrected), E2 (42 pictures fewer than 30 a second in one episode) and A3 (the B601's planner rejected
-the bin three times). E2 and A3 passed unchanged when run again, so they are not reliable under load. Three attempts
-at one full run before that broke off: once the browser crashed (SIGBUS), once this app's Desktop process ended for a
-reason I did not find. "pass" means the story's checks passed in their last run and its video is from that run.
+Checked on the Legion on 2026-11-19 (evening), in simulation (DimOS `desktop-gateway-v8.5.1`, Desktop 0.2.279 in its
+own home on port 5575), recorded on video (`tests/record/run.py`). The real B601 was run by the owner at the arm
+(connect, E-STOP, jog, Planner); everything a check does with the real variant is on DimOS's mock connection.
+
+The suite has 83 checks. The recorded run was made in two halves (58 and 31 checks) plus reruns: 83 of 89 passed at
+once. The six that did not, and what was done:
+
+| Check | Why it failed | Then |
+|---|---|---|
+| T4 controller | The headset episode was not saved within 20 s | Passed unchanged when run again (twice): not reliable under the recording's load |
+| Handle on the xArm7 | Its line was 2.3 px in the recording's smaller view, the check asked for 2.4 | Threshold corrected to 2.0; passed |
+| E2 | The check compared the new episode with an older one of the same name left by earlier runs. This is the cause of E2 being "unreliable" before | Check corrected; passed |
+| E5 | The row's text has a new first field (simulated, real or mock) | Check corrected; passed |
+| T3 plan | A real fault in the page: a target moved right after Clear plan was pulled back onto the arm when DimOS's answer arrived, so the plan was a move of no length | Fixed in `frontend/planner.js` (`toCurrent`); passed |
+| A5 | The agent did not call `select` (the request named an object id; the tool takes a track id) | Request made exact; passed |
+
+E8 (export) left one of two episodes out once in an unrecorded rerun ("no complete aligned sample", DimOS's quality
+check) and passed in the recorded run: not reliable under load. The two-page check and S6 passed this time.
+"pass" means the story's checks passed in their last run and its video is from that run.
 Videos: `../stories/videos/<ID>.mp4`, summary `../stories/results.json`.
 
-Counts (51 stories in results.json): pass 42, partly 1 (C1), built and waiting for the owner's hands-on test 1 (T4),
-not built 7 (S3, K1 to K6).
+Counts (54 stories in results.json): pass 45, partly 2 (C1, S3), built and waiting for the owner's hands-on test 1
+(T4), not built 6 (K1 to K6: calibrating a real camera).
 
 | Story | Status | Check and evidence | Notes |
 |---|---|---|---|

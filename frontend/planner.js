@@ -216,7 +216,7 @@
   function ghostJoints(names, positions) { G.names = names; G.q = positions.slice(); for (var i = 0; i < names.length; i++) G.ghost.setQ(assetJoint(G.ghost, names[i]), positions[i]); }
   function clearLine() { if (G && G.line) { W.scene.remove(G.line); G.line.geometry.dispose(); G.line = null; } }
   function note() { ui(); }
-  function targetChanged() { pl.plan = null; clearLine(); if (!pl.anim) pl.status = 'Ready'; pl.evalDirty = true; note(); evaluate(); }
+  function targetChanged() { pl.moves = (pl.moves || 0) + 1; pl.plan = null; clearLine(); if (!pl.anim) pl.status = 'Ready'; pl.evalDirty = true; note(); evaluate(); }
   function evaluate() {
     if (!G || pl.evalBusy || !pl.evalDirty) return; pl.evalBusy = true; pl.evalDirty = false;
     var call = pl.target === 'joints' ? door('door_evaluate_joints', [pl.jointTarget]) : door('door_evaluate_pose', [handlePose(), G.q]);
@@ -231,8 +231,11 @@
     }).catch(function (e) { pl.feasible = null; pl.message = e.message; }).then(function () { pl.evalBusy = false; note(); if (pl.evalDirty) evaluate(); });
   }
   function toCurrent() {
+    var asked = pl.moves || 0;
     return door('door_status').then(function (s) {
       pl.door = s; if (!G) return s;
+      // the target was moved while DimOS was being asked where the arm is (a Clear, then at once a drag): it stays where it was put
+      if ((pl.moves || 0) !== asked) return s;
       if (s.joints) ghostJoints(s.joints.name, s.joints.position);
       if (s.tip) setHandle(s.tip); else { W.tcp.getWorldPosition(G.handle.position); W.tcp.getWorldQuaternion(G.handle.quaternion); }
       pl.target = 'pose'; pl.pristine = true; pl.feasible = null; pl.plan = null; clearLine(); pl.evalDirty = true; evaluate(); joints(); return s;

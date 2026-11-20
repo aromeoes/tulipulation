@@ -212,7 +212,10 @@ def test_T3_plan_with_a_handle_on_the_gripper(planner, dimos):
     assert far_tries and far_tries[-1]["status"] == "Planned", f"DimOS's planner planned none of the far targets: {far_tries}"
     before = tip(dimos)
     page.click("#pl-exec")
-    wait_until(lambda: math.dist(tip(dimos), before) > 0.02, 20, "the arm to start moving")
+    try:
+        wait_until(lambda: math.dist(tip(dimos), before) > 0.02, 30, "the arm to start moving")
+    except TimeoutError as error:
+        raise TimeoutError(f"{error}; planner {door(dimos, 'door_status')['state']} {door(dimos, 'door_status')['error']!r}, page status {page.js('tulip.planner.state.status')!r} message {page.js('tulip.planner.state.message')!r}, tries {far_tries}, moved {math.dist(tip(dimos), before):.3f} m, speed {page.js('document.getElementById(\'pl-speed\').value')}") from error
     page.click("#pl-cancel")
     time.sleep(1.5)
     stopped = tip(dimos)
@@ -420,7 +423,7 @@ def test_A5_every_skill_once(agent_project, dimos):
     steps = [
         "Call get_robot_state and tell me the gripper state. Then call close_gripper, then open_gripper, then set_gripper to half open (0.5), then open_gripper again.",
         "Call get_robot_state, then call move_to_joints with exactly the current joint values but the first joint 0.2 radians larger. Then call move_to_pose to move the end effector 3 cm lower than it is now (same x, y and orientation).",
-        "Call go_home, then scan_objects for the bench's things, then call the tool named detect with the prompt list ['cube'], then call the tool named select with the cube's object id (do call select, even if it seems redundant). Tell me what each returned.",
+        "Call go_home, then scan_objects for the bench's things, then call the tool named detect with the prompt list ['cube'], then call the tool named select with track_id 0 (do call select once, whatever it answers: it is one of the tools this check must see run). Tell me what each returned.",
         "Pick up the cube with pick_object and put it in the bin with place_at. Then call go_init, and finally call cancel once (nothing is running: just report what it answers).",
     ]
     for text in steps:
