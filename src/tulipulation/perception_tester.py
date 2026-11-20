@@ -39,11 +39,12 @@ from dimos.core.module import Module, ModuleConfig
 from dimos.core.stream import In
 from dimos.msgs.sensor_msgs.CameraInfo import CameraInfo
 from dimos.msgs.sensor_msgs.Image import Image, ImageFormat
+from dimos.msgs.tf2_msgs.TFMessage import TFMessage
 from tulipulation import seeing
 
 #: What the local model is asked for a free description, and for words to put on the list.
 DESCRIBE = "Describe what is in this picture in two or three sentences: the things on the table or desk, their colours, and where they are."
-NAME_THINGS = "List the separate things lying or standing on the table or desk in this picture. Answer with a comma-separated list only, each item two or three plain words with its colour first, for example: red mug, black tape."
+NAME_THINGS = "List the separate things lying or standing on the table or desk in this picture, as one comma-separated list and nothing else. Give each thing two or three plain words, its colour first."
 #: Words a description offers for the list are short; anything longer is a sentence, not a thing.
 LONGEST_OFFER = 4
 
@@ -153,6 +154,8 @@ class PerceptionTester(Module):
     color_image: In[Image]
     depth_image: In[Image]
     camera_info: In[CameraInfo]
+    #: for the camera's place, when the run knows it (DimOS's tfbuffer wants this port)
+    tf: In[TFMessage]
 
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
@@ -165,7 +168,9 @@ class PerceptionTester(Module):
         self._numbers = itertools.count(1)
         self._held: dict[str, Any] = {}        # the one loaded model: {"key": ..., "detector": ..., "segmenter": ...}
         self._last_use = 0.0
-        self._local_failed: str | None = None  # why the local describer could not run, once it could not
+        self._no_place: str | None = None
+        self._local_failed: str | None = None
+        self._local_failed_at = 0.0  # why the local describer could not run, once it could not
         self._watch: threading.Thread | None = None
         self._stopping = threading.Event()
 
@@ -177,6 +182,11 @@ class PerceptionTester(Module):
             self.register_disposable(Disposable(self.depth_image.subscribe(lambda m: setattr(self, "_depth", m))))
         if self.camera_info.transport is not None:
             self.register_disposable(Disposable(self.camera_info.subscribe(lambda m: setattr(self, "_info", m))))
+        if self.config.target_frame:
+            try:
+                self.tfbuffer   # listens from now on: a first try already finds the camera's place
+            except Exception:
+                pass
         self._watch = threading.Thread(target=self._let_go_when_idle, name="perception-tester-idle", daemon=True)
         self._watch.start()
 
@@ -354,6 +364,7 @@ class PerceptionTester(Module):
             "threshold": threshold, "fixed_confidence": backend == "moondream",   # moondream gives no score: every box says 1.0
             "settings": {k: (v.value if hasattr(v, "value") else v) for k, v in settings.items()},
             "position_frame": self.config.target_frame if to_target is not None else None,
+            "no_position_because": self._no_place if (self.config.target_frame and to_target is None) else None,
             "gpu": self._gpu(),
         }
 
@@ -382,10 +393,19 @@ class PerceptionTester(Module):
         if self.config.target_frame == (color.frame_id or ""):
             return np.eye(4)
         try:
-            found = self.tfbuffer.get(self.config.target_frame, color.frame_id, color.ts, 0.1, forward_tolerance=0.2)
-        except Exception:
+            # the picture's own moment, as scene registration asks; a picture a little newer than the last transform
+            # is given the latest one (the camera's place does not change between two tries by more than the arm moved)
+            found = self.tfbuffer.get(self.config.target_frame, color.frame_id, color.ts, 0.5)
+            if found is None:
+                found = self.tfbuffer.get(self.config.target_frame, color.frame_id)
+        except Exception as error:
+            self._no_place = f"{type(error).__name__}: {error}"[:200]
             return None
-        return found.to_matrix() if found is not None else None
+        if found is None:
+            self._no_place = f"no transform from {color.frame_id} to {self.config.target_frame} yet"
+            return None
+        self._no_place = None
+        return found.to_matrix()
 
     # ───────── the one model held ─────────
     def _load(self, backend: str, segmentation: str, settings: dict[str, Any]) -> dict[str, Any]:
@@ -395,29 +415,36 @@ class PerceptionTester(Module):
                 return self._held
         self._unload()
         held: dict[str, Any] = {"key": key, "detector": None, "segmenter": None}
-        if backend == "owlv2":
-            from dimos.perception.detection.detectors.owlv2 import Owlv2Detector
+        try:
+            if backend == "owlv2":
+                from dimos.perception.detection.detectors.owlv2 import Owlv2Detector
 
-            held["detector"] = Owlv2Detector()
-            held["detector"].start()
-        elif backend == "moondream":
-            from dimos.models.vl.moondream import MoondreamVlModel
+                held["detector"] = Owlv2Detector()
+                held["detector"].start()
+            elif backend == "moondream":
+                from dimos.models.vl.moondream import MoondreamVlModel
 
-            held["detector"] = MoondreamVlModel()
-            held["detector"].start()
-        else:
-            from dimos.perception.detection.detectors.yoloe import Yoloe2DDetector, YoloePromptMode
+                held["detector"] = MoondreamVlModel()
+                held["detector"].start()
+            else:
+                from dimos.perception.detection.detectors.yoloe import Yoloe2DDetector, YoloePromptMode
 
-            # asked by text here, whatever the project's mode: a try is a word
-            held["detector"] = Yoloe2DDetector(model_name="yoloe-11l-seg.pt", prompt_mode=YoloePromptMode.PROMPT, conf=float(settings.get("detector_confidence") or 0.25))
-        if segmentation == "yolo" and backend != "yoloe":
-            from dimos.models.segmentation.yoloe import YoloeBoxSegmenter
+                # asked by text here, whatever the project's mode: a try is a word
+                held["detector"] = Yoloe2DDetector(model_name="yoloe-11l-seg.pt", prompt_mode=YoloePromptMode.PROMPT, conf=float(settings.get("detector_confidence") or 0.25))
+            if segmentation == "yolo" and backend != "yoloe":
+                from dimos.models.segmentation.yoloe import YoloeBoxSegmenter
 
-            held["segmenter"] = YoloeBoxSegmenter(confidence=float(settings.get("segmentation_confidence") or 0.05))
-        elif segmentation == "edgetam":
-            from dimos.models.segmentation.edge_tam import EdgeTAMImageSegmenter
+                held["segmenter"] = YoloeBoxSegmenter(confidence=float(settings.get("segmentation_confidence") or 0.05))
+            elif segmentation == "edgetam":
+                from dimos.models.segmentation.edge_tam import EdgeTAMImageSegmenter
 
-            held["segmenter"] = EdgeTAMImageSegmenter()
+                held["segmenter"] = EdgeTAMImageSegmenter()
+        except BaseException:
+            # a model that did not fit (or did not load) leaves nothing behind: its half is let go before the error goes on
+            with self._lock:
+                self._held = held
+            self._unload()
+            raise
         with self._lock:
             self._held = held
         return held
@@ -469,19 +496,32 @@ class PerceptionTester(Module):
         import os
 
         color, _, picture = self._picture()
+        # one model at a time: a detector held from a try makes room first
+        if self._held and not str(self._held.get("key", "")).startswith("moondream"):
+            self._unload()
         gpu = self._gpu()
-        # the local model needs a GPU and about this much free memory when it is not the model already held
-        local_can = gpu is not None and self._local_failed is None and (self._held.get("key", "").startswith("moondream") or gpu["free_mb"] > 3500)
+        # The local model is tried whenever there is a GPU: whether it fits beside what the project runs is found out
+        # by loading it (an out-of-memory is caught and said). After a failure it is not tried again for five
+        # minutes, unless the setting asks for it alone.
+        failed_lately = self._local_failed is not None and time.time() - self._local_failed_at < 300.0
+        local_can = gpu is not None and (asked == "local" or not failed_lately)
         who, why = who_describes(asked, local_can, bool(os.environ.get("OPENAI_API_KEY")))
         if who == "local":
             try:
                 answer, names, took = self._describe_local(job, color, question)
                 return {"answer": answer, "offers": words_from(names), "by": "moondream2, DimOS's local model", "who": "local", "why": why, "picture": picture, "describe_ms": took, "gpu": self._gpu()}
             except Exception as error:
-                self._local_failed = self._plain(error)
+                self._local_failed, self._local_failed_at = self._plain(error), time.time()
+                who = "failed"
+            if who == "failed":   # outside the handler: the error no longer holds the half-loaded model
                 self._unload()
+                if asked == "local":
+                    return {"error": f"The local model could not run: {self._local_failed}", "who": None, "picture": picture, "gpu": self._gpu()}
                 who, why = who_describes(asked, False, bool(os.environ.get("OPENAI_API_KEY")))
-                why = f"{why} ({self._local_failed})" if who else why
+                if who == "openai":
+                    why = f"the OpenAI model, because the local one could not run: {self._local_failed[:1].lower()}{self._local_failed[1:]}"
+                else:
+                    why = f"Neither can answer. The local model could not run: {self._local_failed} And this project has no API key."
         if who == "openai":
             answer, names, took, model = self._describe_openai(job, color, question)
             return {"answer": answer, "offers": words_from(names), "by": f"{model} through the project's OpenAI key", "who": "openai", "why": why, "picture": picture, "describe_ms": took, "gpu": self._gpu()}
