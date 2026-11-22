@@ -77,7 +77,8 @@ def both_parts_named_as_the_tools_report(page, dimos, got: dict, where: str) -> 
     assert ended["in"] > 0 and ended["out"] > 0 and ended["unknown_calls"] == 0 and ended["model_calls"] >= 2 and ended["tools"] >= 2, ended
     line = page.js("tulip.agentStatus().line")
     figure = f"{ended['in']:,} in"
-    assert line and line["state"] in ("idle", "error") and line["doing"] == "Last turn" and figure in line["figures"] and f"{ended['out']:,} out" in line["figures"], (line, ended)
+    assert line and line["state"] in ("idle", "error") and line["doing"] == "Last turn", (line, ended)
+    assert f"{ended['in'] + ended['out'] + ended['tools_in'] + ended['tools_out']:,} tokens" in line["figures"] and figure in line["title"] and f"{ended['out']:,} out" in line["title"], (line, ended)
     under = page.js("(() => { const f = [...document.querySelectorAll('#chat .msg.ai .mfig')].pop(); return f ? f.textContent : '' })()")
     assert figure in under, (under, ended)
     # while it worked the line said so, named a tool, and its clock ran

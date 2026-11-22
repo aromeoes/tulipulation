@@ -203,6 +203,9 @@ input::placeholder,textarea::placeholder{color:var(--faint)}
 .aline{flex:none;display:flex;align-items:center;flex-wrap:wrap;gap:2px 8px;min-height:28px;padding:4px 10px;border-top:1px solid var(--line);font-size:12px;color:var(--muted);background:var(--panel)}
 .aline .sp{flex:1}
 .aline .afig{font-variant-numeric:tabular-nums}
+/* idle: one compact line (the whole breakdown is in its tooltip and under the turn's message) */
+.aline[data-state=idle],.aline[data-state=error]{flex-wrap:nowrap}
+.aline[data-state=idle] .afig,.aline[data-state=error] .afig{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .aline #agent-doing{white-space:nowrap}
 .aline .adot{width:7px;height:7px;border-radius:50% !important;background:var(--faint);flex:none}
 .aline[data-state=working] .adot{background:var(--accent);animation:apulse 1.2s ease-in-out infinite}
@@ -219,7 +222,9 @@ input::placeholder,textarea::placeholder{color:var(--faint)}
 .chat .call.bad{color:#B3261E;border-color:#B3261E}
 .chat .call.check{font-family:inherit;font-weight:600}
 .chat .call.check.good{color:#1B6B3A;border-color:#1B6B3A}
-.sugg{display:flex;gap:6px;flex-wrap:wrap;padding:0 12px 8px}
+.sugg{display:flex;gap:6px;flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;padding:0 12px 8px;flex:none}   /* one row: it scrolls sideways, the chat keeps the height */
+.sugg::-webkit-scrollbar{display:none}
+.sugg .chip{flex:none;white-space:nowrap}
 .sugg .chip:disabled{opacity:.45;cursor:not-allowed}
 .chip{height:24px;padding:0 9px;border:1px solid var(--line);border-radius:999px;font-size:12px;color:var(--muted);display:inline-flex;align-items:center;gap:6px;background:var(--panel)}
 button.chip:hover{color:var(--ink);border-color:var(--faint)}

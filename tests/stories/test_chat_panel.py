@@ -64,8 +64,12 @@ def test_a_finished_turn_shows_the_providers_figures_under_the_chat_and_under_it
         assert said["shown"] and said["below"] and said["above"], f"the line is not between the messages and the field: {said}"
         assert said["state"] == "idle" and said["doing"] == "Last turn" and not said["stop"], said
         # exactly the provider's numbers of that turn, nothing rounded away or added
-        assert said["figures"] == "6.5 s · 10,890 in (10,112 cached) / 153 out tokens · 3 tool calls", said["figures"]
+        # one compact line when idle: the time, the tokens as one number, the tool calls; the breakdown in its tooltip
+        assert said["figures"] == "6.5 s · 11,043 tokens · 3 tool calls", said["figures"]
+        assert "Last turn: 6.5 s · 10,890 in (10,112 cached) / 153 out tokens · 3 tool calls." in said["title"], said["title"]
         assert "10,890 in, 153 out" in said["title"] and "11,043 tokens in 1 turn" in said["title"] and "Counted by the model provider" in said["title"], said["title"]
+        one_line = page.js("(() => { const l = document.getElementById('agent-line'); return [Math.round(l.getBoundingClientRect().height), document.getElementById('agent-fig').getBoundingClientRect().height < 20] })()")
+        assert one_line[0] <= 30 and one_line[1], f"the idle line takes {one_line[0]} px"
         assert "$" not in said["figures"] + said["title"] and "USD" not in said["title"], "no money is shown"
         # the two parts of the answer stand under who answered them, as the tools' results named them: the words the
         # agent wrote in their place ("Picture:", "Detector:") are not shown, and the tools' own blocks say the same names
@@ -77,7 +81,10 @@ def test_a_finished_turn_shows_the_providers_figures_under_the_chat_and_under_it
         assert results == [["detect", BY_DETECTION, BY_DETECTION], ["describe_picture", BY_DESCRIPTION, BY_DESCRIPTION]], results
         # the same figures stay under the turn's last message
         under = page.js("[...document.querySelectorAll('#chat .msg.ai .mfig')].map(f => f.textContent)")
-        assert under == [said["figures"]], under
+        assert under == ["6.5 s · 10,890 in (10,112 cached) / 153 out tokens · 3 tool calls"], under
+        # the chips are one row that scrolls sideways
+        chips = page.js("(() => { const s = document.getElementById('sugg'), tops = new Set([...s.querySelectorAll('.chip')].map(c => Math.round(c.getBoundingClientRect().top))); return {rows: tops.size, h: Math.round(s.getBoundingClientRect().height), scrolls: s.scrollWidth > s.clientWidth} })()")
+        assert chips["rows"] == 1 and chips["h"] <= 44, chips
         # the newest message is in view (the line under the chat took its room after the messages were drawn)
         assert page.js("(() => { const c = document.getElementById('chat'); return c.scrollHeight - c.scrollTop - c.clientHeight })()") < 4, "the chat is not at its end"
         page.shot(SHOTS / "chat-short.png")
@@ -86,6 +93,21 @@ def test_a_finished_turn_shows_the_providers_figures_under_the_chat_and_under_it
         page.pump(0.5)
         assert line(page)["figures"] == said["figures"]
         page.shot(SHOTS / "chat-short-maximised.png")
+    finally:
+        stand.says()
+        chrome.close_tab(page.ident)
+
+
+@pytest.mark.parametrize("size, least", [((1500, 950), 380), ((1280, 720), 220)])
+def test_the_chat_has_room_in_the_default_layout(chrome, stand, size, least):
+    """The messages get the Agent panel's height: the line under them is one line when idle, the chips one row."""
+    status = {"working": False, "doing": None, "turn": None, "last": TURN, "session": {**SESSION, "in": 10890, "out": 153, "cached": 10112, "model_calls": 3, "tools": 3, "turns": 1}}
+    page = open_chat(chrome, stand, TALK, status, [TURN], width=size[0], height=size[1])
+    try:
+        room = page.js("(() => { const box = id => document.getElementById(id).getBoundingClientRect(); const c = box('chat'), s = box('say'), g = box('sugg'), l = box('agent-line'), p = document.querySelector('#dock .panel[data-id=agent]').getBoundingClientRect(); return {chat: Math.round(c.height), panel: Math.round(p.height), line: Math.round(l.height), chips: Math.round(g.height), field_in_view: s.bottom <= innerHeight && s.bottom <= p.bottom + 1, others: ['perception', 'poses'].map(id => Math.round(document.querySelector('#dock .panel[data-id=' + id + ']').getBoundingClientRect().height))} })()")
+        assert room["chat"] >= least and room["line"] <= 30 and room["chips"] <= 44 and room["field_in_view"], f"at {size[0]}x{size[1]}: {room}"
+        assert min(room["others"]) >= 70, f"a panel beside the chat has no room left: {room}"
+        page.shot(SHOTS / f"chat-default-{size[0]}x{size[1]}.png")
     finally:
         stand.says()
         chrome.close_tab(page.ident)

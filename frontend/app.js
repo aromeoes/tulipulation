@@ -660,7 +660,7 @@
     $('stash').insertBefore(sct, $('stash').firstChild);
   }
   var P = {}; document.querySelectorAll('#stash .panel').forEach(function (p) { P[p.dataset.id] = p; });
-  var layout = [{ w: 300, items: [{ id: 'teleop', f: 1 }] }, { w: null, items: [{ id: 'view', f: 0.66 }, { id: 'recs', f: 0.34 }] }, { w: 330, items: [{ id: 'agent', f: 0.46 }, { id: 'perception', f: 0.34 }, { id: 'poses', f: 0.20 }] }];
+  var layout = [{ w: 300, items: [{ id: 'teleop', f: 1 }] }, { w: null, items: [{ id: 'view', f: 0.66 }, { id: 'recs', f: 0.34 }] }, { w: 330, items: [{ id: 'agent', f: 0.60 }, { id: 'perception', f: 0.27 }, { id: 'poses', f: 0.13 }] }];   // the chat needs the height: its messages, the line under them, the chips and the field
   var maxId = null;
   Object.keys(P).forEach(function (id) {
     var ph = P[id].querySelector('.ph');

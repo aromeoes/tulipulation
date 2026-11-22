@@ -308,7 +308,8 @@ def test_R7_the_line_under_the_chat_says_what_the_agent_does_how_long_and_the_to
     assert len(set(clocks)) > 1, f"the turn's clock stood still: {clocks}"
     ended = got["ended"][-1]
     line = page.js("tulip.agentStatus().line")
-    assert line["doing"] == "Last turn" and f"{ended['in']:,} in" in line["figures"] and f"{ended['out']:,} out" in line["figures"] and f"{ended['seconds']:.1f} s" in line["figures"], (line, ended)
+    assert line["doing"] == "Last turn" and f"{ended['seconds']:.1f} s" in line["figures"] and f"{ended['in'] + ended['out']:,} tokens" in line["figures"], (line, ended)
+    assert f"{ended['in']:,} in" in line["title"] and f"{ended['out']:,} out" in line["title"], (line, ended)
     assert ended["in"] > 0 and ended["out"] > 0 and ended["unknown_calls"] == 0, ended
     assert "$" not in line["figures"] and "$" not in line["title"]
     point(page, "#agent-line", 5.0, "what it did, how long, and the provider's token counts")

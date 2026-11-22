@@ -64,7 +64,9 @@
     } else {
       line.dataset.state = st.last && st.last.failed_tools ? 'error' : 'idle';
       $('agent-doing').textContent = st.last ? 'Last turn' : 'Idle';
-      $('agent-fig').textContent = st.last ? turnSay(st.last) + (st.session.turns > 1 ? ' · session ' + num(total) : '') : '';
+      // compact: the time, the tokens in one number, the tool calls; the breakdown is in the tooltip and under the message
+      $('agent-fig').textContent = st.last ? st.last.seconds.toFixed(1) + ' s · ' + num(st.last.in + st.last.out + st.last.tools_in + st.last.tools_out) + ' tokens · ' + st.last.tools + (st.last.tools === 1 ? ' tool call' : ' tool calls') + (st.last.failed_tools ? ' (' + st.last.failed_tools + ' failed)' : '') : '';
+      if (st.last) line.title = 'Last turn: ' + turnSay(st.last) + '. ' + line.title;
       $('agent-stop').hidden = true;
     }
   }
