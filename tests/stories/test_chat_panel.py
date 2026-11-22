@@ -6,6 +6,7 @@ never behind words; in Camera only the panel carries no notice."""
 from __future__ import annotations
 
 import json
+import math
 import re
 
 import pytest
@@ -88,11 +89,13 @@ def test_a_finished_turn_shows_the_providers_figures_under_the_chat_and_under_it
         # the newest message is in view (the line under the chat took its room after the messages were drawn)
         assert page.js("(() => { const c = document.getElementById('chat'); return c.scrollHeight - c.scrollTop - c.clientHeight })()") < 4, "the chat is not at its end"
         page.shot(SHOTS / "chat-short.png")
+        page.shot(SHOTS / "wallpaper-30deg-short.png")
         # maximised: the same line, the wallpaper behind the messages only
         page.click('#dock .panel[data-id="agent"] [data-act="max"]')
         page.pump(0.5)
         assert line(page)["figures"] == said["figures"]
         page.shot(SHOTS / "chat-short-maximised.png")
+        page.shot(SHOTS / "wallpaper-30deg-short-maximised.png")
     finally:
         stand.says()
         chrome.close_tab(page.ident)
@@ -161,26 +164,42 @@ def test_the_wallpaper_is_the_symbol_quiet_and_never_behind_words(chrome, stand)
     status = {"working": False, "doing": None, "turn": None, "last": {**TURN, "n": 14}, "session": {**SESSION, "in": 10890 * 14, "out": 153 * 14, "turns": 14}}
     page = open_chat(chrome, stand, long_talk, status, [{**TURN, "n": k + 1} for k in range(14)])
     try:
-        look = page.js("(() => { const c = document.getElementById('chat'), cs = getComputedStyle(c); const solid = sel => [...document.querySelectorAll(sel)].every(e => { const m = getComputedStyle(e).backgroundColor.match(/rgba?\\(([^)]+)\\)/)[1].split(',').map(Number); return m.length === 3 || m[3] === 1 }); return {image: cs.backgroundImage, size: cs.backgroundSize, repeat: cs.backgroundRepeat, attachment: cs.backgroundAttachment, ground: cs.backgroundColor, bubbles: solid('#chat .msg'), calls: solid('#chat .call'), line: getComputedStyle(document.getElementById('agent-line')).backgroundImage, field: getComputedStyle(document.getElementById('say')).backgroundImage, sugg: getComputedStyle(document.getElementById('sugg')).backgroundImage, head: getComputedStyle(document.querySelector('#dock .panel[data-id=agent] .ph')).backgroundImage, scrolls: c.scrollHeight > c.clientHeight + 200, children: c.children.length} })()")
-        assert "assets/chat-wallpaper.svg" in look["image"] and look["size"] == "132px 92px" and look["repeat"] == "repeat" and look["attachment"] == "scroll", look
-        assert look["bubbles"] and look["calls"], "a message or a tool block lets the wallpaper through"
-        assert look["line"] == look["field"] == look["sugg"] == look["head"] == "none", "the wallpaper is only behind the messages"
+        look = page.js("(() => { const p = document.querySelector('#dock .panel[data-id=agent]'), layer = getComputedStyle(p, '::before'), c = document.getElementById('chat'); const solid = e => { const m = getComputedStyle(e).backgroundColor.match(/rgba?\\(([^)]+)\\)/)[1].split(',').map(Number); return m.length === 3 || m[3] === 1 }; const all = sel => [...document.querySelectorAll(sel)].every(solid); return {image: layer.backgroundImage, size: layer.backgroundSize, repeat: layer.backgroundRepeat, turn: layer.transform, angle: getComputedStyle(p).getPropertyValue('--wall-angle').trim(), step: getComputedStyle(p).getPropertyValue('--wall-step').trim(), chat_clear: !solid(c), bubbles: all('#chat .msg'), calls: all('#chat .call'), others: [...p.children].filter(e => e !== c && getComputedStyle(e).display !== 'none').map(e => [e.id || e.className, solid(e)]), scrolls: c.scrollHeight > c.clientHeight + 200, children: c.children.length} })()")
+        assert "assets/chat-wallpaper.svg" in look["image"] and look["repeat"] == "repeat", look
+        # the angle and the spacing are two variables on the panel: the next adjustment is one line
+        assert look["angle"] == "30deg" and look["step"].endswith("px"), look
+        step = float(look["step"][:-2])
+        width, height = (float(v[:-2]) for v in look["size"].split())
+        assert abs(width - step) < 0.01 and abs(height - step * 3 ** 0.5) < 0.05, f"the tile is not one step by two rows: {look['size']}"
+        # every mark is turned 30 degrees clockwise (the layer is turned; on screen y points down, so a positive angle is clockwise)
+        a, b = (float(v) for v in re.match(r"matrix\(([-\d.e]+), ([-\d.e]+)", look["turn"]).groups())
+        assert abs(math.degrees(math.atan2(b, a)) - 30.0) < 0.01, look["turn"]
+        # denser than the first wallpaper (one mark in 6072 square px): at least one and a half times as many marks
+        per_mark = step * step * 3 ** 0.5 / 2
+        assert per_mark < 6072 / 1.5, f"one mark in {per_mark:.0f} square px"
+        # only the message area lets it through; words never stand on it
+        assert look["chat_clear"] and look["bubbles"] and look["calls"], look
+        assert look["others"] and all(solid for _, solid in look["others"]), f"a part of the panel beside the messages lets the wallpaper through: {look['others']}"
         assert look["scrolls"] and look["children"] == len(long_talk), "one tiled image: the chat holds the messages and nothing else"
-        # the tile: the supplied artwork's own shapes, evenly scaled, twice, at 5 % of ink (4.5 % darker than white)
+        # the tile: the supplied artwork's own shapes, upright and evenly scaled, twice, with clear space, at 5 % of ink
         tile = page.js("fetch('assets/chat-wallpaper.svg').then(r => r.text())")
         art = page.js("fetch('assets/dimensional-symbol.svg').then(r => r.text())")
         shapes = "".join(part.strip() for part in art.splitlines() if part.strip().startswith(("<path", "<rect")))
         assert shapes in tile and tile.count("<use ") == 2 and 'fill-opacity="0.05"' in tile, "the tile is not the supplied symbol as it is"
         scales = re.findall(r"scale\(([\d.]+)\)", tile)
-        assert len(scales) == 2 and scales[0] == scales[1] and "rotate" not in tile and "scale(" + scales[0] + ")" in tile and "," not in scales[0], "the symbol is stretched or turned"
+        assert len(scales) == 2 and scales[0] == scales[1] and "rotate" not in tile and "skew" not in tile and "matrix" not in tile, "the symbol is distorted in the tile"
+        mark_px = float(scales[0]) * 154.909 * step / 100.0
+        assert 0.35 * step < mark_px < 0.6 * step, f"the mark is {mark_px:.0f} px on a step of {step:.0f} px: no clear space"
         darker = 0.05 * (255 - 26) / 255
         assert 0.04 <= darker <= 0.06, darker
         page.js("document.getElementById('chat').scrollTop = 1e6")
         page.pump(0.4)
         page.shot(SHOTS / "chat-long.png")
+        page.shot(SHOTS / "wallpaper-30deg-long.png")
         page.click('#dock .panel[data-id="agent"] [data-act="max"]')
         page.pump(0.5)
         page.shot(SHOTS / "chat-long-maximised.png")
+        page.shot(SHOTS / "wallpaper-30deg-long-maximised.png")
     finally:
         stand.says()
         chrome.close_tab(page.ident)
@@ -198,6 +217,10 @@ def test_an_empty_chat_and_camera_only_without_a_notice(chrome, stand):
         said = line(page)
         assert said["shown"] and said["doing"] == "Idle" and said["figures"] == "", said
         page.shot(SHOTS / "chat-empty-camera-only.png")
+        page.shot(SHOTS / "wallpaper-30deg-empty.png")
+        page.click('#dock .panel[data-id=agent] [data-act="max"]')
+        page.pump(0.5)
+        page.shot(SHOTS / "wallpaper-30deg-empty-maximised.png")
     finally:
         stand.says()
         chrome.close_tab(page.ident)
