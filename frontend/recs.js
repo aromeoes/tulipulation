@@ -122,7 +122,8 @@
       var acts = el('div', 'acts'), cu = el('button', 'ib' + (cs.state === 'done' ? ' ok' : '')); cu.innerHTML = cs.state === 'done' ? C.ICON.done : C.ICON.up; cu.dataset.act = 'upload'; cu.dataset.cloud = cs.state;
       // uploaded: the green mark is a link to this recording in the console (a new tab); it needs no sign-in here
       cu.disabled = cs.state === 'done' ? !cs.link : (!signed || !e.exists || cs.state === 'queued' || cs.state === 'uploading');
-      if (cs.state === 'done' && cs.link) { cu.dataset.link = cs.link; cu.dataset.exact = cs.exact ? '1' : ''; }
+      // a mark that is a link looks like one: a step larger, with the small arrow of a link that leads elsewhere
+      if (cs.state === 'done' && cs.link) { cu.dataset.link = cs.link; cu.dataset.exact = cs.exact ? '1' : ''; cu.classList.add('linked'); cu.setAttribute('role', 'link'); cu.insertAdjacentHTML('beforeend', '<svg class="ne" viewBox="0 0 8 8" aria-hidden="true"><path d="M2.2 5.8L5.8 2.2M3 2.2h2.8V5"/></svg>'); }
       cu.title = cs.state === 'done' ? tulip.cloud.says(cs) : cs.state === 'failed' ? 'Upload failed: ' + cs.error + '. Press to try again' : signed ? 'Upload to Dimensional Cloud' : 'Sign in to Dimensional Cloud to upload';
       cu.setAttribute('aria-label', cu.title + ': ' + e.name); cu.addEventListener('click', function () { if (cs.state === 'done') tulip.cloud.view(e.path, e.cloud); else tulip.cloud.upload(e.path); }); acts.appendChild(cu);
       var pl = el('button', 'ib'); pl.innerHTML = C.ICON.play; pl.dataset.act = 'replay'; pl.disabled = !e.exists; pl.setAttribute('aria-label', 'Replay ' + e.name); pl.addEventListener('click', function () { startReplay(e); }); acts.appendChild(pl);

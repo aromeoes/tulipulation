@@ -271,6 +271,13 @@ button.chip:hover{color:var(--ink);border-color:var(--faint)}
 .menu button:disabled{opacity:.4;cursor:not-allowed}
 .ib:disabled{opacity:.35;cursor:not-allowed}
 .ib.ok{color:var(--ok)}
+/* an uploaded episode's cloud mark that is a link: a step larger than the row's other icons, with the arrow of a link
+   that leads elsewhere at its top right, in the same green; the row keeps its height */
+.ib.linked{position:relative;width:30px;height:28px;margin:-2px 0;cursor:pointer}
+.ib.linked > svg:first-child{width:19px;height:19px}
+.ib.linked .ne{position:absolute;top:1px;right:0;width:8px;height:8px;stroke-width:1.5}
+.ib.linked:hover{background:color-mix(in srgb,var(--ok) 12%,transparent)}
+.ib.linked:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .menu form{display:flex;gap:4px;padding:4px}
 .menu form input{flex:1 1 0;min-width:0}
 

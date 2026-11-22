@@ -205,6 +205,15 @@ def test_C3_view_in_cloud(page, dimos):
     mark = f'.rrow[data-episode="{episode["id"]}"] [data-act="upload"]'
     shown = page.js(f"(() => {{ const b = document.querySelector('{mark}'); return {{cloud: b.dataset.cloud, link: b.dataset.link, exact: b.dataset.exact, title: b.title, off: b.disabled}} }})()")
     assert shown == {"cloud": "done", "link": exact, "exact": "1", "title": "In Dimensional Cloud: opens this recording in the console", "off": False}, shown
+    # it looks like a link: a step larger than the row's other icons, with a small arrow at its top right, in the same
+    # green; the row keeps its height; it takes the keyboard's focus
+    looks = page.js(f"(() => {{ const b = document.querySelector('{mark}'), row = b.closest('.rrow'), play = row.querySelector('[data-act=replay]'), icon = b.querySelector('svg'), ne = b.querySelector('.ne'); const r = e => e.getBoundingClientRect(); b.focus(); return {{icon: r(icon).width, other: r(play.querySelector('svg')).width, arrow: !!ne, arrow_top_right: !!ne && r(ne).right >= r(icon).right - 1 && r(ne).top <= r(icon).top + 3, same_green: !!ne && getComputedStyle(ne).stroke === getComputedStyle(icon).stroke, row: Math.round(r(row).height), focus: document.activeElement === b, role: b.getAttribute('role'), click: [Math.round(r(b).width), Math.round(r(b).height)]}} }})()")
+    assert looks["icon"] >= looks["other"] + 3 and looks["arrow"] and looks["arrow_top_right"] and looks["same_green"] and looks["focus"] and looks["role"] == "link" and min(looks["click"]) >= 26, looks
+    plain_row = page.js("(() => { const r = [...document.querySelectorAll('#rlist .rrow')].find(r => !r.querySelector('.ib.linked')); return r ? Math.round(r.getBoundingClientRect().height) : null })()")
+    assert plain_row is None or abs(plain_row - looks["row"]) <= 1, f"the row with the link is {looks['row']} px high, another {plain_row}"
+    assert page.js("document.querySelectorAll('#rlist .rrow [data-act=upload]:not(.linked) .ne').length") == 0, "a mark that is not a link carries the arrow"
+    box = page.rect(mark)
+    page.shot(SCREENS / "recordings" / "cloud-link-stand-in.png")
     point(page, mark, 3.0, "in the cloud: the mark opens this recording in the console")
     page.click(mark)
     assert page.js("window.__opened") == [exact], "the green mark did not open this recording"
