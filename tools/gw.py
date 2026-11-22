@@ -58,6 +58,8 @@ def someone_elses() -> str | None:
         state = call("GET", "gateways/dimos/active")
         up = isinstance(state, dict) and (state.get("running") or (state.get("launch") or {}).get("phase") == "starting")
         return "a project is up and the app's server does not say whose it is" if up else None
+    if TOKEN and said.get("taken_from") == TOKEN and 0 <= time.time() - float(said.get("taken_at") or 0.0) < 600.0:
+        return "a person took over this shell's run a moment ago: the bench is theirs"
     if not (said.get("running") or said.get("starting")):
         return None
     if TOKEN and said.get("launched_by") == TOKEN:

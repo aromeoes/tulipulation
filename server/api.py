@@ -486,6 +486,16 @@ def claim_launch(launched_by) -> dict:
     return record
 
 
+def person_present(by) -> dict:
+    """A page is in the run that is up. Without the run's token it is a person's page: the run is theirs from now."""
+    with _lock:
+        before = _owner_note()
+        record, taken = owner.present(before, by, time.time())
+        if taken:
+            _write_owner(record)
+    return {"taken": taken}
+
+
 def run_state() -> dict:
     """The run that is up and whose it is. A run tied to no token is a person's."""
     import urllib.request
@@ -837,6 +847,9 @@ def route(method: str, path: str, query: dict, body: dict):
             return run_state()
         if method == "POST":
             return {k: v for k, v in claim_launch(body.get("launched_by")).items() if k != "also"}
+    if parts == ["present"] and method == "POST":
+        # a page in the running project says so (owner.py): a person's presence makes the run the person's
+        return person_present(body.get("by"))
     if parts == ["session"]:
         # the recorder's session: its ceiling (a setting), what it takes on disk, the episode being recorded
         if method == "GET":

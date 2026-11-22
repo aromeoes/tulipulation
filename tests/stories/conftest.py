@@ -119,6 +119,11 @@ def whose(fresh: bool = False) -> dict:
 def someone_elses(said: dict | None = None) -> str | None:
     """Why the run that is up is not this session's, or None (nothing runs, or it is ours)."""
     said = whose() if said is None else said
+    # a person took over a run of this session (they pressed Take over, opened another project over it, or stopped
+    # it): the session ends, also when nothing runs at this moment, and starts nothing under them
+    taken = said.get("taken_from") == TOKEN and 0 <= time.time() - float(said.get("taken_at") or 0.0) < 600.0
+    if taken:
+        return f"a person took over this session's run {time.time() - float(said['taken_at']):.0f} s ago: the bench is theirs"
     if not (said.get("running") or said.get("starting")):
         return None
     if said.get("launched_by") == TOKEN:

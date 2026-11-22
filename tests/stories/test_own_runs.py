@@ -72,6 +72,83 @@ def test_a_person_taking_over_ends_the_checks_ownership_at_once():
     assert said["launched_by"] is None
 
 
+def test_a_person_who_joins_a_checks_run_makes_it_theirs_at_once():
+    """2026-11-22: the owner opened the app while a check's run was up, went into the running bench, and the check
+    relaunched it under him. He had not launched anything, so the token stayed on the run. Now every page says that it
+    is in the run: a page of the checks with their token, a person's page with none."""
+    record = owner.note("checks-a", T0)
+    said, record = owner.describe(gateway("run-1", T0 + 1), record, BLUEPRINT)
+    assert said["launched_by"] == "checks-a"
+    # the checks' own page is in it: nothing changes
+    record, taken = owner.present(record, "checks-a", T0 + 5)
+    assert not taken and owner.describe(gateway("run-1", T0 + 1), record, BLUEPRINT)[0]["launched_by"] == "checks-a"
+    # a person's page joins (no token): the run is the person's from this moment, and it says who it was taken from
+    record, taken = owner.present(record, None, T0 + 30)
+    assert taken
+    said, record = owner.describe(gateway("run-1", T0 + 1), record, BLUEPRINT)
+    assert said["running"] and said["launched_by"] is None and said["taken_from"] == "checks-a" and said["taken_at"] == T0 + 30, said
+    assert owner.taken_from(said, "checks-a", T0 + 31) == 1.0 and owner.taken_from(said, "checks-b", T0 + 31) is None
+    # it stays theirs: the checks' page saying "present" again does not give it back
+    record, again = owner.present(record, "checks-a", T0 + 40)
+    assert not again and owner.describe(gateway("run-1", T0 + 1), record, BLUEPRINT)[0]["launched_by"] is None
+    # also once the person has stopped it, the token's session is told (it starts nothing under the person)...
+    said, record = owner.describe(gateway(None), record, BLUEPRINT)
+    assert not said["running"] and said["taken_from"] == "checks-a"
+    assert owner.taken_from(said, "checks-a", T0 + 300) is not None
+    # ...for a while, not for ever
+    assert owner.taken_from(said, "checks-a", T0 + 30 + owner.AWAY_S + 1) is None
+    # another session's page (another token) joining takes it as a person's does: only the run's own token is at home
+    other = owner.note("checks-a", T0 + 2000)
+    assert owner.present(other, "someone-else", T0 + 2001)[1] is True
+    # a person's own run has nothing to take
+    assert owner.present(owner.note(None, T0), None, T0 + 1) == (owner.note(None, T0), False) and owner.present(None, None, T0) == (None, False)
+
+
+def test_the_server_takes_a_presence_and_answers_it_with_the_run(tmp_path, monkeypatch):
+    monkeypatch.setenv("TULIPULATION_STATE", str(tmp_path))
+    import api
+
+    monkeypatch.setattr(api, "CONFIG", type("C", (), {"desktop_url": "http://127.0.0.1:9", "data_dir": tmp_path})(), raising=False)
+    api.claim_launch("checks-a")
+    assert api.person_present("checks-a") == {"taken": False}
+    assert api.person_present(None) == {"taken": True}
+    kept = api._owner_note()
+    assert kept["launched_by"] is None and kept["taken_from"] == "checks-a"
+    assert api.person_present(None) == {"taken": False}, "a run is taken once"
+    # the page sends it: when it joins, while it is in the project, and when it stops or replaces a check's run
+    source = (REPO / "frontend" / "app.js").read_text()
+    assert "function present() { return api.post('present', { by: myToken() })" in source
+    assert "setInterval(function () { if (tulip.ready) present(); }, 4000);" in source
+    assert "$('hrun').hidden = true; present();" in source, "joining from the home does not say that the page is present"
+    assert "if (was && was.foreign) present();" in source and "if (homeRun && homeRun.foreign) present();" in source
+    # and the route exists
+    assert 'if parts == ["present"] and method == "POST":' in (REPO / "server" / "api.py").read_text()
+
+
+@pytest.mark.parametrize("state", ["still running", "stopped by the person"])
+def test_the_checks_session_ends_when_a_person_took_its_run(app, state):
+    import time
+
+    run = {"running": state == "still running", "starting": False, "run_id": "run-7" if state == "still running" else None, "launched_by": None,
+           "taken_from": conftest.TOKEN, "taken_at": time.time() - 3}
+    stand_in = app(run)
+    assert "a person took over this session's run" in conftest.someone_elses()
+    for act in (lambda: conftest.Dimos().stop(), lambda: conftest.call("POST", "apps/@launcher/launch", {"blueprint": BLUEPRINT, "config": {}}),
+                lambda: conftest.api("POST", "projects/story-bench/activate", {})):
+        monkey_cache_clear()
+        with pytest.raises(pytest.exit.Exception, match="The app is in use by someone else"):
+            act()
+    assert stand_in.acted() == []
+    # long ago, and nothing running: the bench is free again
+    monkey_cache_clear()
+    app({"running": False, "starting": False, "run_id": None, "launched_by": None, "taken_from": conftest.TOKEN, "taken_at": time.time() - 700})
+    assert conftest.someone_elses() is None
+    # another session's token was taken, not this one's: no concern of this session when nothing runs
+    monkey_cache_clear()
+    app({"running": False, "starting": False, "run_id": None, "launched_by": None, "taken_from": "another-session", "taken_at": time.time() - 3})
+    assert conftest.someone_elses() is None
+
+
 def test_a_relaunch_by_the_same_token_keeps_the_run_it_replaces():
     record = owner.note("checks-a", T0)
     _, record = owner.describe(gateway("run-1", T0 + 1), record, BLUEPRINT)

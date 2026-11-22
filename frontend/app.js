@@ -290,10 +290,21 @@
   function runMode(act) { var r = act && act.real; return !r ? 'sim' : r.connection !== 'mock' ? 'real' : r.camera_only ? 'camera' : 'mock'; }
   var MODE_WORDS = { sim: 'SIMULATION', camera: 'CAMERA ONLY', mock: 'MOCK CONNECTION', real: 'REAL' };
   function runFor(st) { var t = Date.parse(st.startedAt || (st.launch && st.launch.startedAt) || ''); if (!t) return ''; var s = Math.max(0, (Date.now() - t) / 1000); return s < 90 ? 'for ' + Math.round(s) + ' s' : s < 5400 ? 'for ' + Math.round(s / 60) + ' min' : 'for ' + (s / 3600).toFixed(1) + ' h'; }
-  function showRun(p, st, act, countdown) {
+  /* Whose run it is, as the server says (api/run): a run that carries a token was launched by the app's own checks or
+     tools. A person's page never joins such a run by itself: the home says that a check is running and offers to
+     take it over. A page of the checks carries the same token and sees its own runs as before. */
+  function myToken() { return window.__tulipChecks ? String(window.__tulipChecks) : null; }
+  function byChecks(run) { return !!(run && run.launched_by) && run.launched_by !== myToken(); }
+  /* This page is in the running project: said to the server when it joins and while it stays. Without the run's token
+     that makes the run a person's, and the checks stop before their next action. */
+  function present() { return api.post('present', { by: myToken() }).catch(function () {}); }
+  setInterval(function () { if (tulip.ready) present(); }, 4000);
+  function showRun(p, st, act, countdown, foreign) {
     var mode = runMode(act), same = homeRun && homeRun.p.id === p.id;
     if (!same) { stopCount(); homeRun = { p: p, mode: mode, timer: 0, left: 0, counting: false }; }
-    homeRun.st = st; homeRun.mode = mode;
+    homeRun.st = st; homeRun.mode = mode; homeRun.foreign = !!foreign;
+    if (foreign) { stopCount(); countdown = false; }      // a check's run is never opened by a countdown
+    $('hrun').dataset.by = foreign ? 'checks' : ''; $('hrun-lead').textContent = foreign ? 'An automated check is running' : 'Running now'; $('hrun-note').hidden = !foreign;
     $('hrun').hidden = false; $('hrun').dataset.mode = mode;
     $('hrun-name').textContent = p.name; $('hrun-arm').textContent = armOf(p.arm).name; $('hrun-for').textContent = runFor(st);
     $('hrun-mode').textContent = MODE_WORDS[mode]; $('hrun-mode').classList.toggle('real', mode === 'real');
@@ -305,11 +316,12 @@
     } else if (!homeRun.counting) settled();
     if (!$('pane-open').hidden) renderOpen();
   }
-  function settled() { delete $('hrun').dataset.count; $('hrun-count').textContent = ''; $('hrun-stay').hidden = true; $('hrun-stop').hidden = false; $('hrun-open').textContent = 'Open'; }
+  function settled() { delete $('hrun').dataset.count; $('hrun-count').textContent = ''; $('hrun-stay').hidden = true; $('hrun-stop').hidden = false; $('hrun-open').textContent = homeRun && homeRun.foreign ? 'Take over' : 'Open'; }
   function stopCount() { if (homeRun) { clearTimeout(homeRun.timer); homeRun.counting = false; } }
   function stayHere() { if (!homeRun || !homeRun.counting) return; stopCount(); settled(); }
   function hideRun() { stopCount(); homeRun = null; $('hrun').hidden = true; if (!$('pane-open').hidden && !$('setup').hidden) renderOpen(); }
-  function openRun() { if (!homeRun) return; var p = homeRun.p; stopCount(); homeRun = null; $('hrun').hidden = true; if (followCount && followCount.id === p.id) tulip.followed = { id: p.id, why: followCount.why, at: Date.now() }; followCount = null; startLaunch(p, { attach: true }); }   // joining: nothing is started or stopped
+  function openRun() { if (!homeRun) return; var p = homeRun.p; stopCount(); homeRun = null; $('hrun').hidden = true; present();   // joining makes the run this page's: a person's, unless the page carries the run's token
+    if (followCount && followCount.id === p.id) tulip.followed = { id: p.id, why: followCount.why, at: Date.now() }; followCount = null; startLaunch(p, { attach: true }); }   // joining: nothing is started or stopped
   $('hrun-open').addEventListener('click', openRun);
   $('hrun-stay').addEventListener('click', stayHere);
   // doing anything else on the home is an answer too: the countdown stops
@@ -325,7 +337,7 @@
   });
   function openOther(p) {
     if (!homeRun || homeRun.p.id === p.id) { if (homeRun) openRun(); else openChoice(p); return; }
-    $('leave-h').textContent = 'Open ' + p.name + '?'; $('leave-say').textContent = homeRun.p.name + ' is running. Opening ' + p.name + ' stops it. ' + stopWords(homeRun.mode, homeRun.p.name);
+    $('leave-h').textContent = 'Open ' + p.name + '?'; $('leave-say').textContent = (homeRun.foreign ? 'An automated check is running ' + homeRun.p.name + '. Opening ' + p.name + ' stops the check. ' : homeRun.p.name + ' is running. Opening ' + p.name + ' stops it. ') + stopWords(homeRun.mode, homeRun.p.name);
     $('leave-yes').textContent = 'Stop it and open ' + p.name; $('leave').dataset.then = 'open-other'; openOther.p = p; $('leave').hidden = false; $('leave-no').focus();
   }
 
@@ -646,8 +658,8 @@
   $('leave-no').addEventListener('click', function () { $('leave').hidden = true; delete $('leave').dataset.then; $('leave-yes').textContent = 'Leave project'; });
   $('leave-yes').addEventListener('click', function () {
     $('leave').hidden = true; var then = $('leave').dataset.then; delete $('leave').dataset.then; $('leave-yes').textContent = 'Leave project';
-    if (then === 'stop-run') { var was = homeRun; leaving = true; hideRun(); http('POST', GW + 'active/stop', {}).catch(function () {}).then(function () { if (was) notify('Tulipulation', was.p.name + ' was stopped.', 'info'); }); return; }
-    if (then === 'open-other') { var next = openOther.p; hideRun(); openChoice(next); return; }
+    if (then === 'stop-run') { var was = homeRun; if (was && was.foreign) present(); leaving = true; hideRun(); http('POST', GW + 'active/stop', {}).catch(function () {}).then(function () { if (was) notify('Tulipulation', was.p.name + ' was stopped.', 'info'); }); return; }
+    if (then === 'open-other') { var next = openOther.p; if (homeRun && homeRun.foreign) present(); hideRun(); openChoice(next); return; }
     if (then === 'sim') { var p = proj.whole || proj; launched = false; stopLive(); tulip.ready = false; smooth.reset('Starting ' + p.name + '…'); tulip.real = ''; tulip.cameraOnly = false; startLaunch(p); return; }
     leaveProject();
   });
@@ -1293,7 +1305,8 @@
   function followActive() {
     if (!tulip.booted || tulip.launching || followBusy) return;
     followBusy = true;
-    Promise.all([http('GET', GW + 'active'), api.get('active')]).then(function (r) {
+    Promise.all([http('GET', GW + 'active'), api.get('active'), api.get('run').catch(function () { return null; })]).then(function (r) {
+      var foreign = byChecks(r[2]);
       var st = r[0], act = r[1] || {}, ours = st.blueprint === tulip.blueprint, starting = !!(st.launch && st.launch.phase === 'starting'), running = ours && st.running && !starting;
       if (tulip.launching) return;
       if (leaving) { if (!running && !(ours && starting)) leaving = false; return; }
@@ -1303,6 +1316,9 @@
           return;
         }
         gone = 0;
+        // what runs now is another run than the one this page is in, and it was started by the checks: a person's page
+        // does not follow into it. It goes to the home, which says that a check is running.
+        if (foreign && (st.runId !== shownRun || act.id !== proj.id || !running)) { dropProject(); renderSetup(); $('setup').hidden = false; tab('open'); tulip.followed = { id: null, why: 'checks', at: Date.now() }; return; }
         if (!running) return switchTo(act.id, 'restarting');             // being started again (from another page)
         if (shownRun === null) { if (act.id === proj.id) { shownRun = st.runId; return; } return switchTo(act.id, 'other project'); }
         if (st.runId !== shownRun || act.id !== proj.id) return switchTo(act.id, act.id !== proj.id ? 'other project' : 'restarted');
@@ -1312,9 +1328,9 @@
         var up = (running || (ours && starting)) && act.id ? PROJECTS.find(function (x) { return x.id === act.id; }) : null;
         // A page that was inside a project a moment ago, whose project was stopped and replaced from another page,
         // follows to what runs now, the same way an arriving page does: shown, counted down, one press to stay.
-        var follow = up && wasInAt && Date.now() - wasInAt < 120000 && !(homeRun && homeRun.p.id === up.id);
+        var follow = up && !foreign && wasInAt && Date.now() - wasInAt < 120000 && !(homeRun && homeRun.p.id === up.id);
         if (follow) { wasInAt = 0; followCount = { id: up.id, why: 'other project' }; }
-        if (up) showRun(up, st, act, !!follow);
+        if (up) showRun(up, st, act, !!follow, foreign);
         else if (running || (ours && starting)) loadCatalog();            // a project this page has not heard of yet
         else if (homeRun) hideRun();
       }
@@ -1339,15 +1355,15 @@
   loadCatalog().then(function () {
     renderSetup();
     // a blueprint of ours already running (the page was reloaded): join it instead of asking for a project again
-    return Promise.all([http('GET', GW + 'active'), api.get('active')]).then(function (r) {
-      var st = r[0], act = r[1];
+    return Promise.all([http('GET', GW + 'active'), api.get('active'), api.get('run').catch(function () { return null; })]).then(function (r) {
+      var st = r[0], act = r[1], foreign = byChecks(r[2]);
       var p = act && act.id && PROJECTS.find(function (x) { return x.id === act.id; });
       // The first screen is decided here, once: a project that is already running is joined (the home never shows),
       // otherwise the home with its list, already filled. Until now only the mark was on the screen.
       // Arriving while a project is already running: it is said first (the home, with the project at the top) and
       // opened after five seconds unless the person says otherwise. Opening it here is only ever joining it.
       var up = st.blueprint === tulip.blueprint && (st.running || (st.launch && st.launch.phase === 'starting')) && p;
-      return homeFonts.then(function () { tab.fresh = true; tab('open'); if (up) showRun(p, st, act, true); tulip.booted = true; });
+      return homeFonts.then(function () { tab.fresh = true; tab('open'); if (up) showRun(p, st, act, !foreign, foreign); tulip.booted = true; });
     });
   }).catch(function (e) { showProgress(); launchFail(++launchRun, 'the app\'s server did not answer (' + e.message + ')'); });
 })();

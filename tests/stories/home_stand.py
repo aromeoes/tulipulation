@@ -46,6 +46,10 @@ class Stand(main.Handler):
             return self._json(200, SAYS)
         if self.command != "GET" and (url.path.startswith("/apps/@launcher/") or url.path == "/gateways/dimos/active/stop" or url.path.endswith("/activate")):
             ACTS.append({"method": self.command, "path": url.path})
+            if url.path == "/gateways/dimos/active/stop" or url.path.startswith("/apps/@launcher/"):
+                # the request's body is read before answering: left on the connection it becomes the start of the
+                # browser's next request on it ("{}GET /": the page that is loaded next gets a 501 and stays empty)
+                self.rfile.read(int(self.headers.get("content-length") or 0))
             if url.path == "/gateways/dimos/active/stop":
                 SAYS["running"] = ""
                 return self._json(200, {"output": "stopped (stand-in)"})
@@ -86,6 +90,19 @@ class Stand(main.Handler):
             return self._json(404, {"error": "the stand-in has no such gateway route"})
         if url.path.startswith("/gateways/") or url.path.startswith("/apps/"):
             return self._json(404, {"error": "the stand-in is not a Desktop"})
+        if url.path == "/api/run" and self.command == "GET":
+            # whose run it is: the server's own rule (owner.py) on the stand-in's run, with the server's own note
+            if SAYS["running"]:
+                since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - SAYS["since_s"]))
+                active = {"running": True, "runId": "stand-run", "blueprint": api.BLUEPRINT, "startedAt": since, "launch": {"phase": "running", "blueprint": api.BLUEPRINT, "startedAt": since}}
+            else:
+                active = {"running": False, "runId": None, "launch": None}
+            with api._lock:
+                before = api._owner_note()
+                said, record = api.owner.describe(active, before, api.BLUEPRINT)
+                if record is not None and record != before:
+                    api._write_owner(record)
+            return self._json(200, said)
         if url.path == "/api/active" and SAYS["running"]:
             real = {"real": {"connection": "b601_dm", "can_port": "/dev/ttyACM0"}, "camera": {"connection": "mock", "can_port": None, "camera_only": True, "camera": "oak"}}.get(SAYS["mode"])
             return self._json(200, {"id": SAYS["running"], **({"real": real} if real else {})})

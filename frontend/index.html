@@ -426,6 +426,8 @@ body{font-size:14px}
    countdown was answered, the list jumped up under the pointer, and a press on a project's row landed nowhere.) */
 .home .hrun{position:relative;flex:none;display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:10px 12px 12px;margin-bottom:14px;background:var(--raise);border:1px solid var(--ink)}
 .home .hrun[hidden]{display:none}
+.home .hrun-note{margin:0;font-size:12px;color:var(--muted)}
+.home .hrun[data-by="checks"] .hrun-dot{background:var(--faint);border-radius:0 !important}   /* not a person's run: a plain square, no green */
 .home .hrun-say{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;min-width:0}
 .home .hrun-say b{font-weight:600;font-size:15px}
 .home .hrun-dot{width:8px;height:8px;border-radius:50% !important;background:var(--ok);align-self:center;flex:none}
@@ -820,8 +822,9 @@ details.adv .in{display:flex;flex-direction:column;gap:14px;padding-top:12px}
       <section class="hlist" id="pane-open" aria-labelledby="hopen-h">
         <!-- a project that is already running when the app is opened: said first, opened after five seconds unless told otherwise -->
         <div class="hrun" id="hrun" hidden role="status" aria-live="polite">
-          <div class="hrun-say"><span class="hrun-dot" aria-hidden="true"></span><span class="muted">Running now</span><b id="hrun-name"></b><span id="hrun-arm"></span><span class="tagm" id="hrun-mode"></span><span class="muted" id="hrun-for"></span></div>
+          <div class="hrun-say"><span class="hrun-dot" aria-hidden="true"></span><span class="muted" id="hrun-lead">Running now</span><b id="hrun-name"></b><span id="hrun-arm"></span><span class="tagm" id="hrun-mode"></span><span class="muted" id="hrun-for"></span></div>
           <div class="hrun-act"><span id="hrun-count"></span><button class="btn" type="button" id="hrun-open">Open now</button><button class="btn" type="button" id="hrun-stay">Stay here</button><button class="btn" type="button" id="hrun-stop" hidden>Stop</button></div>
+          <p class="hrun-note" id="hrun-note" hidden>Started by the app's own checks, not by a person. Take over stops the checks and gives you the bench as it is.</p>
           <div class="hrun-bar" aria-hidden="true"><i id="hrun-fill"></i></div>
         </div>
         <!-- two choices of equal standing: the same heading, the same left edge, the same space above and below. The first

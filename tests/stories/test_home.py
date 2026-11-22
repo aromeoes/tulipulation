@@ -19,6 +19,8 @@ import urllib.request
 
 import pytest
 
+import conftest
+
 from browser import Browser
 
 HERE = Path(__file__).resolve().parent
@@ -361,6 +363,58 @@ def test_arriving_while_a_project_runs_says_so_and_opens_it_after_five_seconds(c
         # joining started and stopped nothing
         assert stand.acts() == [], f"arriving asked the Desktop to act: {stand.acts()}"
         assert page.js("getComputedStyle(document.querySelector('.hrun-bar i')).animationName") in ("hcount", "none")
+    finally:
+        stand.says()
+        chrome.close_tab(page.ident)
+
+
+def stand_api(stand, method: str, path: str, body=None):
+    import urllib.request
+
+    request = urllib.request.Request(stand.url + "/api/" + path, method=method, data=None if body is None else json.dumps(body).encode(), headers={"content-type": "application/json"})
+    with urllib.request.urlopen(request, timeout=10) as response:
+        return json.loads(response.read())
+
+
+@pytest.mark.parametrize("who", ["a person", "the checks' own page"])
+def test_a_run_started_by_checks_is_not_offered_as_the_persons_project(chrome, stand, who):
+    """2026-11-22: the owner arrived while a check's run was up, the home invited him into it like into his own
+    project, and the check relaunched the bench under him. The home now says that an automated check is running, never
+    opens it by itself, and offers Take over: that makes the run his (the checks stop before their next action)."""
+    made = stand.projects(6)
+    stand.modules(BENCH_MODULES)
+    stand.rpc("mujocosimmodule", "scene_things", {"things": {}, "words": [], "running": True})
+    token = "checks-of-another-session" if who == "a person" else conftest.TOKEN
+    stand_api(stand, "POST", "run", {"launched_by": token})        # a launch with a token, as the checks and tools ask for one
+    stand.says(running=made[1]["id"], mode="sim", since_s=0)
+    assert stand_api(stand, "GET", "run")["launched_by"] == token
+    page, ident = chrome.new_tab("about:blank", 1440, 900)
+    page.guard = None
+    if who == "a person":
+        page.call("Page.addScriptToEvaluateOnNewDocument", {"source": "window.__tulipChecks = null"})   # a person's browser carries no token
+    page.goto(stand.url + "/")
+    page.wait_js("!!window.tulip && tulip.booted && !document.getElementById('hrun').hidden", 30, "the running project on the home")
+    page.ident = ident
+    try:
+        said = page.js("(() => { const h = document.getElementById('hrun'); return {by: h.dataset.by || '', lead: document.getElementById('hrun-lead').textContent, counting: h.dataset.count === 'on', count: document.getElementById('hrun-count').textContent, open: document.getElementById('hrun-open').textContent, stay: !document.getElementById('hrun-stay').hidden, note: document.getElementById('hrun-note').hidden ? '' : document.getElementById('hrun-note').textContent, name: document.getElementById('hrun-name').textContent} })()")
+        if who == "the checks' own page":
+            # the token's own page sees its run as before: Open now, counted down
+            assert said["by"] == "" and said["lead"] == "Running now" and said["counting"] and said["open"] == "Open now" and not said["note"], said
+            return
+        assert said["by"] == "checks" and said["lead"] == "An automated check is running" and said["name"] == made[1]["name"], said
+        assert not said["counting"] and said["count"] == "" and said["open"] == "Take over" and not said["stay"], said
+        assert "not by a person" in said["note"] and "Take over stops the checks" in said["note"], said["note"]
+        page.shot(SHOTS / "home-check-running.png")
+        # it never opens by itself, and looking at the home takes nothing
+        page.pump(6.5)
+        assert page.js("!tulip.ready && !tulip.launching && !document.getElementById('setup').hidden"), "the page went into a check's run by itself"
+        assert stand_api(stand, "GET", "run")["launched_by"] == token, "the run was taken from the checks by a page that only looked"
+        # Take over: the page joins the bench as it is, and the run is the person's from that moment
+        page.click("#hrun-open")
+        page.wait_js(f"tulip.state().project === {json.dumps(made[1]['id'])} || tulip.launching === {json.dumps(made[1]['id'])}", 10, "the bench")
+        after = stand_api(stand, "GET", "run")
+        assert after["running"] and after["launched_by"] is None and after["taken_from"] == token, after
+        assert stand.acts() == [] or all(a["path"] != "/gateways/dimos/active/stop" for a in stand.acts()), "taking over stopped the bench"
     finally:
         stand.says()
         chrome.close_tab(page.ident)
