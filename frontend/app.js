@@ -1136,7 +1136,7 @@
       });
       liveTimer = setInterval(pollState, 700); pollState();
       (tulip.onProject || []).forEach(function (f) { f(p); });
-      tulip.ready = true; loadScene();
+      tulip.ready = true; loadScene(); learnTasks();
     }).catch(function (e) { waiting('The scene could not load: ' + e.message); if (window.console) console.error(e); });
   }
   // the e-stop latch and operator hold, as the control coordinator reports them
@@ -1168,7 +1168,7 @@
   function showEstop(on) {
     estop = on; if (on) { releaseAll(); }
     if (on) app.dataset.estop = '1'; else delete app.dataset.estop;
-    $('stop').textContent = on ? 'CLEAR E-STOP' : 'E-STOP'; band();
+    $('stop').textContent = on ? 'CLEAR E-STOP' : 'E-STOP'; band(); drawHold();
   }
   $('stop').addEventListener('click', function () {
     if (!launched) return;
@@ -1179,7 +1179,7 @@
       rpc('control', 'set_estop', [false]).then(function () { return rpc('control', 'task_invoke', ['operator_hold', 'acknowledge']); }).then(function () { showEstop(false); pollState(); }).catch(function (e) { notify('E-STOP', 'Could not clear the e-stop: ' + e.message, 'error'); });
     }
   });
-  $('home').addEventListener('click', function () { if (blocked() || agentBusy) return; rpc('skills', 'go_home', []).catch(function (e) { notify('Home', e.message); }); });   // DimOS's go_home skill: the stock planner moves to the home pose
+  $('home').addEventListener('click', function () { if (away()) return; if (!mine($('home'))) return; homing = true; homingAt = performance.now(); rpc('skills', 'go_home', []).catch(function (e) { notify('Home', e.message); }).then(function () { homing = false; drawHold(); }); pollWho(); });   // DimOS's go_home skill: the stock planner moves to the home pose
 
   /* ───────── keyboard teleop: W A S D Q E move, the same keys with Shift rotate, [ and ] work the gripper.
      Keys become end-effector twists (world frame) on ee_twist_command and openings on gripper_command, sent only while held. ───────── */
@@ -1210,7 +1210,8 @@
       tulip.jogs = (tulip.jogs || 0);
       jogTimer = setInterval(function () {
         if (!anyHeld() || blocked()) { jogStop(); return; }
-        var sent = p.put(twistNow());
+        if (holder().who !== 'you') { yieldKeys(); return; }
+        var sent = p.put(twistNow()); lastJogAt = performance.now();
         // the gateway stopped the arm because this page went quiet (its deadman): the hold is over; the next key press starts afresh
         if (sent === 'tripped') { tulip.deadmanFired = (tulip.deadmanFired || 0) + 1; releaseAll(); return; }
         linkState(sent === false ? p.status.error : null); tulip.jogs++;
@@ -1219,21 +1220,93 @@
   }
   function jogStop() { if (jogTimer) { clearInterval(jogTimer); jogTimer = 0; } if (twistPub) twistPub.stop(); }
   function gripper(open) {
-    if (blocked() || agentBusy) return;
+    if (blocked()) return;
     (gripPub ? Promise.resolve(gripPub) : busReady.then(function (b) { return b.publisher('gripper_command', 'std_msgs.Float32'); }).then(function (p) { gripPub = p; return p; })).then(function (p) { var sent = p.put({ data: open ? 1.0 : 0.0 }); if (sent === 'tripped') sent = p.put({ data: open ? 1.0 : 0.0 }); linkState(sent === false ? p.status.error : null); tulip.grips = (tulip.grips || 0) + 1; });
   }
   function typing(e) { var t = e.target; return t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT'); }
-  function blocked() { return !launched || estop || replay || !$('save').hidden || !$('sheet').hidden || !$('setup').hidden || !$('leave').hidden || !$('lrx').hidden || !$('lov').hidden || !$('modeask').hidden || !$('pset').hidden; }
-  function releaseAll() { Object.keys(keys).forEach(function (k) { if (keys[k]) press(k, false); }); jogStop(); }
+  /* The page is not in a state to teleop at all (no project, or a dialog is open): keys do nothing and say nothing. */
+  function away() { return !launched || !$('save').hidden || !$('sheet').hidden || !$('setup').hidden || !$('leave').hidden || !$('lrx').hidden || !$('lov').hidden || !$('modeask').hidden || !$('pset').hidden; }
+  function blocked() { return away() || estop || replay; }
+
+  /* ───────── Who has the arm ─────────
+     One answer for the whole page, taken from DimOS's own state: the control coordinator's active tasks (the twist
+     task while someone jogs, the trajectory task while a plan is executed, the headset's task while its grip is held),
+     its e-stop latch and operator hold, and the agent's running tool (the chat module's turn). Named: you, the agent,
+     the planner, Home, the headset, another browser page, E-STOP, a replay. The teleop keys, the gripper keys and Home
+     ask it; a key pressed while the arm is someone else's turns amber and sends nothing, and the strip in the 3D view
+     says who has it and what can be done. */
+  var activeTasks = [], taskKind = {}, homing = false, homingAt = 0, lastJogAt = 0, noKeys = {};
+  function learnTasks() {
+    taskKind = {}; activeTasks = [];
+    if (!mods.control) return;
+    rpc('control', 'list_tasks', []).then(function (names) {
+      (names || []).forEach(function (name) {
+        rpc('control', 'describe_task', [name]).then(function (d) {
+          var streams = ((d && d.streams) || []).map(function (s) { return s[0]; }), commands = (d && d.commands) || {};
+          taskKind[name] = streams.indexOf('ee_twist_command') >= 0 ? 'jog' : commands.execute && commands.cancel ? 'plan' : streams.indexOf('right_cartesian_command') >= 0 || streams.indexOf('left_cartesian_command') >= 0 ? 'headset' : '';
+        }).catch(function () {});
+      });
+    }).catch(function () {});
+  }
+  function pollWho() {
+    if (!launched || !mods.control) return;
+    rpc('control', 'get_active_tasks', []).then(function (names) { activeTasks = names || []; if (homing && performance.now() - homingAt > 1500 && !taskOn('plan')) homing = false; drawHold(); }).catch(function () {});
+  }
+  setInterval(pollWho, 500);
+  function taskOn(kind) { return activeTasks.some(function (t) { return taskKind[t] === kind; }); }
+  function theArm() { return tulip.cameraOnly ? 'The drawn arm' : 'The arm'; }   // in Camera only no arm is connected: the words do not claim one
+  function holder() {
+    var st = tulip.agentStatus ? tulip.agentStatus().status : null, doing = st && st.working && st.doing, by = function (who) { return theArm() + ' is controlled by ' + who; };
+    if (replay) return { who: 'replay', lead: 'This is a replay', why: 'A recording is played back: the live arm is not shown, and teleop is off.', act: 'Back to live' };
+    if (estop) return { who: 'estop', lead: 'E-STOP is on', why: 'Nothing can move ' + theArm().toLowerCase() + ' until it is cleared.', act: 'Clear E-STOP' };
+    if (agentBusy && doing && doing.what === 'arm') return { who: 'agent', lead: by('the agent'), why: 'It is running ' + doing.tool + '.', act: taskOn('plan') ? 'Cancel the movement' : '' };
+    if (taskOn('plan')) return homing ? { who: 'home', lead: by('Home'), why: 'It is going to its home pose.', act: 'Cancel' } : agentBusy ? { who: 'agent', lead: by('the agent'), why: 'It is moving the arm.', act: 'Cancel the movement' } : { who: 'planner', lead: by('the planner'), why: 'A plan is being executed.', act: 'Cancel plan' };
+    if (agentBusy) return { who: 'agent', lead: by('the agent'), why: 'It is working on a request.', act: '' };
+    if (taskOn('headset')) return { who: 'headset', lead: by('the headset'), why: 'Its controller moves it while the grip is held.', act: '' };
+    if (taskOn('jog') && !jogTimer && performance.now() - lastJogAt > 700) return { who: 'page', lead: by('another browser page'), why: 'Someone is jogging this project from another page.', act: '' };
+    return { who: 'you', lead: tulip.cameraOnly ? 'You have the drawn arm' : 'You have the arm', why: '', act: '' };
+  }
+  function drawHold(flash) {
+    var h = holder(), strip = $('armhold'), other = h.who !== 'you' && launched && !!proj;
+    strip.hidden = !other; strip.dataset.who = h.who;
+    if (other) {
+      $('armhold-who').textContent = h.lead; $('armhold-why').textContent = h.why; $('armhold-act').hidden = !h.act; $('armhold-act').textContent = h.act || '';
+      if (flash) { strip.classList.remove('armhold-flash'); void strip.offsetWidth; strip.classList.add('armhold-flash'); }
+    }
+    // the Teleop panel's line says the same thing in the same words
+    $('owner').classList.toggle('busy', h.who !== 'you'); $('owner-txt').textContent = h.who === 'you' ? h.lead : h.lead + (h.who === 'agent' ? '. E-STOP halts it.' : '');
+    return h;
+  }
+  $('armhold-act').addEventListener('click', function () {
+    var h = holder();
+    if (h.who === 'estop') $('stop').click();
+    else if (h.who === 'replay') $('rp-exit').click();
+    else if (h.act && mods.planner) rpc('planner', 'door_cancel', []).catch(function (e) { notify('Cancel', e.message); }).then(function () { homing = false; pollWho(); });
+  });
+  /** Is the arm this page's to move right now? If not, the pressed control turns amber and the strip says who has it. */
+  function mine(control) {
+    var h = drawHold();
+    if (h.who === 'you') return true;
+    drawHold(true);
+    if (control) { control.classList.add('no'); setTimeout(function () { control.classList.remove('no'); }, 600); }
+    return false;
+  }
+  function releaseAll() { Object.keys(keys).forEach(function (k) { if (keys[k]) press(k, false); }); Object.keys(noKeys).forEach(function (k) { press(k, false); }); jogStop(); }
   function press(k, down) {
+    var b = document.querySelector('.k[data-k="' + k + '"]');
+    // a key pressed while the arm is someone else's: amber for as long as it is held, and nothing is sent
+    if (k !== 'shift' && down && !mine()) { noKeys[k] = true; if (b) { b.classList.remove('on'); b.classList.add('no'); } tulip.refused = (tulip.refused || 0) + 1; return; }
+    if (k !== 'shift' && !down && noKeys[k]) { delete noKeys[k]; if (b) b.classList.remove('no'); return; }
     if (k === '[' || k === ']') { if (down) gripper(k === '['); }
     else keys[k] = down;
-    var b = document.querySelector('.k[data-k="' + k + '"]'); if (b) b.classList.toggle('on', down);
+    if (b) b.classList.toggle('on', down);
     if (k === 'shift') $('kpad').classList.toggle('rot', down);
-    if (TELE.indexOf(k) >= 0) { if (anyHeld() && !agentBusy) jogStart(); else jogStop(); }
+    if (TELE.indexOf(k) >= 0) { if (anyHeld()) jogStart(); else jogStop(); }
   }
+  /* The arm was taken while keys were held (the agent started, E-STOP, a plan): they turn amber and stop sending. */
+  function yieldKeys() { Object.keys(keys).forEach(function (k) { if (keys[k] && k !== 'shift') { keys[k] = false; noKeys[k] = true; var b = document.querySelector('.k[data-k="' + k + '"]'); if (b) { b.classList.remove('on'); b.classList.add('no'); } } }); jogStop(); drawHold(true); }
   window.addEventListener('keydown', function (e) {
-    if (typing(e) || e.metaKey || e.ctrlKey || e.altKey || blocked()) return;
+    if (typing(e) || e.metaKey || e.ctrlKey || e.altKey || away()) return;
     var k = e.key.toLowerCase();
     if (k === 'shift' || k === '[' || k === ']' || (k.length === 1 && TELE.indexOf(k) >= 0)) { if (!e.repeat) press(k, true); e.preventDefault(); }
   });
@@ -1242,8 +1315,8 @@
   document.querySelectorAll('.k[data-k]').forEach(function (b) {
     var k = b.dataset.k;
     if (k === 'shift') { b.addEventListener('click', function () { press('shift', !keys.shift); }); return; }
-    b.addEventListener('pointerdown', function (e) { e.preventDefault(); if (!blocked()) press(k, true); });
-    ['pointerup', 'pointerleave', 'pointercancel'].forEach(function (ev) { b.addEventListener(ev, function () { if (keys[k] || k === '[' || k === ']') press(k, false); }); });
+    b.addEventListener('pointerdown', function (e) { e.preventDefault(); if (!away()) press(k, true); });
+    ['pointerup', 'pointerleave', 'pointercancel'].forEach(function (ev) { b.addEventListener(ev, function () { if (keys[k] || noKeys[k] || k === '[' || k === ']') press(k, false); }); });
   });
   document.querySelectorAll('[data-tab]').forEach(function (b) { b.addEventListener('click', function () { document.querySelectorAll('[data-tab]').forEach(function (x) { x.setAttribute('aria-selected', String(x === b)); }); document.querySelectorAll('[data-body]').forEach(function (x) { x.hidden = x.dataset.body !== b.dataset.tab; }); if (tulip.onTab) tulip.onTab(b.dataset.tab); }); });
 
@@ -1275,10 +1348,10 @@
      ("Moondream", "gpt-4o"), or the perception module with the models it ran ("Perception module · OWLv2 + YOLOE").
      The words come from the run's own results (src/tulipulation/answered.py); with none, only the kind is said. */
   function byLabel(by, kind) { var b = el('span', 'byl', by || (kind === 'description' ? 'No description' : 'Perception module')); b.dataset.kind = kind || ''; b.dataset.named = by ? '1' : ''; return b; }
-  var tulip = window.tulip = { ready: false, live: live, rpc: rpc, api: api, byLabel: byLabel, seeing: function () { return proj ? proj.perception : null; }, lookFor: lookFor, setLookFor: setLookFor, sceneThings: function () { return sceneThings; }, detectors: function () { return DETECTORS; }, openSettings: function () { openSettings(); }, band: function () { band(); }, http: http, GW: GW, mods: function () { return mods; }, state: function () { return { project: proj && proj.id, launched: launched, estop: estop, replay: !!replay, recording: !!recording, task: tasks[cur] && tasks[cur].name, layout: layout, max: maxId }; }, world: function () { return world3; },
+  var tulip = window.tulip = { ready: false, live: live, rpc: rpc, api: api, byLabel: byLabel, holder: function () { return holder(); }, drawHold: function () { return drawHold(); }, activeTasks: function () { return { active: activeTasks.slice(), kinds: taskKind }; }, seeing: function () { return proj ? proj.perception : null; }, lookFor: lookFor, setLookFor: setLookFor, sceneThings: function () { return sceneThings; }, detectors: function () { return DETECTORS; }, openSettings: function () { openSettings(); }, band: function () { band(); }, http: http, GW: GW, mods: function () { return mods; }, state: function () { return { project: proj && proj.id, launched: launched, estop: estop, replay: !!replay, recording: !!recording, task: tasks[cur] && tasks[cur].name, layout: layout, max: maxId }; }, world: function () { return world3; },
     ctx: { $: $, el: el, fmt: fmt, slug: slug, mb: mb, wait: wait, ICON: ICON, openMenu: openMenu, closeMenu: closeMenu, item: item, notify: notify, band: band, blocked: blocked, saveProject: saveProject, busReady: busReady, renderTask: renderTask,
       get proj() { return proj; }, get tasks() { return tasks; }, get cur() { return cur; }, get estop() { return estop; }, get launched() { return launched; },
-      get replay() { return replay; }, set replay(v) { replay = v; }, get recording() { return recording; }, set recording(v) { recording = v; }, get agentBusy() { return agentBusy; }, set agentBusy(v) { agentBusy = v; if (v) releaseAll(); } } };
+      get replay() { return replay; }, set replay(v) { replay = v; }, get recording() { return recording; }, set recording(v) { recording = v; }, get agentBusy() { return agentBusy; }, set agentBusy(v) { var was = agentBusy; agentBusy = !!v; if (agentBusy && !was) yieldKeys(); if (agentBusy !== was) drawHold(); }   /* the agent took the arm: keys that were held stop sending and turn amber (said once, when it starts: the chat sets this at every poll) */ } };
   tulip.relaunch = function () {
     // a restart switches a real arm's motors off for a moment: never done by the app on its own
     if (tulip.real === 'real') { notify('Tulipulation', 'Not while the real arm is connected: a restart would switch its motors off and the arm would drop. Go back to simulation first.'); return; }

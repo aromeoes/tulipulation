@@ -93,6 +93,8 @@ def test_R1_the_real_cameras_picture_and_where_it_sits(desk, dimos):
     assert shown["only"] and shown["band"] == "CAMERA ONLY" and "OAK" in shown["cam"] and "(real)" in shown["cam"] and shown["rig"], shown
     size = page.js("(() => { const c = document.getElementById('camcv0'); return [c.width, c.height] })()")
     assert size == [1280, 720], f"the camera panel draws {size}: not the OAK's picture"
+    # who has the arm is said without claiming an arm: in this mode there is only the drawn one
+    assert page.js("tulip.holder().lead") == "You have the drawn arm" and page.js("document.getElementById('owner-txt').textContent") == "You have the drawn arm"
     # the picture is live: it keeps coming
     n0 = page.js("tulip.live.images[0]")
     page.pump(2.0)

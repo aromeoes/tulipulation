@@ -8,7 +8,7 @@
   function say(who, text, extra) { var m = el('div', who === 'call' || who === 'result' ? 'call' : 'msg ' + who, text); if (who === 'result') m.classList.add('res'); if (extra) for (var k in extra) m.dataset[k] = extra[k]; $('chat').appendChild(m); $('chat').scrollTop = 1e6; return m; }
   function setBusy(b) {
     C.agentBusy = b; $('agent-state').textContent = b ? 'working' : 'idle'; $('say-in').placeholder = b ? 'The agent is working…' : 'Ask or tell the robot';
-    if (!C.replay) { $('owner').classList.toggle('busy', b); $('owner-txt').textContent = b ? 'The agent has the arm. E-STOP halts it.' : 'You have the arm'; }
+    if (tulip.drawHold) tulip.drawHold();   // who has the arm: one answer for the page (app.js)
   }
   // The suggestions. What needs to know where things are (the pick and place skills) is off, with the reason, while the
   // run has no such skills; asking what is in the picture works whenever DimOS's scene registration is in the run.

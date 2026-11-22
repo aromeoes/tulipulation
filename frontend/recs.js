@@ -190,7 +190,7 @@
     rp = null; tulip.replayState = null; if (keep) return;
     C.replay = null; delete $('app').dataset.replay; C.band(); render(); lock(false);
   }
-  function lock(on) { $('say-in').disabled = on; $('say-in').placeholder = on ? 'Replaying a recording' : 'Ask or tell the robot'; $('rec').disabled = on; $('owner-txt').textContent = on ? 'Replaying: teleop is off' : 'You have the arm'; $('owner').classList.toggle('busy', on); }
+  function lock(on) { $('say-in').disabled = on; $('say-in').placeholder = on ? 'Replaying a recording' : 'Ask or tell the robot'; $('rec').disabled = on; if (tulip.drawHold) setTimeout(tulip.drawHold, 0); }   // who has the arm: one answer for the page (app.js)
   $('rp-exit').addEventListener('click', function () { stopReplay(); });
   $('rp-play').addEventListener('click', function () { if (!rp) return; if (rp.t >= rp.dur) rp.t = 0; rp.playing = !rp.playing || rp.t === 0; rp.last = performance.now(); $('rp-play').textContent = rp.playing ? 'Pause' : 'Play'; });
   $('rp-seek').addEventListener('input', function () { if (rp) { rp.t = $('rp-seek').value / 1000 * rp.dur; rp.playing = false; $('rp-play').textContent = 'Play'; } });
