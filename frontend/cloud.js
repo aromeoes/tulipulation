@@ -48,13 +48,26 @@
   /** The gateway's reason for a failed upload, as one plain sentence without a trailing full stop. */
   function plain(text) { text = String(text || 'the upload failed').replace(/\s+/g, ' ').trim(); if (text.length > 220) text = text.slice(0, 217) + '…'; return text.replace(/[.\s]+$/, ''); }
   /** What the recordings list shows for a file: {state: none | queued | uploading | done | failed, progress, link, error}. */
-  cloud.of = function (path) {
+  /* The console's address of ONE recording. DimOS's own command prints it after an upload (dimos/cloud/cli.py, "print
+     Console link after upload": <console>/console/data?open=<upload id>). Built only from what came back for this
+     upload: the id the cloud gave it and the console's data page the gateway derives from the cloud's address. With
+     either missing, or a data page of another shape, there is no such address and the data page itself is the link. */
+  function recordingLink(dataPage, uploadId) {
+    if (!dataPage || !uploadId) return null;
+    try { var u = new URL(dataPage); if (!/\/console\/data\/?$/.test(u.pathname)) return null; u.search = '?open=' + encodeURIComponent(uploadId); u.hash = ''; return u.toString(); } catch (e) { return null; }
+  }
+  cloud.recordingLink = recordingLink;
+  function done(dataPage, uploadId, at) { var exact = recordingLink(dataPage, uploadId); return { state: 'done', link: exact || dataPage || null, exact: !!exact, page: dataPage || null, uploadId: uploadId || null, at: at || null }; }
+  /* `kept`: what was stored with the episode when it was uploaded ({upload_id, console}); used when the gateway no
+     longer lists the file (it remembers uploads by path, and a renamed episode has another path). */
+  cloud.of = function (path, kept) {
     var up = cloud.uploads.filter(function (u) { return u.path === path; }).pop(), was = cloud.byPath[path];
     if (up && (up.state === 'queued' || up.state === 'uploading')) return { state: up.state, id: up.id, progress: up.bytesTotal ? up.bytesDone / up.bytesTotal : 0, waiting: up.state === 'queued' ? plain(up.error) : '' };
     if (up && up.state === 'failed') return { state: 'failed', id: up.id, error: plain(up.error) };
-    if (was && !was.changed) return { state: 'done', link: was.link };
+    if (was && !was.changed) return done(was.link, was.uploadId, was.uploadedAt);
     if (cloud.refused && cloud.refused.path === path && !(up && up.state === 'done')) return { state: 'failed', error: cloud.refused.error };
-    if (up && up.state === 'done') return { state: 'done', link: up.link };
+    if (up && up.state === 'done') return done(up.link, up.uploadId, up.finishedAt);
+    if (kept && kept.upload_id && !was) return done(kept.console, kept.upload_id, kept.uploaded_at);
     return { state: 'none' };
   };
   cloud.signedIn = signedIn; cloud.render = ui; cloud.refresh = refresh; cloud.popup = function () { popup(); };
@@ -66,7 +79,9 @@
     var failed = cloud.uploads.filter(function (u) { return u.path === path; }).pop(), body = failed && (failed.state === 'failed' || failed.state === 'cancelled') ? { retry: failed.id } : { path: path, kind: 'recording' };
     return http('POST', GW + 'cloud/uploads', body).then(function () { return refresh(); }).catch(function (e) { cloud.refused = { path: path, error: plain(e.message), at: Date.now() }; if (tulip.renderRecs) tulip.renderRecs(); C.notify('Dimensional Cloud', 'Could not start the upload: ' + e.message); });
   };
-  cloud.view = function (path) { var s = cloud.of(path); if (s.link) window.open(s.link, '_blank', 'noopener'); };
+  cloud.view = function (path, kept) { var s = cloud.of(path, kept); if (s.link) window.open(s.link, '_blank', 'noopener'); };
+  /** What the link of an uploaded episode opens, in words (the green mark's tooltip). */
+  cloud.says = function (s) { return !s.link ? 'In Dimensional Cloud' : s.exact ? 'In Dimensional Cloud: opens this recording in the console' : 'In Dimensional Cloud: opens your data page in the console (there is no address for this one recording)'; };
 
   // the sign-in popup: DimOS's device login (a code to enter at an address), or who is signed in
   function line(m, text, cls) { var e = el('p', cls || '', text); m.appendChild(e); return e; }

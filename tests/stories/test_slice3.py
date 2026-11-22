@@ -341,8 +341,14 @@ def test_A2_what_do_you_see_comes_from_the_camera(agent_project, dimos):
     page = agent_project
     reset_bench(page, dimos)
     assert page.js("!document.getElementById('chat').hidden && document.getElementById('keyask').hidden")
+    from conftest import MOVING_TOOLS, Stillness
+
+    still = Stillness(dimos)
     first = chat(page, dimos, "What do you see?")
     (OUT / "A2_first.json").write_text(json.dumps(first, indent=1))
+    # the question moved nothing: it is answered from where the camera is (it used to send the arm home first)
+    assert not [tool for tool in first["calls"] if tool in MOVING_TOOLS], f"a question about what the camera sees called {first['calls']}"
+    assert still.moved() is None, f"{still.moved()} during \"What do you see?\""
     page.shot(SCREENS / "agent-sees.png")
     point(page, "#chat .call:not(.res)", 2.5, "DimOS's scan of the camera picture")
     point(page, "#chat .msg.ai >>last", 3.0, "what it saw")

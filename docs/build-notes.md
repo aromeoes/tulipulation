@@ -388,3 +388,29 @@ The real-camera stories R1 to R7 (`test_real_camera.py`) run in Camera only on t
 made new for the run ("Desk camera"), with the words of what is on the owner's desk (power bank, red box) and one
 thing that is not there (banana). They never open the arm's port: each asserts DimOS's mock connection and that no
 process of the run holds a serial device.
+
+## 2026-11-22, offline: who is in a run, the link to one recording, no motion for a question
+
+Written in the second worktree while the owner used the app; unit and stand-in checks only, nothing of this has run
+in the live app yet.
+
+| What | Where | Checked by |
+|---|---|---|
+| A person who joins a run that checks launched makes it theirs at once; a person's page never goes into a check's run by itself; the home says "An automated check is running" with Take over | `server/owner.py` (`present`, `taken_from`), `server/api.py` (`POST api/present`), `frontend/app.js`, `tests/stories/conftest.py`, `tools/gw.py` | `test_own_runs.py`, `test_home.py` (stand-in) |
+| The green "in cloud" mark is a link to that recording in the console | `frontend/cloud.js` (`recordingLink`), `frontend/recs.js`, `server/api.py` (the episode keeps `cloud`) | `test_cloud_link.py`; C3 rewritten, not run |
+| A question never moves the arm | `src/tulipulation/prompts.py` (`NO_MOTION`; the go-home-before-a-look lines are gone) | `test_seeing_settings.py`; A2, A10 and a new "camera turned away" check written, not run |
+
+The address of one recording. The cloud's API returns no address for an upload (`GET /v1/data/uploads` rows have
+`id`, `filename`, `state`, `kind`, `manifest`, ... and no `url`; `GET /v1/data/uploads/<id>` has `state` and `parts`),
+and DimOS's gateway returns only the console's data page as `link`. DimOS's own command prints the address after an
+upload (`dimos/cloud/cli.py`, "feat(data): print Console link after upload", #4505):
+`<console>/console/data?open=<upload id>`, the console being the cloud's address with `api.` turned into `console.`.
+The page builds exactly that from the gateway's `link` and the upload's `uploadId`, and nothing else. The console's own
+page code could not be read (everything under `/console/` needs a login); that the console opens the item for
+`?open=` rests on DimOS's command, and was not seen in a browser by the checks.
+
+No motion for a question. The agent's instructions used to say "Call go_home before scan_objects" (simulation) and
+"call go_home ..., then detect" (picture only): asked "What do you see?", the arm went home first. Now a question is
+answered from where the camera is; if nothing of the list is in view the answer says so, and no move is offered.
+Going home is tied to a pick that was asked for. Before a movement that was asked for, the agent says in one line
+what it is about to do. The checks read the coordinator's joint command stream through the turn (`conftest.Stillness`).

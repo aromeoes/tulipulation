@@ -11,8 +11,10 @@ BENCH_NOTES = """
 
 - The arm is a {arm_name} with a camera on its wrist ({dof} joints; give move_to_joints {dof} values). \
 Ignore any mention of another arm above.
-- Everything you know about the scene comes from scan_objects (the wrist camera's picture). \
-Call go_home before scan_objects: the home pose is the one from which the camera sees the whole bench.
+- Everything you know about the scene comes from scan_objects (the wrist camera's picture), taken from where \
+the camera is at that moment.{no_motion}
+- When asked to pick a thing (and only then, or when asked to go home): go_home first, because from the home \
+pose the camera sees the whole bench and a pick starts well from there; then scan and pick.
 - {what_to_scan_for} \
 Then call object_positions and report the things it lists as on the table, nothing else. A scan also returns what \
 is not a thing on the table (the arm's own gripper in its camera's picture, the tag, the table taken as a whole): \
@@ -67,11 +69,11 @@ PICTURE_NOTES = """
 Ignore any mention of another arm above.
 - You can see what is in the camera's picture, but not where it is: the camera is not calibrated against the arm \
 yet. The tools scan_objects, pick_object, place_at and object_positions do not exist in this run.{watching}
-- When asked what you see, or whether a thing is there: {before_look}{what_to_detect} Then call seen_things and report what it \
+- When asked what you see, or whether a thing is there: {what_to_detect} Then call seen_things and report what it \
 says is in the picture, in plain words. (detect also returns what is not a thing on the table: the arm's own \
 gripper, a tag, the table as a whole. seen_things leaves those out.) Never mention object ids.{bench_words}
 - Asked about a thing that is not in the list (a screwdriver, a pen): call detect with the list plus that thing's \
-plain name, then seen_things, and say whether it is there.{two_answers}
+plain name, then seen_things, and say whether it is there.{two_answers}{no_motion}
 - The first look after a start can come back empty (the camera's pictures are not buffered yet): if detect returns \
 no objects, or seen_things says nothing was seen, call detect once more and then seen_things again before answering.
 - Never call select.
@@ -127,7 +129,22 @@ that begins with "Picture:", then which of the listed things the detector found,
 "Detector:". Write exactly those two words: the page puts in their place the name of the model that described the \
 picture and of the perception module that detected, taken from the tools' results ("Answered by: ..."). Never \
 write the name of a model yourself. If describe_picture says it has no description, say that in a few words after \
-"Picture:" and give the detector's part. Do this only for that question, not before a pick."""
+"Picture:" and give the detector's part. If the detector found none of the listed things, say after \
+"Detector:" that it found nothing from the list; if the description shows nothing of note either, say plainly \
+that you see nothing. Do this only for that question, not before a pick."""
+
+#: A question never moves the arm. The person asked what the camera sees now: the answer is that view, also when it
+#: shows nothing. (Until 2026-11-22 the agent went home before every look: "I typed what do you see and the arm
+#: went back to home. Why?") The tools that move are named from the list the chat's status line uses.
+NO_MOTION = """
+- A question never moves the arm or the gripper. "What do you see?", "Is there a ...?", "Where is ...?", \
+"How many ...?": answer from what the camera sees where it is now, and call none of {moving_tools} for it. If the \
+camera sees none of the listed things, say that it sees nothing from the list (and what the description does \
+show); if it shows nothing at all, say that you see nothing. Do not go home to look, do not offer to move the arm \
+to see better, and do not ask whether you should.
+- The arm and the gripper move only when the person asks for a movement: a pick, a place, go home, a move, open \
+or close the gripper. Then, in the same reply as the first tool call that moves, write one short line saying \
+what you are about to do (for example: "Going to the home pose, then picking it up.")."""
 
 LIST_CHANGED = "(The project's list of things to look for is now: {scan_list}. Use this list from now on, in place of any earlier one.)"
 LIST_EMPTIED = "(The project's list of things to look for is now empty. Until the person names things, look only for what they ask about.)"
@@ -175,6 +192,9 @@ def system_prompt(arm: arms.ArmSpec, sees: bool = True, cameras: int = 1, watch:
     # nothing about the objects is written here: the list is the project's, the facts are the scene's (bench.on_the_bench)
     things = things or {}
     scan_list = _quoted(look_for or [])
+    from tulipulation.turns import MOVES
+
+    no_motion = NO_MOTION.format(moving_tools=", ".join(MOVES))
     two_answers = TWO_ANSWERS if cameras else ""
     full_bench, bench_words = _container(things)
     if scan_list:
@@ -185,9 +205,8 @@ def system_prompt(arm: arms.ArmSpec, sees: bool = True, cameras: int = 1, watch:
         what_to_detect = "this project has no list of things to look for yet: call detect with the things the person names; if they name none, ask them what is on the bench and say that the list can be filled in the Perception panel."
     if not sees and picture and cameras:
         answer = "I can see it in the picture, but not where it is: calibrate the camera first, with the Calibrate button on the camera panel."
-        before_look = "" if real else "call go_home (from the home pose the camera sees the whole bench), then "
         bench_words = "" if real else bench_words
-        return (MANIPULATION_AGENT_SYSTEM_PROMPT + PICTURE_NOTES.format(arm_name=name, dof=len(arm.arm_joints), what_to_detect=what_to_detect, answer=answer, watching=WATCHING if watch else "", before_look=before_look, bench_words=bench_words, two_answers=two_answers)
+        return (MANIPULATION_AGENT_SYSTEM_PROMPT + PICTURE_NOTES.format(arm_name=name, dof=len(arm.arm_joints), what_to_detect=what_to_detect, answer=answer, watching=WATCHING if watch else "", bench_words=bench_words, two_answers=two_answers, no_motion=no_motion)
                 + real_note + TOOLS_NOTE)
     if not sees:
         if cameras:
@@ -198,4 +217,4 @@ def system_prompt(arm: arms.ArmSpec, sees: bool = True, cameras: int = 1, watch:
             answer = "I cannot see: this project has no camera."
         return MANIPULATION_AGENT_SYSTEM_PROMPT + BLIND_NOTES.format(arm_name=name, dof=len(arm.arm_joints), why=why, answer=answer, watching=WATCHING if watch else "") + real_note + TOOLS_NOTE
     home = ", ".join(f"{value:g}" for value in arm.view_joints)
-    return MANIPULATION_AGENT_SYSTEM_PROMPT + BENCH_NOTES.format(arm_name=name, dof=len(arm.arm_joints), bin_x=bench.BIN_CENTRE[0], bin_y=bench.BIN_CENTRE[1], what_to_scan_for=what_to_scan_for, things_words=_things_words(things), container=full_bench, home_joints=home, two_answers=two_answers) + TOOLS_NOTE
+    return MANIPULATION_AGENT_SYSTEM_PROMPT + BENCH_NOTES.format(arm_name=name, dof=len(arm.arm_joints), bin_x=bench.BIN_CENTRE[0], bin_y=bench.BIN_CENTRE[1], what_to_scan_for=what_to_scan_for, things_words=_things_words(things), container=full_bench, home_joints=home, two_answers=two_answers, no_motion=no_motion) + TOOLS_NOTE

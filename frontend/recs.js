@@ -4,7 +4,7 @@
 (function () {
   'use strict';
   var tulip = window.tulip, C = tulip.ctx, $ = C.$, el = C.el, api = tulip.api, rpc = tulip.rpc;
-  var episodes = [], dir = '', recTimer = 0, pending = null;
+  var episodes = [], dir = '', recTimer = 0, pending = null, kept = {};
   function taskOf(id) { return (C.tasks || []).find(function (t) { return t.id === id; }); }
   function curTask() { return C.tasks[C.cur]; }
   function countFor(taskId) { return episodes.filter(function (e) { return e.task_id === taskId; }).length; }
@@ -110,7 +110,9 @@
       meta.title = (e.warnings || []).join('\n') + '\n' + e.streams.map(function (s) { return s.name + ': ' + s.count; }).join('\n'); mid.appendChild(meta);
       if (e.note) mid.appendChild(el('div', 'note', e.note));
       row.appendChild(mid);
-      var cs = tulip.cloud ? tulip.cloud.of(e.path) : { state: 'none' }, signed = !!(tulip.cloud && tulip.cloud.signedIn());
+      var cs = tulip.cloud ? tulip.cloud.of(e.path, e.cloud) : { state: 'none' }, signed = !!(tulip.cloud && tulip.cloud.signedIn());
+      // what the cloud answered for this upload is kept with the episode (once): the mark and its link survive a reload and a rename
+      if (cs.state === 'done' && cs.uploadId && !(e.cloud && e.cloud.upload_id === cs.uploadId) && !kept[e.id + cs.uploadId]) { kept[e.id + cs.uploadId] = true; api.put('projects/' + C.proj.id + '/episodes/' + e.id, { cloud: { upload_id: cs.uploadId, console: cs.page, uploaded_at: cs.at } }).then(function (saved) { e.cloud = saved.cloud; }).catch(function () { delete kept[e.id + cs.uploadId]; }); }
       if (cs.state === 'uploading') meta.textContent += ' · uploading ' + Math.round(cs.progress * 100) + '%';
       else if (cs.state === 'queued') meta.textContent += ' · waiting to upload';
       else if (cs.state === 'done') meta.textContent += ' · in cloud'; else if (cs.state === 'failed') meta.textContent += ' · upload failed';
@@ -118,9 +120,11 @@
         var why = el('div', 'note upwhy', cs.state === 'failed' ? 'Upload failed: ' + cs.error + '. Press the cloud button to try again.' : 'Waiting: ' + cs.waiting + '.'); why.dataset.cloud = cs.state; mid.appendChild(why);
       }
       var acts = el('div', 'acts'), cu = el('button', 'ib' + (cs.state === 'done' ? ' ok' : '')); cu.innerHTML = cs.state === 'done' ? C.ICON.done : C.ICON.up; cu.dataset.act = 'upload'; cu.dataset.cloud = cs.state;
-      cu.disabled = !signed || !e.exists || cs.state === 'queued' || cs.state === 'uploading' || cs.state === 'done';
-      cu.title = cs.state === 'done' ? 'In Dimensional Cloud' : cs.state === 'failed' ? 'Upload failed: ' + cs.error + '. Press to try again' : signed ? 'Upload to Dimensional Cloud' : 'Sign in to Dimensional Cloud to upload';
-      cu.setAttribute('aria-label', cu.title + ': ' + e.name); cu.addEventListener('click', function () { tulip.cloud.upload(e.path); }); acts.appendChild(cu);
+      // uploaded: the green mark is a link to this recording in the console (a new tab); it needs no sign-in here
+      cu.disabled = cs.state === 'done' ? !cs.link : (!signed || !e.exists || cs.state === 'queued' || cs.state === 'uploading');
+      if (cs.state === 'done' && cs.link) { cu.dataset.link = cs.link; cu.dataset.exact = cs.exact ? '1' : ''; }
+      cu.title = cs.state === 'done' ? tulip.cloud.says(cs) : cs.state === 'failed' ? 'Upload failed: ' + cs.error + '. Press to try again' : signed ? 'Upload to Dimensional Cloud' : 'Sign in to Dimensional Cloud to upload';
+      cu.setAttribute('aria-label', cu.title + ': ' + e.name); cu.addEventListener('click', function () { if (cs.state === 'done') tulip.cloud.view(e.path, e.cloud); else tulip.cloud.upload(e.path); }); acts.appendChild(cu);
       var pl = el('button', 'ib'); pl.innerHTML = C.ICON.play; pl.dataset.act = 'replay'; pl.disabled = !e.exists; pl.setAttribute('aria-label', 'Replay ' + e.name); pl.addEventListener('click', function () { startReplay(e); }); acts.appendChild(pl);
       var mo = el('button', 'ib'); mo.innerHTML = C.ICON.more; mo.dataset.act = 'more'; mo.setAttribute('aria-label', 'More for ' + e.name);
       mo.addEventListener('click', function () {
@@ -134,7 +138,7 @@
           C.item(m, 'Export this task to LeRobot', function () { openExport(e.task_id); });
           m.appendChild(el('div', 'sep'));
           var up = C.item(m, cs.state === 'done' ? 'Uploaded to Dimensional Cloud' : 'Upload to Dimensional Cloud', function () { tulip.cloud.upload(e.path); }, '', signed ? '' : 'sign in'); up.dataset.menu = 'upload'; up.disabled = !signed || !e.exists || cs.state !== 'none' && cs.state !== 'failed';
-          var vw = C.item(m, 'View in Dimensional Cloud', function () { tulip.cloud.view(e.path); }, '', cs.state === 'done' && cs.link ? '↗' : 'not uploaded'); vw.dataset.menu = 'view'; vw.disabled = !(cs.state === 'done' && cs.link);
+          var vw = C.item(m, 'View in Dimensional Cloud', function () { tulip.cloud.view(e.path, e.cloud); }, '', cs.state === 'done' && cs.link ? '↗' : 'not uploaded'); vw.dataset.menu = 'view'; vw.disabled = !(cs.state === 'done' && cs.link);
           m.appendChild(el('div', 'sep'));
           C.item(m, 'Delete', function () { if (C.replay && C.replay.id === e.id) stopReplay(); api.del(base).then(load); }, 'danger').dataset.menu = 'delete';
         });

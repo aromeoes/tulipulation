@@ -650,6 +650,14 @@ def update_episode(project_id: str, episode_id: str, body: dict) -> dict:
         root = _recordings()
         if "note" in body:
             item["note"] = str(body["note"] or "").strip()
+        if "cloud" in body and body["cloud"] is None:
+            item.pop("cloud", None)
+        if isinstance(body.get("cloud"), dict) and body["cloud"].get("upload_id"):
+            # what Dimensional Cloud answered for this episode's upload, kept with the episode: the id it gave and the
+            # console's data page, from which the page builds the address of this one recording. It stays with the
+            # episode through a rename (DimOS's gateway remembers uploads by file path only).
+            given = body["cloud"]
+            item["cloud"] = {"upload_id": str(given["upload_id"])[:80], "console": str(given.get("console") or "")[:300] or None, "uploaded_at": given.get("uploaded_at")}
         new_name = str(body.get("name") or "").strip()
         if new_name and new_name != item["name"]:
             folder = ep.slug(project["name"])

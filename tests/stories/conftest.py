@@ -471,6 +471,43 @@ def _story_of_the_check(request):
     story()
 
 
+#: The agent's tools that move the arm or the gripper (the same list the chat's status line and the prompt use).
+MOVING_TOOLS = ("go_home", "go_init", "move_to_joints", "move_to_pose", "pick_object", "place_at", "open_gripper", "close_gripper", "set_gripper")
+
+
+def commanded(dimos: Dimos) -> dict[str, float]:
+    """What the coordinator is commanding the joints to right now: the newest message of its joint command stream."""
+    value = dimos.peek("coordinator_joint_command", 5) or {}
+    names, positions = value.get("name") or value.get("names") or [], value.get("position") or value.get("positions") or []
+    return {str(n): float(p) for n, p in zip(names, positions)}
+
+
+class Stillness:
+    """Proof that a stretch of a check moved nothing: the joint COMMAND stream is read before, during and after
+    (a command is what would move the arm; the joint states alone could miss a move that was commanded and
+    undone), and the joint states before and after."""
+
+    def __init__(self, dimos: Dimos) -> None:
+        self.dimos = dimos
+        self.command0, self.joints0 = commanded(dimos), dimos.joints()
+        self.worst = 0.0
+
+    def look(self) -> None:
+        now = commanded(self.dimos)
+        self.worst = max([self.worst, *[abs(now[n] - v) for n, v in self.command0.items() if n in now]])
+
+    def moved(self) -> str | None:
+        """Why this was not still, or None."""
+        self.look()
+        if not self.command0:
+            return "the joint command stream gave no message to compare"
+        if self.worst > 0.002:
+            return f"a joint was commanded {self.worst:.4f} rad away from where it was held"
+        after = self.dimos.joints()
+        drift = max(abs(after[n] - v) for n, v in self.joints0.items() if n in after)
+        return f"a joint moved {drift:.4f} rad" if drift > 0.004 else None
+
+
 def in_simulation(page: Page) -> bool:
     """After a project was clicked or created: where its arm is plugged in the app asks "Simulation" or "Real
     hardware". The checks always answer Simulation (they never connect to an arm). True if it asked."""

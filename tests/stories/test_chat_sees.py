@@ -15,7 +15,7 @@ import time
 
 import pytest
 
-from conftest import APP, OUT, SCREENS, api, cut_wait, open_project, serial_ports_held, show_projects, story, story_project, wait_until
+from conftest import APP, MOVING_TOOLS, OUT, SCREENS, Stillness, api, cut_wait, open_project, serial_ports_held, show_projects, story, story_project, wait_until
 from test_real_mode import oak_plugged_in
 from test_slice3 import keyring_key
 
@@ -27,6 +27,7 @@ LONGEST_S = 60.0
 def ask(page, dimos, text: str, during=None) -> dict:
     """Type the question into the chat, watch the line under it while the agent works, return what happened."""
     before = dimos.rpc("agentchat", "chat_since", 0)["count"]
+    still = Stillness(dimos)     # a question must not move the arm: the joint command stream is watched through the turn
     began = time.time()
     page.type("#say-in", text)
     page.js("document.getElementById('say').requestSubmit()")
@@ -37,18 +38,23 @@ def ask(page, dimos, text: str, during=None) -> dict:
     while time.time() - began < LONGEST_S + 30:
         page.pump(0.4)
         watched.append(page.js("tulip.agentStatus().line"))
+        still.look()
         said = dimos.rpc("agentchat", "chat_since", before)
         if said["idle"] and time.time() - began > 2.5 and any(e["kind"] == "ai" and e.get("text") for e in said["entries"]):
             break
     took = time.time() - began
     page.pump(1.2)
     said = dimos.rpc("agentchat", "chat_since", before)
-    return {"took_s": round(took, 1), "entries": said["entries"], "ended": said["ended"], "status": said["status"], "watched": [w for w in watched if w], "side": side,
+    return {"took_s": round(took, 1), "entries": said["entries"], "ended": said["ended"], "status": said["status"], "watched": [w for w in watched if w], "side": side, "moved": still.moved(),
             "calls": [e["tool"] for e in said["entries"] if e["kind"] == "call"], "answer": [e for e in said["entries"] if e["kind"] == "ai" and e.get("text")][-1:]}
 
 
 def both_parts_named_as_the_tools_report(page, dimos, got: dict, where: str) -> dict:
     assert got["took_s"] < LONGEST_S, f"{where}: the chat took {got['took_s']} s"
+    # the question moved nothing: no tool that moves was called, and no joint was commanded anywhere else
+    moving = [tool for tool in got["calls"] if tool in MOVING_TOOLS]
+    assert not moving, f"{where}: a question about what the camera sees called {moving}"
+    assert got["moved"] is None, f"{where}: {got['moved']} during a question about what the camera sees"
     # the look itself: DimOS's detect where the camera's place is not known, its pick skills' scan where it is
     look = next((tool for tool in ("detect", "scan_objects") if tool in got["calls"]), None)
     assert look and "describe_picture" in got["calls"], f"{where}: the agent called {got['calls']}"
@@ -175,3 +181,53 @@ def test_A10_simulation_the_chat_says_what_it_sees_three_times_and_during_a_pane
     panel_shows_the_same_names(page, dimos, out[-1])
     (OUT / "A10_simulation.json").write_text(json.dumps(out, indent=1))
     page.shot(SCREENS / "chat" / "live-simulation.png")
+
+
+def test_A10_simulation_with_the_camera_turned_away_it_says_that_it_sees_nothing_and_stays(page, dimos):
+    """The camera looks away from the bench (the check turns the arm's first joint, through the planner, before it
+    asks). "What do you see?" is answered from that view: nothing from the list, said plainly, with what the picture
+    does show; the arm is not sent home or anywhere else, and no move is offered."""
+    from test_slice3 import arm_joints, door, wait_idle
+
+    project = story_project()
+    give_key(project)
+    story("A10")
+    open_project(page, dimos, project)
+    if not page.js("tulip.mods().agent"):
+        page.js("tulip.relaunch()")
+        cut_wait(page, "tulip.ready && tulip.mods().agent", 400, "the project to restart with the agent")
+    page.wait_js("tulip.mods().tester && tulip.live.images[0] > 3", 90, "the simulated camera")
+    words = page.js("tulip.lookFor()")
+    here = arm_joints(dimos)
+    away = [2.5, *here[1:]]                     # the hand as it is, the whole arm turned to look behind the bench
+    planned = door(dimos, "door_plan_joints", away)
+    assert planned["ok"], f"no plan to turn the arm away: {planned}"
+    door(dimos, "door_execute")
+    wait_until(lambda: abs(arm_joints(dimos)[0] - 2.5) < 0.03, 90, "the arm turned away")
+    wait_idle(dimos)
+    page.pump(2.0)
+    try:
+        # the detector, asked directly from this view, finds none of the things: the premise of the check
+        direct = dimos.rpc("objectsceneregistrationmodule", "try_words", words)
+        seen = wait_until(lambda: (lambda r: r if r.get("done") else None)(dimos.rpc("objectsceneregistrationmodule", "tried", direct["job"])), 120, "the look from the turned pose")
+        assert not seen.get("error") and len(seen.get("found") or []) <= 1, f"turned away, the camera still sees the bench's things: {[f['word'] for f in seen.get('found') or []]}"
+        got = ask(page, dimos, "What do you see?")
+        moving = [tool for tool in got["calls"] if tool in MOVING_TOOLS]
+        assert not moving, f"the agent called {moving} to answer what it sees"
+        assert got["moved"] is None, f"{got['moved']} while it answered what it sees"
+        assert max(abs(a - b) for a, b in zip(arm_joints(dimos), away)) < 0.01, "the arm is no longer where it was turned to"
+        assert got["answer"], "no answer"
+        text = " ".join(e["text"] for e in got["answer"]).lower().replace("\u2019", "'")
+        assert re.search(r"nothing|none of|no (listed|objects|things|items)|not see any|don't see any|do not see any|didn't find|did not find|no .{0,30} (found|detected|visible)", text), f"it does not say that it sees nothing from the list: {text}"
+        # it offers no move and asks nothing about moving
+        assert not re.search(r"(shall|should|want me to|would you like me to|i can|i could)[^.?!]{0,60}(go home|move|turn|look (again|from)|reposition|home pose)", text), f"it offers to move: {text}"
+        # and it does not claim the bench's things
+        claimed = [w for w in words if re.search(rf"(found|see|sees|detected)[^.]{{0,40}}\b{re.escape(w)}\b", text) and not re.search(rf"(no|not|nothing|none|didn't|did not|don't)[^.]{{0,60}}\b{re.escape(w)}\b", text)]
+        assert len(claimed) <= 1, f"turned away from the bench it says it sees {claimed}: {text}"
+        (OUT / "A10_turned_away.json").write_text(json.dumps({"calls": got["calls"], "answer": [e.get("parts") or e["text"] for e in got["answer"]], "direct_look": [f["word"] for f in seen.get("found") or []], "took_s": got["took_s"]}, indent=1))
+        page.shot(SCREENS / "chat" / "live-turned-away.png")
+    finally:
+        back = door(dimos, "door_plan_joints", here)
+        if back.get("ok"):
+            door(dimos, "door_execute")
+            wait_until(lambda: abs(arm_joints(dimos)[0] - here[0]) < 0.03, 90, "the arm back where it was")
