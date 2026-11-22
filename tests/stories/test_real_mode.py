@@ -126,7 +126,9 @@ def test_S3_opening_asks_where_to_run_and_every_launch_shows_over_the_workbench(
     # a relaunch (here: project settings applied) is shown the same way; the project list never comes back
     page.click("#pset-btn")
     page.wait_js("!document.getElementById('pset').hidden", 10)
-    page.click('#pset-seeing .words .chip button[aria-label="Remove black box"]')
+    before_detector = api("GET", f"projects/{project['id']}")["perception"]["detector"]
+    other = "moondream" if before_detector != "moondream" else "owlv2"
+    page.click(f'#pset-seeing .dtc[data-detector="{other}"]')
     page.click("#pset-yes")
     page.wait_js("!document.getElementById('lov').hidden", 3, "the overlay on a relaunch")
     seen_setup = False
@@ -135,7 +137,7 @@ def test_S3_opening_asks_where_to_run_and_every_launch_shows_over_the_workbench(
         seen_setup = seen_setup or page.js("!document.getElementById('setup').hidden")
         page.pump(0.4)
     assert page.js("tulip.ready") and not seen_setup, "the project list showed during the relaunch"
-    api("PUT", f"projects/{project['id']}", {"perception": {"prompts": ["blue cube", "brown box", "red can", "black box"]}})
+    api("PUT", f"projects/{project['id']}", {"perception": {"detector": before_detector}})   # the setting as it was (taken with the next launch)
     (OUT / "S3_open.json").write_text(json.dumps({"choice": choice, "first": first, "samples": len(samples)}, indent=1))
     story()
 

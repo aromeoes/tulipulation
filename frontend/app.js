@@ -309,7 +309,7 @@
   function stopCount() { if (homeRun) { clearTimeout(homeRun.timer); homeRun.counting = false; } }
   function stayHere() { if (!homeRun || !homeRun.counting) return; stopCount(); settled(); }
   function hideRun() { stopCount(); homeRun = null; $('hrun').hidden = true; if (!$('pane-open').hidden && !$('setup').hidden) renderOpen(); }
-  function openRun() { if (!homeRun) return; var p = homeRun.p; stopCount(); homeRun = null; $('hrun').hidden = true; startLaunch(p, { attach: true }); }   // joining: nothing is started or stopped
+  function openRun() { if (!homeRun) return; var p = homeRun.p; stopCount(); homeRun = null; $('hrun').hidden = true; if (followCount && followCount.id === p.id) tulip.followed = { id: p.id, why: followCount.why, at: Date.now() }; followCount = null; startLaunch(p, { attach: true }); }   // joining: nothing is started or stopped
   $('hrun-open').addEventListener('click', openRun);
   $('hrun-stay').addEventListener('click', stayHere);
   // doing anything else on the home is an answer too: the countdown stops
@@ -1285,9 +1285,11 @@
       dropProject(); renderSetup();
       if (!p) { $('setup').hidden = false; tab('open'); return; }   // nothing this page knows: the projects. Otherwise the overlay, over the workbench
       tulip.followed = { id: id, why: why, at: Date.now() };
+      wasInAt = Date.now();   // should joining fall back to the home (the other run was not up yet), the home follows with its countdown
       startLaunch(p, { attach: true });
     });
   }
+  var wasInAt = 0, followCount = null;
   function followActive() {
     if (!tulip.booted || tulip.launching || followBusy) return;
     followBusy = true;
@@ -1297,7 +1299,7 @@
       if (leaving) { if (!running && !(ours && starting)) leaving = false; return; }
       if (launched) {
         if (!running && !(ours && starting)) {   // nothing of ours runs any more: back to the projects
-          if (++gone >= 2) { gone = 0; dropProject(); renderSetup(); $('setup').hidden = false; tab('open'); tulip.followed = { id: null, why: 'stopped', at: Date.now() }; }
+          if (++gone >= 2) { gone = 0; dropProject(); renderSetup(); $('setup').hidden = false; tab('open'); tulip.followed = { id: null, why: 'stopped', at: Date.now() }; wasInAt = Date.now(); }
           return;
         }
         gone = 0;
@@ -1308,7 +1310,11 @@
         // On the home: a project that is running (started from another page, or left running) is shown at the top,
         // with Open and Stop. It is never opened by itself here: only on arriving at the app, after the countdown.
         var up = (running || (ours && starting)) && act.id ? PROJECTS.find(function (x) { return x.id === act.id; }) : null;
-        if (up) showRun(up, st, act, false);
+        // A page that was inside a project a moment ago, whose project was stopped and replaced from another page,
+        // follows to what runs now, the same way an arriving page does: shown, counted down, one press to stay.
+        var follow = up && wasInAt && Date.now() - wasInAt < 120000 && !(homeRun && homeRun.p.id === up.id);
+        if (follow) { wasInAt = 0; followCount = { id: up.id, why: 'other project' }; }
+        if (up) showRun(up, st, act, !!follow);
         else if (running || (ours && starting)) loadCatalog();            // a project this page has not heard of yet
         else if (homeRun) hideRun();
       }

@@ -92,7 +92,17 @@ def whose(fresh: bool = False) -> dict:
     if not fresh and _whose_cache is not None and time.time() - _whose_cache[0] < 1.0:
         return _whose_cache[1]
     try:
-        said = _send("GET", "apps/tulipulation/api/run", None, 15)
+        # The server answers one request at a time: while it cuts or reads a large episode it can be slow to say.
+        # It is asked three times before the answer counts as unknown (the full run of 2026-11-20 stopped itself
+        # at E6 on one slow answer about its own run). Unknown still means "not ours".
+        for attempt in range(3):
+            try:
+                said = _send("GET", "apps/tulipulation/api/run", None, 20)
+                break
+            except Exception:
+                if attempt == 2:
+                    raise
+                time.sleep(2.0)
         if not isinstance(said, dict) or "running" not in said:
             raise RuntimeError("no answer")
     except Exception as error:

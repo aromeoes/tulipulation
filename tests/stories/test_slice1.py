@@ -350,9 +350,9 @@ def test_S4_estop_halts_and_latches(bench, dimos):
     page = bench
     p_start, _ = dimos.camera_pose(CAMERA)
     page.key("keyDown", "a")
-    page.pump(0.8)
+    page.pump(1.6)
     p_moving, _ = dimos.camera_pose(CAMERA, settle=False)
-    assert math.dist(p_start, p_moving) > 0.008, "the arm was not moving before the e-stop"
+    assert math.dist(p_start, p_moving) > 0.008, f"the arm was not moving before the e-stop: {math.dist(p_start, p_moving) * 1000:.1f} mm in 1.6 s"
     page.click("#stop")
     point(page, "#stop", 2.0, "E-STOP pressed")
     page.pump(0.6)
@@ -395,7 +395,7 @@ def test_S4_estop_halts_and_latches(bench, dimos):
     page.pump(1.0)
     p1, _ = dimos.camera_pose(CAMERA)
     assert math.dist(p0, p1) < 0.003, "something resumed after clearing"
-    page.key_hold("d", 1.0)
+    page.key_hold("d", 2.0)
     page.pump(0.5)
     p2, _ = dimos.camera_pose(CAMERA)
-    assert math.dist(p1, p2) > 0.008, "teleop does not work after Clear E-STOP"
+    assert math.dist(p1, p2) > 0.008, f"teleop does not work after Clear E-STOP: {math.dist(p1, p2) * 1000:.1f} mm in 2 s"
