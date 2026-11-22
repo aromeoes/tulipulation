@@ -475,9 +475,16 @@ def _story_of_the_check(request):
 MOVING_TOOLS = ("go_home", "go_init", "move_to_joints", "move_to_pose", "pick_object", "place_at", "open_gripper", "close_gripper", "set_gripper")
 
 
-def commanded(dimos: Dimos) -> dict[str, float]:
-    """What the coordinator is commanding the joints to right now: the newest message of its joint command stream."""
-    value = dimos.peek("coordinator_joint_command", 5) or {}
+def commanded(dimos: Dimos, timeout: float = 1.5) -> dict[str, float]:
+    """What the coordinator is commanding the joints to right now: the newest message of its joint command stream.
+    Empty when the stream is silent (the coordinator commands nothing until something has been commanded once: so it
+    is in Camera only, where nothing primes it)."""
+    try:
+        value = dimos.peek("coordinator_joint_command", timeout) or {}
+    except RuntimeError as error:
+        if "sent nothing" in str(error):
+            return {}
+        raise
     names, positions = value.get("name") or value.get("names") or [], value.get("position") or value.get("positions") or []
     return {str(n): float(p) for n, p in zip(names, positions)}
 
@@ -485,22 +492,24 @@ def commanded(dimos: Dimos) -> dict[str, float]:
 class Stillness:
     """Proof that a stretch of a check moved nothing: the joint COMMAND stream is read before, during and after
     (a command is what would move the arm; the joint states alone could miss a move that was commanded and
-    undone), and the joint states before and after."""
+    undone), and the joint states before and after. A stream that was silent must stay silent, or command the
+    joints to where they are."""
 
     def __init__(self, dimos: Dimos) -> None:
         self.dimos = dimos
         self.command0, self.joints0 = commanded(dimos), dimos.joints()
-        self.worst = 0.0
+        self.worst, self.appeared = 0.0, False
 
     def look(self) -> None:
-        now = commanded(self.dimos)
-        self.worst = max([self.worst, *[abs(now[n] - v) for n, v in self.command0.items() if n in now]])
+        now = commanded(self.dimos, 0.6 if not self.command0 else 1.5)
+        before = self.command0 or self.joints0      # a stream that was silent: compare with where the joints were
+        if now and not self.command0:
+            self.appeared = True
+        self.worst = max([self.worst, *[abs(now[n] - v) for n, v in before.items() if n in now]])
 
     def moved(self) -> str | None:
         """Why this was not still, or None."""
         self.look()
-        if not self.command0:
-            return "the joint command stream gave no message to compare"
         if self.worst > 0.002:
             return f"a joint was commanded {self.worst:.4f} rad away from where it was held"
         after = self.dimos.joints()
