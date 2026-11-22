@@ -89,6 +89,8 @@ def row(page, word: str) -> dict | None:
 def test_R1_the_real_cameras_picture_and_where_it_sits(desk, dimos):
     page, project = desk
     story("R1")
+    # the camera is drawn on the arm once DimOS has said where its frame is (a moment after the pictures start)
+    page.wait_js("!!tulip.world() && !!tulip.world().views[0] && tulip.world().views[0].rig.visible", 40, "the camera drawn on the arm")
     shown = page.js("({only: tulip.cameraOnly, band: document.getElementById('band-what').textContent, say: document.getElementById('band-say').textContent, cam: document.querySelector('#dock .panel[data-id=cam0] .ph').title, rig: !!tulip.world().views[0] && tulip.world().views[0].rig.visible})")
     assert shown["only"] and shown["band"] == "CAMERA ONLY" and "OAK" in shown["cam"] and "(real)" in shown["cam"] and shown["rig"], shown
     size = page.js("(() => { const c = document.getElementById('camcv0'); return [c.width, c.height] })()")
