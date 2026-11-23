@@ -280,7 +280,7 @@ def test_the_new_project_form_opens_from_the_action_and_has_a_way_back(chrome, s
         # what used to sit under "Advanced" is one setting now, the detector: a plain field of the form, in sight, with
         # DimOS's default chosen; nothing in the form is folded away
         det = page.js("(() => { const s = document.getElementById('np-det'), r = s.getBoundingClientRect(), f = document.querySelector('#setup .hform').getBoundingClientRect(); return {label: document.querySelector('label[for=np-det]').firstChild.textContent.trim(), options: [...s.options].map(o => o.textContent), value: s.value, inside: r.top >= f.top && r.bottom <= f.bottom, folded: document.querySelectorAll('#pane-new details').length, same_row: Math.abs(r.top - document.getElementById('pkey').getBoundingClientRect().top) < 2} })()")
-        assert det["label"] == "Detector" and len(det["options"]) == 3 and "(DimOS default)" in det["options"][0] and det["value"] == "owlv2" and det["inside"] and det["folded"] == 0 and det["same_row"], det
+        assert det["label"] == "Finds with" and det["options"][0] == "OWLv2 + YOLOE (DimOS default)" and len(det["options"]) == 3 and "(DimOS default)" in det["options"][0] and det["value"] == "owlv2" and det["inside"] and det["folded"] == 0 and det["same_row"], det
         page.shot(SHOTS / "home-new-project.png")
         page.click("#tab-open")
         page.wait_js("document.getElementById('pane-new').hidden && !document.getElementById('pane-open').hidden && document.querySelectorAll('#plist .prow').length === 3", 5, "the list again")
@@ -554,7 +554,10 @@ def test_close_project_is_in_the_top_bar_and_lands_on_the_home_without_a_countdo
         assert bar["text"] == "Close project" and bar["visible"] and bar["tab"] == 0 and not bar["disabled"] and "back to the projects" in bar["title"], bar
         assert bar["gap"] > 300, f"Close project is {bar['gap']} px from E-STOP"
         assert bar["chip"].startswith("Project") and made[0]["name"] in bar["chip"] and bar["chipTitle"] == "Project settings", bar
-        page.shot(SHOTS / "close-project.png")
+        page.shot(SHOTS / "close-project-bar.png")
+        # the band says the mode and has no mode buttons: the mode is chosen when a project is opened
+        assert page.js("[...document.querySelectorAll('#band .btn')].filter(b => !!b.offsetParent).map(b => b.textContent.trim())") == [], "the band offers a mode"
+        assert page.js("document.getElementById('band-what').textContent") == "SIMULATION"
         # by keyboard: Tab reaches it from the project's chip, Enter opens the question
         page.js("document.getElementById('pset-btn').focus()")
         for _ in range(4):
@@ -567,6 +570,12 @@ def test_close_project_is_in_the_top_bar_and_lands_on_the_home_without_a_countdo
         page.key("keyUp", "Enter")
         page.wait_js("!document.getElementById('leave').hidden", 5, "the Leave dialog")
         assert page.js("document.getElementById('leave-h').textContent") == f"Leave {made[0]['name']}?"
+        # the owner's words, nothing else (no episode is being recorded)
+        said = page.js("({say: document.getElementById('leave-say').textContent, yes: document.getElementById('leave-yes').textContent, no: document.getElementById('leave-no').textContent})")
+        assert said["say"] == "By closing the project you are ending the blueprint. Make sure the arm is in its resting position.", said
+        assert said["yes"] == "Leave project", said
+        page.pump(0.3)
+        page.shot(SHOTS / "close-project.png")
         # the chip opens the settings, not the way out
         page.click("#leave-no")
         page.click("#pset-btn")

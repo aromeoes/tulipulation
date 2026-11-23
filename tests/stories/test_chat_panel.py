@@ -164,19 +164,19 @@ def test_the_wallpaper_is_the_symbol_quiet_and_never_behind_words(chrome, stand)
     status = {"working": False, "doing": None, "turn": None, "last": {**TURN, "n": 14}, "session": {**SESSION, "in": 10890 * 14, "out": 153 * 14, "turns": 14}}
     page = open_chat(chrome, stand, long_talk, status, [{**TURN, "n": k + 1} for k in range(14)])
     try:
-        look = page.js("(() => { const p = document.querySelector('#dock .panel[data-id=agent]'), layer = getComputedStyle(p, '::before'), c = document.getElementById('chat'); const solid = e => { const m = getComputedStyle(e).backgroundColor.match(/rgba?\\(([^)]+)\\)/)[1].split(',').map(Number); return m.length === 3 || m[3] === 1 }; const all = sel => [...document.querySelectorAll(sel)].every(solid); return {image: layer.backgroundImage, size: layer.backgroundSize, repeat: layer.backgroundRepeat, turn: layer.transform, angle: getComputedStyle(p).getPropertyValue('--wall-angle').trim(), step: getComputedStyle(p).getPropertyValue('--wall-step').trim(), chat_clear: !solid(c), bubbles: all('#chat .msg'), calls: all('#chat .call'), others: [...p.children].filter(e => e !== c && getComputedStyle(e).display !== 'none').map(e => [e.id || e.className, solid(e)]), scrolls: c.scrollHeight > c.clientHeight + 200, children: c.children.length} })()")
+        look = page.js("(() => { const p = document.querySelector('#dock .panel[data-id=agent]'), layer = getComputedStyle(p, '::before'), c = document.getElementById('chat'); const solid = e => { const m = getComputedStyle(e).backgroundColor.match(/rgba?\\(([^)]+)\\)/)[1].split(',').map(Number); return m.length === 3 || m[3] === 1 }; const all = sel => [...document.querySelectorAll(sel)].every(solid); return {image: layer.backgroundImage, size: layer.backgroundSize, repeat: layer.backgroundRepeat, turn: layer.transform, ground: layer.backgroundColor, angle: getComputedStyle(p).getPropertyValue('--wall-angle').trim(), step: getComputedStyle(p).getPropertyValue('--wall-step').trim(), chat_clear: !solid(c), bubbles: all('#chat .msg'), calls: all('#chat .call'), others: [...p.children].filter(e => e !== c && getComputedStyle(e).display !== 'none').map(e => [e.id || e.className, solid(e)]), scrolls: c.scrollHeight > c.clientHeight + 200, children: c.children.length} })()")
         assert "assets/chat-wallpaper.svg" in look["image"] and look["repeat"] == "repeat", look
         # the angle and the spacing are two variables on the panel: the next adjustment is one line
         assert look["angle"] == "30deg" and look["step"].endswith("px"), look
         step = float(look["step"][:-2])
         width, height = (float(v[:-2]) for v in look["size"].split())
-        assert abs(width - step) < 0.01 and abs(height - step * 3 ** 0.5) < 0.05, f"the tile is not one step by two rows: {look['size']}"
+        assert abs(width - step) < 0.01 and abs(height - step * 1.4375) < 0.05, f"the tile is not one step by two of C2's rows: {look['size']}"
+        assert step == 64, f"C2's spacing is a step of 64 px: {step}"
         # every mark is turned 30 degrees clockwise (the layer is turned; on screen y points down, so a positive angle is clockwise)
         a, b = (float(v) for v in re.match(r"matrix\(([-\d.e]+), ([-\d.e]+)", look["turn"]).groups())
         assert abs(math.degrees(math.atan2(b, a)) - 30.0) < 0.01, look["turn"]
-        # denser than the first wallpaper (one mark in 6072 square px): at least one and a half times as many marks
-        per_mark = step * step * 3 ** 0.5 / 2
-        assert per_mark < 6072 / 1.5, f"one mark in {per_mark:.0f} square px"
+        # the ground is Bone, as C2's (the owner's choice of 2026-11-23: C2's ground and pattern, B0's tilt)
+        assert look["ground"] == "rgb(242, 241, 238)", look["ground"]
         # only the message area lets it through; words never stand on it
         assert look["chat_clear"] and look["bubbles"] and look["calls"], look
         assert look["others"] and all(solid for _, solid in look["others"]), f"a part of the panel beside the messages lets the wallpaper through: {look['others']}"
@@ -185,13 +185,11 @@ def test_the_wallpaper_is_the_symbol_quiet_and_never_behind_words(chrome, stand)
         tile = page.js("fetch('assets/chat-wallpaper.svg').then(r => r.text())")
         art = page.js("fetch('assets/dimensional-symbol.svg').then(r => r.text())")
         shapes = "".join(part.strip() for part in art.splitlines() if part.strip().startswith(("<path", "<rect")))
-        assert shapes in tile and tile.count("<use ") == 2 and 'fill-opacity="0.05"' in tile, "the tile is not the supplied symbol as it is"
+        assert shapes in tile and tile.count("<use ") == 2 and 'fill-opacity="0.07"' in tile, "the tile is not the supplied symbol as it is, in Ink at 7 %"
         scales = re.findall(r"scale\(([\d.]+)\)", tile)
         assert len(scales) == 2 and scales[0] == scales[1] and "rotate" not in tile and "skew" not in tile and "matrix" not in tile, "the symbol is distorted in the tile"
-        mark_px = float(scales[0]) * 154.909 * step / 100.0
-        assert 0.35 * step < mark_px < 0.6 * step, f"the mark is {mark_px:.0f} px on a step of {step:.0f} px: no clear space"
-        darker = 0.05 * (255 - 26) / 255
-        assert 0.04 <= darker <= 0.06, darker
+        mark_px = float(scales[0]) * 154.909 * step / 64.0
+        assert abs(mark_px - 28) < 0.1, f"the mark is {mark_px:.1f} px wide on a step of {step:.0f} px: C2's is 28"
         page.js("document.getElementById('chat').scrollTop = 1e6")
         page.pump(0.4)
         page.shot(SHOTS / "chat-long.png")
@@ -221,6 +219,157 @@ def test_an_empty_chat_and_camera_only_without_a_notice(chrome, stand):
         page.click('#dock .panel[data-id=agent] [data-act="max"]')
         page.pump(0.5)
         page.shot(SHOTS / "wallpaper-30deg-empty-maximised.png")
+    finally:
+        stand.says()
+        chrome.close_tab(page.ident)
+
+
+SHOT_DIR = SHOTS
+
+
+def chosen(page, name: str) -> None:
+    page.shot(SHOT_DIR / f"chosen-{name}.png")
+
+
+def colours(page) -> dict:
+    return page.js("""(() => { const rows = [...document.querySelectorAll('#chat .arow')], css = e => getComputedStyle(e);
+      return {rows: rows.map(r => ({thinking: r.classList.contains('thinking'), mark: css(r.querySelector('.ava')).color, text: css(r.querySelector('.msg.ai')).color, fig: r.querySelector('.mfig') ? css(r.querySelector('.mfig')).color : null, what: (r.querySelector('.what') || {}).textContent || null, secs: (r.querySelector('.secs') || {}).textContent || null, last: r === document.getElementById('chat').lastElementChild, side: r.getBoundingClientRect().left - document.getElementById('chat').getBoundingClientRect().left})),
+        mine: [...document.querySelectorAll('#chat .msg.me')].map(m => ({mark: !!m.closest('.arow') || !!m.querySelector('.sym'), ground: css(m).backgroundColor})),
+        symbol: (() => { const u = document.querySelector('#chat .ava use'); return u ? u.getAttribute('href') : null })(), muted: getComputedStyle(document.documentElement).getPropertyValue('--muted').trim()} })()""")
+
+
+COBALT, INK = "rgb(27, 58, 255)", "rgb(26, 26, 26)"
+
+
+def test_the_chosen_look_thinking_on_the_agents_side_then_the_answer_settles_to_ink(chrome, stand):
+    """The look the owner chose on 2026-11-23 (dim-playground/chat-variations, round 2): C2's Bone ground and pattern
+    with B0's tilt, the agent's mark beside its answers, and while it works a bubble on its side (T1): three small
+    squares, what it is doing, the seconds; mark and words in Cobalt, settling to Ink when the answer lands."""
+    SHOT_DIR.mkdir(parents=True, exist_ok=True)
+    doing = {"what": "tool", "tool": "describe_picture", "for_s": 3.0, "more": 1, "tools": ["describe_picture", "detect"]}
+    turn = {"n": 1, "seconds": 5.0, "in": 3412, "out": 58, "cached": 3200, "model_calls": 1, "unknown_calls": 0, "tools": 2, "failed_tools": 0, "tools_in": 0, "tools_out": 0}
+    working = {"working": True, "doing": doing, "turn": turn, "last": None, "session": dict(SESSION)}
+    page = open_chat(chrome, stand, TALK[:3], working, [])
+    try:
+        page.wait_js("!!document.querySelector('#chat .arow.thinking')", 5, "the thinking bubble")
+        page.pump(1.2)
+        now = colours(page)
+        think = [r for r in now["rows"] if r["thinking"]]
+        assert len(think) == 1 and think[0]["last"] and think[0]["side"] < 20, f"the thinking bubble is not the last thing, on the agent's side: {now['rows']}"
+        # (the stand-in answers the same seconds at every poll: the clock adds only the time since the last answer)
+        assert think[0]["what"] == "Looking with the camera" and think[0]["secs"] in ("0:03", "0:04", "0:05"), think[0]
+        assert think[0]["mark"] == COBALT and think[0]["text"] == COBALT, think[0]
+        assert page.js("document.querySelectorAll('#chat .arow.thinking .dots i').length") == 3
+        assert all(not m["mark"] for m in now["mine"]) and all(m["ground"] == "rgb(223, 222, 219)" for m in now["mine"]), now["mine"]
+        assert now["symbol"] == "#dim-symbol"
+        # the line under the chat stays
+        assert line(page)["state"] == "working"
+        chosen(page, "thinking")
+        # the answer lands: in the bubble's place, Cobalt for a moment, settling to Ink; its figures in the panel's grey
+        stand.rpc("agentchat", "chat_since", results=[{"entries": TALK[3:], "idle": True, "count": len(TALK), "status": {"working": False, "doing": None, "turn": None, "last": TURN, "session": {**SESSION, "turns": 1, "in": 10890, "out": 153}}, "ended": [TURN]}, {"entries": [], "idle": True, "count": len(TALK), "status": {"working": False, "doing": None, "turn": None, "last": TURN, "session": {**SESSION, "turns": 1, "in": 10890, "out": 153}}, "ended": [TURN]}])
+        page.wait_js("!document.querySelector('#chat .arow.thinking') && document.querySelectorAll('#chat .arow').length === 1", 6, "the answer in the bubble's place")
+        early = colours(page)["rows"][0]
+        page.pump(1.0)
+        settled = colours(page)
+        answer = settled["rows"][0]
+        assert answer["last"] and answer["mark"] == INK and answer["text"] == INK, answer
+        assert answer["fig"] and answer["fig"] == page.js("getComputedStyle(document.querySelector('#chat .call')).color") or answer["fig"] == "rgb(94, 94, 94)", answer
+        label = page.js("getComputedStyle(document.querySelector('#chat .arow .byl')).boxShadow")
+        assert "214, 214, 214" in label, f"the who-answered label's border is not the panel's grey: {label}"
+        assert page.js("getComputedStyle(document.querySelector('#chat .arow')).transitionDuration").startswith("0.6"), "no 0.6 s settle"
+        chosen(page, "answered")
+        page.click('#dock .panel[data-id="agent"] [data-act="max"]')
+        page.pump(0.5)
+        chosen(page, "maximised")
+    finally:
+        stand.says()
+        chrome.close_tab(page.ident)
+
+
+def test_the_chosen_look_earlier_answers_are_ink_and_reduced_motion_stands_still(chrome, stand):
+    long_talk = []
+    for k in range(6):
+        long_talk += [{**e, "n": k * 6 + e["n"], **({"turn": k + 1} if e["kind"] == "ai" else {})} for e in TALK]
+    status = {"working": False, "doing": None, "turn": None, "last": {**TURN, "n": 6}, "session": {**SESSION, "turns": 6}}
+    page = open_chat(chrome, stand, long_talk, status, [{**TURN, "n": k + 1} for k in range(6)])
+    try:
+        now = colours(page)
+        assert len(now["rows"]) == 6 and all(r["mark"] == INK and r["text"] == INK and not r["thinking"] for r in now["rows"]), now["rows"]
+        assert len(now["mine"]) == 6 and not any(m["mark"] for m in now["mine"])
+        page.js("document.getElementById('chat').scrollTop = 1e6")
+        page.pump(0.3)
+        chosen(page, "long-chat")
+    finally:
+        stand.says()
+        chrome.close_tab(page.ident)
+    # reduced motion: the squares stand still, nothing settles
+    page = open_chat(chrome, stand, TALK[:3], {"working": True, "doing": {"what": "thinking", "tool": None, "for_s": 1.0, "more": 0, "tools": []}, "turn": {"n": 1, "seconds": 1.0, "in": 0, "out": 0, "cached": 0, "model_calls": 0, "unknown_calls": 0, "tools": 0, "failed_tools": 0, "tools_in": 0, "tools_out": 0}, "last": None, "session": dict(SESSION)}, [], width=1024, height=720)
+    try:
+        page.call("Emulation.setEmulatedMedia", {"features": [{"name": "prefers-reduced-motion", "value": "reduce"}]})
+        page.wait_js("!!document.querySelector('#chat .arow.thinking')", 5)
+        page.pump(0.3)
+        calm = page.js("({dots: [...document.querySelectorAll('#chat .arow.thinking .dots i')].map(i => getComputedStyle(i).animationName), settle: getComputedStyle(document.querySelector('#chat .arow.thinking')).transitionDuration, what: document.querySelector('#chat .arow.thinking .what').textContent})")
+        assert calm["dots"] == ["none", "none", "none"] and calm["settle"] == "0s" and calm["what"] == "Thinking", calm
+        page.call("Emulation.setEmulatedMedia", {"features": []})
+        chosen(page, "narrow")
+    finally:
+        stand.says()
+        chrome.close_tab(page.ident)
+
+
+def test_the_chosen_look_running_a_tool_says_its_name(chrome, stand):
+    status = {"working": True, "doing": {"what": "arm", "tool": "go_home", "for_s": 2.0, "more": 0, "tools": ["go_home"]}, "turn": {"n": 1, "seconds": 3.0, "in": 100, "out": 10, "cached": 0, "model_calls": 1, "unknown_calls": 0, "tools": 1, "failed_tools": 0, "tools_in": 0, "tools_out": 0}, "last": None, "session": dict(SESSION)}
+    page = open_chat(chrome, stand, [{"n": 0, "kind": "human", "text": "Go home"}, {"n": 1, "kind": "call", "text": "go_home", "tool": "go_home", "args": {}}], status, [])
+    try:
+        page.wait_js("!!document.querySelector('#chat .arow.thinking')", 5)
+        assert page.js("document.querySelector('#chat .arow.thinking .what').textContent") == "Running go_home"
+    finally:
+        stand.says()
+        chrome.close_tab(page.ident)
+    # empty: no message yet
+    page = open_chat(chrome, stand, [], {"working": False, "doing": None, "turn": None, "last": None, "session": dict(SESSION)}, [])
+    try:
+        assert page.js("document.querySelectorAll('#chat > *').length") == 0
+        chosen(page, "empty")
+    finally:
+        stand.says()
+        chrome.close_tab(page.ident)
+
+
+def test_saved_poses_in_the_chat_going_to_a_pose_and_a_pose_saved_by_the_agent_in_the_panel(chrome, stand):
+    """The agent's saved-pose tools in the page: while go_to_saved_pose runs the bubble and the line say where it goes;
+    when the agent has saved a pose, the Poses panel reads the project again and shows it."""
+    talk = [{"n": 0, "kind": "human", "text": "Go over the bin"}, {"n": 1, "kind": "call", "text": "list_saved_poses", "tool": "list_saved_poses", "args": {}},
+            {"n": 2, "kind": "result", "text": "Saved poses of this project:\n- Over the bin: joints [0.1] rad", "tool": "list_saved_poses"},
+            {"n": 3, "kind": "call", "text": "go_to_saved_pose", "tool": "go_to_saved_pose", "args": {"name": "over the bin"}}]
+    working = {"working": True, "doing": {"what": "arm", "tool": "go_to_saved_pose", "for_s": 1.0, "more": 0, "tools": ["go_to_saved_pose"]},
+               "turn": {"n": 1, "seconds": 2.0, "in": 100, "out": 10, "cached": 0, "model_calls": 1, "unknown_calls": 0, "tools": 2, "failed_tools": 0, "tools_in": 0, "tools_out": 0}, "last": None, "session": dict(SESSION)}
+    page = open_chat(chrome, stand, talk, working, [])
+    try:
+        page.wait_js("!!document.querySelector('#chat .arow.thinking')", 5)
+        assert page.js("document.querySelector('#chat .arow.thinking .what').textContent") == "Going to ‘over the bin’"
+        assert line(page)["doing"].startswith("Going to ‘over the bin’"), line(page)
+        assert page.js("tulip.holder().who") == "agent"
+        # the agent saves a pose: the panel reads the project again and lists it
+        project = page.js("tulip.state().project")
+        stand_project = stand.data / "projects" / project / "project.json"
+        stored = json.loads(stand_project.read_text())
+        stored["poses"] = [*stored.get("poses", []), {"name": "Over the bin", "joints": [0.0] * 6, "joint_names": [f"arm/joint{i}" for i in range(1, 7)]}]
+        stand_project.write_text(json.dumps(stored))
+        assert not page.js("!!document.querySelector('#pose-list .prow2[data-pose=\"Over the bin\"]')")
+        saved = {"n": 4, "kind": "result", "text": "Saved the pose 'Over the bin'; it is in the Poses panel.", "tool": "save_current_pose"}
+        stand.rpc("agentchat", "chat_since", results=[{"entries": [saved], "idle": False, "count": 5, "status": working, "ended": []}, {"entries": [], "idle": False, "count": 5, "status": working, "ended": []}])
+        page.wait_js("!!document.querySelector('#pose-list .prow2[data-pose=\"Over the bin\"]')", 6, "the pose in the Poses panel")
+        # the panel refuses a name that is taken
+        if page.js("!!tulip.world() && Object.keys(tulip.live.joints).length > 0"):
+            page.js("window.__notes = []; const real = window.fetch; window.fetch = (u, i) => { if (/ui[/]notifications/.test(String(u))) { window.__notes.push(JSON.parse(i.body)); return Promise.resolve(new Response('{}')) } return real(u, i) }")
+            page.js("document.getElementById('pose-name').value = 'over the BIN'")
+            before = page.js("tulip.ctx.proj.poses.length")
+            page.js("document.getElementById('pose-form').requestSubmit()")
+            page.pump(0.3)
+            assert page.js("tulip.ctx.proj.poses.length") == before, "the panel saved a second pose under a name that is taken"
+            assert any("already saved" in n["body"] for n in page.js("window.__notes")), page.js("window.__notes")
+        # (the stand-in has no live joints: the panel's refusal is then checked in the live check of this story)
     finally:
         stand.says()
         chrome.close_tab(page.ident)

@@ -45,4 +45,4 @@ def test_the_server_keeps_what_the_cloud_answered_with_the_episode():
     api = (REPO / "server" / "api.py").read_text()
     assert 'item["cloud"] = {"upload_id": str(given["upload_id"])[:80]' in api and 'item.pop("cloud", None)' in api
     recs = (REPO / "frontend" / "recs.js").read_text()
-    assert "tulip.cloud.of(e.path, e.cloud)" in recs and "if (cs.state === 'done') tulip.cloud.view(e.path, e.cloud); else tulip.cloud.upload(e.path);" in recs
+    assert "tulip.cloud.of(e.path, e.cloud)" in recs and "cu.addEventListener('click', function () { tulip.cloud.view(e.path, e.cloud); });" in recs

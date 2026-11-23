@@ -163,9 +163,10 @@ def test_S3_real_variant_runs_on_the_mock_connection(page, dimos):
         page.goto(APP)
         page.wait_js("!!window.tulip && tulip.ready && tulip.world() && tulip.world().shown()", 120, "the arm")
         page.pump(1.5)
-        shown = page.js("({real: tulip.real, mode: document.getElementById('app').dataset.mode, what: document.getElementById('band-what').textContent, say: document.getElementById('band-say').textContent, toSim: !document.getElementById('to-sim').hidden, toReal: !document.getElementById('to-real').hidden, panels: [...document.querySelectorAll('#dock .panel')].map(p => p.dataset.id), objects: Object.keys(tulip.world().objs).filter(k => tulip.world().objs[k].visible), speeds: null})")
+        shown = page.js("({real: tulip.real, mode: document.getElementById('app').dataset.mode, what: document.getElementById('band-what').textContent, say: document.getElementById('band-say').textContent, toSim: !document.getElementById('to-sim').hidden, modes: [...document.querySelectorAll('#band .btn')].filter(b => !!b.offsetParent).map(b => b.textContent.trim()), panels: [...document.querySelectorAll('#dock .panel')].map(p => p.dataset.id), objects: Object.keys(tulip.world().objs).filter(k => tulip.world().objs[k].visible), speeds: null})")
         assert shown["real"] == "mock" and shown["mode"] == "real" and shown["what"] == "REAL" and "no arm is driven" in shown["say"], shown
-        assert shown["toSim"] and not shown["toReal"] and "cam0" not in shown["panels"] and shown["objects"] == [], shown
+        # the band says the mode and offers only the way back (the mode is chosen when a project is opened)
+        assert shown["toSim"] and shown["modes"] == ["Back to simulation"] and "cam0" not in shown["panels"] and shown["objects"] == [], shown
         page.shot(SHOTS / "real-mode-mock.png")
         point(page, "#band", 3.0, "REAL: here on DimOS's mock connection")
         # jog through DimOS's twist task; E-STOP stops a held key; Clear; gripper
@@ -295,9 +296,9 @@ def test_S7_camera_only_runs_the_real_camera_with_no_arm(page, dimos):
         assert serial_ports_held() == [], "a process of the camera-only run has a serial port open"
         page.wait_js("tulip.live.images[0] > 5", 60, "pictures from the real camera")
         page.pump(1.5)
-        shown = page.js("({real: tulip.real, only: tulip.cameraOnly, what: document.getElementById('band-what').textContent, say: document.getElementById('band-say').textContent, toSim: !document.getElementById('to-sim').hidden, toCam: !document.getElementById('to-cam').hidden, toReal: !document.getElementById('to-real').hidden, hw: document.getElementById('band-hw-txt').textContent, tele: document.getElementById('tele-note').hidden ? '' : document.getElementById('tele-note').textContent, panels: [...document.querySelectorAll('#dock .panel')].map(p => p.dataset.id), cam: document.querySelector('#dock .panel[data-id=\"cam0\"] .ph').title, sub: document.getElementById('view-sub').textContent, rig: tulip.world().views[0].rig.visible})")
+        shown = page.js("({real: tulip.real, only: tulip.cameraOnly, what: document.getElementById('band-what').textContent, say: document.getElementById('band-say').textContent, toSim: !document.getElementById('to-sim').hidden, modes: [...document.querySelectorAll('#band .btn')].filter(b => !!b.offsetParent).map(b => b.textContent.trim()), hw: document.getElementById('band-hw-txt').textContent, tele: document.getElementById('tele-note').hidden ? '' : document.getElementById('tele-note').textContent, panels: [...document.querySelectorAll('#dock .panel')].map(p => p.dataset.id), cam: document.querySelector('#dock .panel[data-id=\"cam0\"] .ph').title, sub: document.getElementById('view-sub').textContent, rig: tulip.world().views[0].rig.visible})")
         assert shown["only"] and shown["what"] == "CAMERA ONLY" and "no arm is connected" in shown["say"] and "OAK" in shown["say"], shown
-        assert "REAL" not in shown["what"] and shown["toSim"] and not shown["toCam"] and shown["toReal"], shown
+        assert "REAL" not in shown["what"] and shown["toSim"] and shown["modes"] == ["Back to simulation"], shown
         assert "only the drawn arm" in shown["tele"] and "cam0" in shown["panels"] and "OAK" in shown["cam"] and "(real)" in shown["cam"] and "no real arm" in shown["sub"], shown
         size = page.js("(() => { const c = document.getElementById('camcv0'); return [c.width, c.height] })()")
         assert size == [1280, 720], f"the camera panel draws {size}: not the OAK's picture"
@@ -396,7 +397,7 @@ def test_S7_camera_only_runs_the_real_camera_with_no_arm(page, dimos):
         wait_until(lambda: not dimos.active().get("running"), 60, "the camera-only run to stop")
 
 
-REACHABLE = """(() => { const ids = ['tab-new', 'tab-open', 'launch', 'setup-btn', 'pset-btn', 'mode-sim', 'mode-real', 'mode-cam', 'to-real', 'to-cam', 'to-sim'];
+REACHABLE = """(() => { const ids = ['tab-new', 'tab-open', 'launch', 'setup-btn', 'pset-btn', 'mode-sim', 'mode-real', 'mode-cam', 'to-sim'];
   const els = ids.map(i => document.getElementById(i)).concat([...document.querySelectorAll('#plist .prow')]).filter(Boolean);
   const seen = e => { if (e.closest('[inert]') || e.closest('[hidden]')) return false; const r = e.getBoundingClientRect(); if (!r.width || !r.height) return false;
     const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!top && (top === e || e.contains(top)); };

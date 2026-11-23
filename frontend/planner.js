@@ -385,9 +385,14 @@
     e.preventDefault(); if (!C.proj || !tulip.world()) return;
     var js = armJoints(); if (!js.name.length) return;
     var n = $('pose-name').value.trim() || 'Pose ' + (C.proj.poses.length + 1), t = tulip.world().tcpPose();
+    // a name is used once (as for the agent's save_current_pose): an existing pose is not overwritten from here
+    var k = function (s) { return String(s).toLowerCase().replace(/[\s_-]+/g, ' ').trim(); };
+    if (k(n) === 'home' || C.proj.poses.some(function (p) { return k(p.name) === k(n); })) { C.notify('Poses', 'A pose called \u2018' + n + '\u2019 is already saved. Delete it first, or choose another name.'); return; }
     C.proj.poses.push({ name: n, joints: js.position, joint_names: js.name, tip: { x: t.x, y: t.y, z: t.z, roll: t.roll, pitch: t.pitch, yaw: t.yaw } }); $('pose-name').value = ''; $('pose-name').blur();   // keys go back to teleop
     C.saveProject({ poses: C.proj.poses }); renderPoses();
   });
+  /* The project's poses, read again from the app's server (the agent saved one): the panel shows it at once. */
+  tulip.reloadPoses = function () { if (!C.proj) return Promise.resolve(); var id = C.proj.id; return tulip.api.get('projects/' + id).then(function (p) { if (C.proj && C.proj.id === id && p) { C.proj.poses = p.poses || []; renderPoses(); } }).catch(function () {}); };
   tulip.onProject = (tulip.onProject || []).concat([function () {
     pl.door = null; renderPoses();
     if (tulip.mods().planner) door('door_status').then(function (s) { pl.door = s; renderPoses(); }).catch(function () {});

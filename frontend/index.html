@@ -107,7 +107,10 @@ input::placeholder,textarea::placeholder{color:var(--faint)}
 .panel.min > :not(.ph){display:none}
 .panel.min .ph{border-bottom:0;cursor:pointer}
 .panel.min .ph:hover{background:var(--raise)}
-.hgap{flex:0 0 1px;background:var(--line)}
+/* every separator between stacked panels is the same 5 px .hs, in every column and layout; one beside a minimised
+   panel cannot be dragged */
+.hs.fixed{cursor:default}
+.hs.fixed:hover{background:var(--line)}
 .ph{display:flex;align-items:center;gap:6px;height:30px;padding:0 4px 0 9px;border-bottom:1px solid var(--line);cursor:grab;user-select:none;touch-action:none;flex:none}
 .ph .t{font-weight:500;white-space:nowrap;flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}   /* gives way last: the note beside it shrinks 1000 times faster */
 .ph .s[hidden]{display:none}
@@ -199,15 +202,38 @@ input::placeholder,textarea::placeholder{color:var(--faint)}
 
 /* agent */
 .chat{flex:1 1 0;min-height:0;overflow:auto;padding:10px 12px;display:flex;flex-direction:column;gap:8px;background:transparent}
-/* The chat's wallpaper: the Dimensional symbol as a quiet texture (assets/chat-wallpaper.svg: the supplied artwork, upright,
-   on a staggered grid of equal distances, at 5 % of ink). It is one tiled image on a layer behind the Agent panel's
-   parts, turned as a whole: every mark is turned by --wall-angle (clockwise), and at 30 degrees the grid is again a
-   regular staggered grid. --wall-step is the distance between two marks (the mark is 46 % of it, so it grows and
-   shrinks with it). Only the message area lets it through: every other part of the panel is solid, and so are the
-   bubbles and tool blocks. It stays in place while the messages move. */
-.panel[data-id="agent"]{--wall-angle:30deg;--wall-step:58px;overflow:hidden;isolation:isolate}
+/* The chat's wallpaper (the owner's choice of 2026-11-23 in dim-playground/chat-variations: C2's ground and pattern,
+   B0's tilt): the Dimensional symbol as a quiet texture on Bone (assets/chat-wallpaper.svg: the supplied artwork,
+   upright, on C2's staggered grid, Ink at 7 %). It is one tiled image on a layer behind the Agent panel's parts,
+   turned as a whole: every mark is turned by --wall-angle, clockwise. --wall-step is the distance between two marks
+   in a row (rows are 0.71875 of it apart, the mark is 0.4375 of it wide, so all grows and shrinks with it). Only the
+   message area lets it through: every other part of the panel is solid Paper, and so are the bubbles and tool
+   blocks. It stays in place while the messages move. */
+.panel[data-id="agent"]{--wall-angle:30deg;--wall-step:64px;--wall-ground:#F2F1EE;overflow:hidden;isolation:isolate}
 .panel[data-id="agent"]::before{content:"";position:absolute;left:-100%;top:-100%;width:300%;height:300%;z-index:0;pointer-events:none;
-  background:url(assets/chat-wallpaper.svg) 0 0 / var(--wall-step) calc(var(--wall-step) * 1.7320508) repeat;transform:rotate(var(--wall-angle))}
+  background:url(assets/chat-wallpaper.svg) 0 0 / var(--wall-step) calc(var(--wall-step) * 1.4375) repeat var(--wall-ground);transform:rotate(var(--wall-angle))}
+/* the person's own messages on Bone: C2's mix, Ink 9 % over the ground (Paper's grey would nearly vanish there) */
+.chat .msg.me{background:#DFDEDB}   /* color-mix(in srgb, #1A1A1A 9%, #F2F1EE), written out */
+/* The agent's answers carry its mark, the supplied Dimensional symbol in a small tile (C2's page: 26 px, the symbol
+   18 px wide). While it works a bubble on its side says what it is doing (T1: three small squares that take turns,
+   the action, the seconds), mark and words in Cobalt; when the answer lands mark and words settle to Ink in 0.6 s,
+   its secondary lines (time and tokens, the who-answered labels) in the panel's grey. The person's messages have no
+   mark. */
+.chat .arow{display:flex;gap:5px;align-items:flex-start;align-self:flex-start;max-width:90%;color:var(--ink)}
+.chat .arow .msg.ai{max-width:none;flex:0 1 auto;color:inherit}
+.chat .ava{flex:none;width:26px;height:26px;display:grid;place-items:center;background:var(--panel);box-shadow:inset 0 0 0 1px var(--line);color:inherit}
+.chat .ava .sym{display:block;width:18px;height:auto;aspect-ratio:154.909/64.8349;fill:currentColor}
+.chat .arow,.chat .arow .ava{transition:color .6s ease}
+.chat .arow.working,.chat .arow.working .ava{color:#1B3AFF;transition:none}
+.chat .arow .mfig{color:var(--muted)}
+.chat .tk{display:flex;align-items:center;gap:8px;white-space:nowrap;min-height:18px}
+.chat .tk .secs{font-size:12px;font-variant-numeric:tabular-nums}
+.chat .dots{display:inline-flex;gap:3px;flex:none}
+.chat .dots i{width:5px;height:5px;background:#1B3AFF;opacity:.22;animation:tdot 1.5s ease-in-out infinite}
+.chat .dots i:nth-child(2){animation-delay:.22s}
+.chat .dots i:nth-child(3){animation-delay:.44s}
+@keyframes tdot{0%,62%,100%{opacity:.22}31%{opacity:1}}
+@media (prefers-reduced-motion: reduce){.chat .dots i{animation:none;opacity:.6}.chat .dots i:first-child{opacity:1}.chat .arow,.chat .arow .ava{transition:none}}
 .panel[data-id="agent"] > *{position:relative;z-index:1}
 .panel[data-id="agent"] > :not(.chat){background-color:var(--panel)}
 .chat > *{flex:none}   /* a long conversation scrolls; it never squeezes a tool's answer to a line */
@@ -286,13 +312,28 @@ button.chip:hover{color:var(--ink);border-color:var(--faint)}
 .menu button:disabled{opacity:.4;cursor:not-allowed}
 .ib:disabled{opacity:.35;cursor:not-allowed}
 .ib.ok{color:var(--ok)}
-/* an uploaded episode's cloud mark that is a link: a step larger than the row's other icons, with the arrow of a link
-   that leads elsewhere at its top right, in the same green; the row keeps its height */
-.ib.linked{position:relative;width:30px;height:28px;margin:-2px 0;cursor:pointer}
-.ib.linked > svg:first-child{width:19px;height:19px}
-.ib.linked .ne{position:absolute;top:1px;right:0;width:8px;height:8px;stroke-width:1.5}
-.ib.linked:hover{background:color-mix(in srgb,var(--ok) 12%,transparent)}
-.ib.linked:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+/* The cloud in a recordings row (the design page cloud-flow-variations, U2's Upload button and U3 for the rest).
+   Cobalt, Verdant and Ember are the brand's own here, whatever the mode's accent. */
+.rrow{position:relative}
+.upbtn{display:inline-flex;align-items:center;justify-content:center;height:22px;padding:0 8px;margin-right:4px;border:1px solid var(--line);border-radius:0;background:var(--panel);color:var(--ink);font-size:12px;font-weight:500;line-height:1;white-space:nowrap;cursor:pointer;flex:none}
+.upbtn:hover{border-color:var(--ink)}
+.upbtn:disabled{opacity:.45;cursor:not-allowed;border-color:var(--line)}
+.upbtn:focus-visible,.ib.uplink:focus-visible,.ib.upbad:focus-visible{outline:2px solid #1B3AFF;outline-offset:1px}
+.ib.still{cursor:default}
+.uppct{min-width:34px;height:24px;display:grid;place-items:center end;padding-right:4px;font-size:12px;font-weight:600;color:#1B3AFF;font-variant-numeric:tabular-nums;flex:none}
+.ib.upbad{color:#F52C54}
+.ib.upbad:hover{color:#A2213C}
+.upline{position:absolute;left:0;right:0;bottom:-1px;height:2px;background:#C5D3FF;pointer-events:none;z-index:1}
+.upline i{display:block;height:100%;width:calc(var(--p, 0) * 1%);background:#1B3AFF;transition:width .25s linear}
+.rrow[data-cloud="uploading"],.rrow[data-cloud="uploading"]:hover{background:#F7FAFF}
+.rrow[data-cloud="uploading"]::before{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(90deg,rgba(27,58,255,0),rgba(27,58,255,.075),rgba(27,58,255,0)) -60% 0/38% 100% no-repeat;animation:upshimmer 3.4s linear infinite}
+@keyframes upshimmer{to{background-position:260% 0}}
+.rrow[data-cloud="failed"] .upline{background:#F6C9D2}
+.rrow[data-cloud="failed"] .upline i{background:#F52C54}
+.rrow.upjust::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:2px;background:#2ED956;animation:upsettle 1.8s ease-out forwards;z-index:1}
+@keyframes upsettle{0%,45%{opacity:1}100%{opacity:0}}
+.rrow > img,.rrow > .noimg,.rrow > div{position:relative}   /* above the shimmer */
+@media (prefers-reduced-motion: reduce){.rrow[data-cloud="uploading"]::before,.rrow.upjust::after{animation:none;display:none}.upline i{transition:none}}
 .menu form{display:flex;gap:4px;padding:4px}
 .menu form input{flex:1 1 0;min-width:0}
 
@@ -497,6 +538,11 @@ body{font-size:14px}
 .home .hback{display:flex;align-items:center;gap:16px;flex:none;padding:0 0 14px;border-bottom:1px solid var(--line)}
 .home .hback .btn svg{width:12px;height:12px;stroke:currentColor;fill:none;stroke-width:1.6}
 .home .hform{flex:1 1 0;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:12px 0 8px;display:flex;flex-direction:column;gap:12px}
+/* Focus rings need room. The form scrolls (so it clips at its edges) and so do the rows of arm and camera cards
+   (sideways): a field or card at an edge lost the side of its ring that stood outside it. Both get room for a ring
+   (2px + 1px offset) inside them, given back by a negative margin, so nothing moves. */
+.home .hform{padding-left:4px;padding-right:4px;margin-left:-4px;margin-right:-4px}
+.home .hform .arms{padding:4px;margin:-4px}
 .home .hnew footer{flex:none;display:flex;gap:10px;align-items:center;justify-content:space-between;padding:14px 0 0;border-top:1px solid var(--line)}
 @media (max-width:760px){
   .home{padding:0}
@@ -567,6 +613,10 @@ body{padding:0}
 .viewbox canvas{object-fit:contain}
 /* how the project sees: the detector (one of DimOS's) and the words it is asked for */
 .dtcs{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:7px;overflow:hidden}
+/* the project's two looking jobs in its settings */
+#pset-seeing{display:flex;flex-direction:column;gap:16px}
+.jobsel{width:100%}
+.jobwhy{margin:6px 0 0;font-size:12px;color:var(--muted)}
 .dtc{display:grid;grid-template-columns:14px minmax(0,1fr);column-gap:10px;row-gap:2px;padding:9px 11px;text-align:left;border-top:1px solid var(--line);background:var(--panel);align-items:baseline}
 .dtc:first-child{border-top:0}
 .dtc:hover{background:var(--raise)}
@@ -668,6 +718,8 @@ details.adv .in{display:flex;flex-direction:column;gap:14px;padding-top:12px}
 </style>
 </head>
 <body>
+<!-- the agent's mark in the chat: the supplied Dimensional symbol (assets/dimensional-symbol.svg), its shapes as supplied -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><symbol id="dim-symbol" viewBox="0 0 154.909 64.8349"><path d="M0 0H32.4174C50.3211 0 64.8349 14.5138 64.8349 32.4174C64.8349 50.3211 50.3211 64.8349 32.4174 64.8349H0V0Z"/><rect x="68.6562" width="37.0485" height="64.8349"/><rect x="109.176" width="20.8398" height="64.8349"/><rect x="133.488" width="9.26212" height="64.8349"/><rect x="146.227" width="4.63106" height="64.8349"/><rect x="154.33" width="0.578883" height="64.8349"/></symbol></svg>
 <div class="wrap">
 <div class="app" id="app" data-mode="sim">
   <div class="top">
@@ -695,8 +747,8 @@ details.adv .in{display:flex;flex-direction:column;gap:14px;padding-top:12px}
     <span class="sp" id="band-sp"></span>
     <span class="bmode" id="band-mode" title="Where this project runs">SIMULATION</span>
     <span class="bhw" id="band-hw"><i></i><span id="band-hw-txt">Seeed B601-DM plugged in</span></span>
-    <button class="btn" id="to-cam" hidden title="The real camera of this project, no arm is driven">Camera only</button>
-    <button class="btn" id="to-real">Run on real hardware…</button>
+    <!-- the mode is chosen when a project is opened (Simulation, Real hardware, Camera only): the band only says it.
+         Its one button is the way back from the real arm or the real camera to the simulated bench. -->
     <button class="btn" id="to-sim" hidden>Back to simulation</button>
   </div>
   <div class="dock" id="dock"></div>
@@ -876,7 +928,7 @@ details.adv .in{display:flex;flex-direction:column;gap:14px;padding-top:12px}
           <div class="fl"><label for="pkey">Agent API key <span>optional</span></label><input type="password" id="pkey" placeholder="Paste a key, or add it later" autocomplete="off"></div>
           <!-- the one setting that used to sit under "Advanced": which of DimOS's detectors finds things in the picture.
                A plain field, always in sight; the project's settings show what was measured for each. -->
-          <div class="fl"><label for="np-det">Detector <span>finds things in the picture</span></label><select id="np-det"></select></div>
+          <div class="fl"><label for="np-det">Finds with <span>the things on the list</span></label><select id="np-det"></select></div>
         </div>
         <div class="fl"><span class="lab"><span>Arm</span></span><div class="arms" id="arms" role="radiogroup" aria-label="Arm"><div class="arm skel" aria-hidden="true"><div class="pvw"><div class="skbox"></div></div><div class="i"><span class="n skline">&nbsp;</span><span class="d skline short">&nbsp;</span></div></div><div class="arm skel" aria-hidden="true"><div class="pvw"><div class="skbox"></div></div><div class="i"><span class="n skline">&nbsp;</span><span class="d skline short">&nbsp;</span></div></div><div class="arm skel" aria-hidden="true"><div class="pvw"><div class="skbox"></div></div><div class="i"><span class="n skline">&nbsp;</span><span class="d skline short">&nbsp;</span></div></div></div></div>
         <div class="fl"><span class="lab"><span>Cameras</span><span id="cam-hint"></span></span><div class="arms" id="cams"><div class="arm skel" aria-hidden="true"><div class="pvw"><div class="skbox"></div></div><div class="i"><span class="n skline">&nbsp;</span><span class="d skline short">&nbsp;</span></div></div><div class="arm add skel" aria-hidden="true"></div></div></div>

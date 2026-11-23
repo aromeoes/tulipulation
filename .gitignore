@@ -4,6 +4,8 @@ __pycache__/
 *.pyc
 *.egg-info/
 recordings/
+# the screenshots of the recordings panel are docs, not recordings
+!docs/screens/recordings/
 logs/
 .state/
 tests/out/

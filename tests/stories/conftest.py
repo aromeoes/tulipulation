@@ -472,7 +472,7 @@ def _story_of_the_check(request):
 
 
 #: The agent's tools that move the arm or the gripper (the same list the chat's status line and the prompt use).
-MOVING_TOOLS = ("go_home", "go_init", "move_to_joints", "move_to_pose", "pick_object", "place_at", "open_gripper", "close_gripper", "set_gripper")
+MOVING_TOOLS = ("go_home", "go_init", "move_to_joints", "move_to_pose", "go_to_saved_pose", "pick_object", "place_at", "open_gripper", "close_gripper", "set_gripper")
 
 
 def commanded(dimos: Dimos, timeout: float = 1.5) -> dict[str, float]:

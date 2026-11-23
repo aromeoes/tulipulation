@@ -2,20 +2,20 @@
 """Make the chat's wallpaper tile from the supplied Dimensional symbol.   tools/wallpaper.py
 
 frontend/assets/chat-wallpaper.svg holds the symbol's own shapes (copied as they are from
-frontend/assets/dimensional-symbol.svg), twice, on a staggered grid of equal distances (each mark has six
-neighbours at the same distance), scaled evenly, upright, at 5 % of ink. The page tiles it and turns the whole
-layer (frontend/index.html, --wall-angle and --wall-step): a grid of equal distances is again a staggered grid of
-equal distances when it is turned by 30 degrees, so every mark is turned and the pattern stays regular.
+frontend/assets/dimensional-symbol.svg), twice, on the staggered grid of C2 in dim-playground/chat-variations
+(the owner's choice of 2026-11-23: a step of 64 across, rows 46 apart, the mark 28 wide, Ink at 7 % on Bone),
+scaled evenly and upright. The page tiles it and turns the whole layer (frontend/index.html, --wall-angle and
+--wall-step), so that every mark is turned the same way, 30 degrees clockwise, as on the wallpaper before it.
 Run it again if the artwork changes."""
 
 from pathlib import Path
 import re
 
 ASSETS = Path(__file__).resolve().parents[1] / "frontend" / "assets"
-#: The tile in its own units: one step wide (the distance between two marks), two rows high.
-STEP, ROW = 100.0, 100.0 * 3 ** 0.5 / 2
+#: The tile in its own units: one step wide (the distance between two marks in a row), two rows high (C2's grid).
+STEP, ROW = 64.0, 46.0
 #: The mark's width as a share of the step (the rest is clear space), and its tone.
-MARK, INK, SHARE = 0.46, "#1A1A1A", 0.05
+MARK, INK, SHARE = 28.0 / 64.0, "#1A1A1A", 0.07
 
 
 def tile() -> str:

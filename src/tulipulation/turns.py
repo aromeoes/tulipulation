@@ -23,7 +23,7 @@ import time
 from typing import Any
 
 #: Tools that move the arm: while one runs the agent is waiting for the arm, not for a model.
-MOVES = ("go_home", "go_init", "move_to_joints", "move_to_pose", "pick_object", "place_at", "open_gripper", "close_gripper", "set_gripper")
+MOVES = ("go_home", "go_init", "move_to_joints", "move_to_pose", "go_to_saved_pose", "pick_object", "place_at", "open_gripper", "close_gripper", "set_gripper")
 #: What a tool that called a model itself says about that call, at the end of its answer.
 TOOL_TOKENS = re.compile(r"\[tokens in=(\d+) out=(\d+)\]")
 #: DimOS's Agent says "idle" on one stream and its replies on another: the word can overtake the last reply. A reply
