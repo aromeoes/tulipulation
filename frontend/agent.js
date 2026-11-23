@@ -5,7 +5,34 @@
   'use strict';
   var tulip = window.tulip, C = tulip.ctx, $ = C.$, el = C.el, api = tulip.api, rpc = tulip.rpc;
   var seen = 0, timer = 0, run = 0, calls = [];
-  function say(who, text, extra) { var m = el('div', who === 'call' || who === 'result' ? 'call' : 'msg ' + who, text); if (who === 'result') m.classList.add('res'); if (extra) for (var k in extra) m.dataset[k] = extra[k]; $('chat').appendChild(m); $('chat').scrollTop = 1e6; return m; }
+  var MARK = '<svg class="sym" viewBox="0 0 154.909 64.8349" aria-hidden="true"><use href="#dim-symbol"/></svg>';
+  /* The agent's side: its mark in a small tile beside the bubble. `working`: Cobalt, the turn still running. */
+  function agentRow(m, working) { var row = el('div', 'arow' + (working ? ' working' : '')), ava = el('span', 'ava'); ava.innerHTML = MARK; row.appendChild(ava); row.appendChild(m); return row; }
+  function say(who, text, extra) {
+    var m = el('div', who === 'call' || who === 'result' ? 'call' : 'msg ' + who, text); if (who === 'result') m.classList.add('res'); if (extra) for (var k in extra) m.dataset[k] = extra[k];
+    var thinking = $('chat').querySelector('.arow.thinking');
+    if (who === 'ai') {
+      // an answer lands while the agent was seen working: it takes the thinking bubble's place in Cobalt and settles to
+      // Ink; an earlier answer (a reload, another page's turn) is Ink at once
+      var row = agentRow(m, !!thinking); $('chat').insertBefore(row, thinking); if (thinking) { thinking.remove(); requestAnimationFrame(function () { requestAnimationFrame(function () { row.classList.remove('working'); }); }); }
+    } else $('chat').insertBefore(m, thinking);   // while it thinks, the bubble stays the last thing in the chat
+    $('chat').scrollTop = 1e6; return m;
+  }
+  /* While the agent works: a bubble on its side where the answer will appear (T1 of chat-variations: three small
+     squares that take turns, what it is doing, the running seconds), in Cobalt. Gone when the turn ends. */
+  var CAMERA_TOOLS = ['detect', 'describe_picture', 'scan_objects', 'seen_things', 'object_positions', 'scan_scene'];
+  function drawThinking() {
+    var st = status, chat = $('chat'), row = chat.querySelector('.arow.thinking');
+    if (!(st && st.working && st.doing) || chat.hidden) { if (row) row.remove(); return; }
+    if (!row) {
+      var m = el('div', 'msg ai'), tk = el('div', 'tk'); tk.innerHTML = '<span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>';
+      tk.appendChild(el('span', 'what')); tk.appendChild(el('span', 'secs')); m.appendChild(tk);
+      row = agentRow(m, true); row.classList.add('thinking'); row.setAttribute('role', 'status'); chat.appendChild(row); chat.scrollTop = 1e6;
+    }
+    var d = st.doing, since = (performance.now() - statusAt) / 1000;
+    var what = d.what === 'thinking' ? 'Thinking' : CAMERA_TOOLS.indexOf(d.tool) >= 0 ? 'Looking with the camera' : 'Running ' + d.tool;
+    row.querySelector('.what').textContent = what; row.querySelector('.secs').textContent = clock(d.for_s + since); row.dataset.tool = d.tool || '';
+  }
   function setBusy(b) {
     C.agentBusy = b; $('agent-state').textContent = b ? 'working' : 'idle'; $('say-in').placeholder = b ? 'The agent is working…' : 'Ask or tell the robot';
     if (tulip.drawHold) tulip.drawHold();   // who has the arm: one answer for the page (app.js)
@@ -49,6 +76,7 @@
   }
   function turnSay(t) { return t.seconds.toFixed(1) + ' s · ' + tokens(t) + ' tokens · ' + t.tools + (t.tools === 1 ? ' tool call' : ' tool calls') + (t.failed_tools ? ' (' + t.failed_tools + ' failed)' : ''); }
   function drawLine() {
+    drawThinking();
     var line = $('agent-line'), st = status;
     if (!st || !tulip.mods().agent) { line.hidden = true; return; }
     line.hidden = false;
