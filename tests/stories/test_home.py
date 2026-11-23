@@ -280,7 +280,7 @@ def test_the_new_project_form_opens_from_the_action_and_has_a_way_back(chrome, s
         # what used to sit under "Advanced" is one setting now, the detector: a plain field of the form, in sight, with
         # DimOS's default chosen; nothing in the form is folded away
         det = page.js("(() => { const s = document.getElementById('np-det'), r = s.getBoundingClientRect(), f = document.querySelector('#setup .hform').getBoundingClientRect(); return {label: document.querySelector('label[for=np-det]').firstChild.textContent.trim(), options: [...s.options].map(o => o.textContent), value: s.value, inside: r.top >= f.top && r.bottom <= f.bottom, folded: document.querySelectorAll('#pane-new details').length, same_row: Math.abs(r.top - document.getElementById('pkey').getBoundingClientRect().top) < 2} })()")
-        assert det["label"] == "Detector" and len(det["options"]) == 3 and "(DimOS default)" in det["options"][0] and det["value"] == "owlv2" and det["inside"] and det["folded"] == 0 and det["same_row"], det
+        assert det["label"] == "Finds with" and det["options"][0] == "OWLv2 + YOLOE (DimOS default)" and len(det["options"]) == 3 and "(DimOS default)" in det["options"][0] and det["value"] == "owlv2" and det["inside"] and det["folded"] == 0 and det["same_row"], det
         page.shot(SHOTS / "home-new-project.png")
         page.click("#tab-open")
         page.wait_js("document.getElementById('pane-new').hidden && !document.getElementById('pane-open').hidden && document.querySelectorAll('#plist .prow').length === 3", 5, "the list again")

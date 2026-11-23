@@ -610,6 +610,10 @@ body{padding:0}
 .viewbox canvas{object-fit:contain}
 /* how the project sees: the detector (one of DimOS's) and the words it is asked for */
 .dtcs{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:7px;overflow:hidden}
+/* the project's two looking jobs in its settings */
+#pset-seeing{display:flex;flex-direction:column;gap:16px}
+.jobsel{width:100%}
+.jobwhy{margin:6px 0 0;font-size:12px;color:var(--muted)}
 .dtc{display:grid;grid-template-columns:14px minmax(0,1fr);column-gap:10px;row-gap:2px;padding:9px 11px;text-align:left;border-top:1px solid var(--line);background:var(--panel);align-items:baseline}
 .dtc:first-child{border-top:0}
 .dtc:hover{background:var(--raise)}
@@ -921,7 +925,7 @@ details.adv .in{display:flex;flex-direction:column;gap:14px;padding-top:12px}
           <div class="fl"><label for="pkey">Agent API key <span>optional</span></label><input type="password" id="pkey" placeholder="Paste a key, or add it later" autocomplete="off"></div>
           <!-- the one setting that used to sit under "Advanced": which of DimOS's detectors finds things in the picture.
                A plain field, always in sight; the project's settings show what was measured for each. -->
-          <div class="fl"><label for="np-det">Detector <span>finds things in the picture</span></label><select id="np-det"></select></div>
+          <div class="fl"><label for="np-det">Finds with <span>the things on the list</span></label><select id="np-det"></select></div>
         </div>
         <div class="fl"><span class="lab"><span>Arm</span></span><div class="arms" id="arms" role="radiogroup" aria-label="Arm"><div class="arm skel" aria-hidden="true"><div class="pvw"><div class="skbox"></div></div><div class="i"><span class="n skline">&nbsp;</span><span class="d skline short">&nbsp;</span></div></div><div class="arm skel" aria-hidden="true"><div class="pvw"><div class="skbox"></div></div><div class="i"><span class="n skline">&nbsp;</span><span class="d skline short">&nbsp;</span></div></div><div class="arm skel" aria-hidden="true"><div class="pvw"><div class="skbox"></div></div><div class="i"><span class="n skline">&nbsp;</span><span class="d skline short">&nbsp;</span></div></div></div></div>
         <div class="fl"><span class="lab"><span>Cameras</span><span id="cam-hint"></span></span><div class="arms" id="cams"><div class="arm skel" aria-hidden="true"><div class="pvw"><div class="skbox"></div></div><div class="i"><span class="n skline">&nbsp;</span><span class="d skline short">&nbsp;</span></div></div><div class="arm add skel" aria-hidden="true"></div></div></div>

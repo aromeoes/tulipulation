@@ -476,21 +476,46 @@
      in the New project form ("Advanced") and in Project settings. Changing it restarts the project: DimOS's scene
      registration loads its detector when it starts. The list of things to look for is not here: it belongs to the
      running project (the Perception panel), and changing it restarts nothing. */
-  function seeingForm(host, value, changed) {
-    var cur = { detector: value.detector };
+  /* The names of the models, as the chat labels who answered (src/tulipulation/answered.py reads them from the models
+     that run; test_settings_names.py keeps this table and that code in step). A detector runs with a segmenter that
+     outlines what it found: DimOS's "yolo" masks are its YOLO-E box segmenter, and the YOLO-E detector makes its own
+     masks. On real hardware a project on DimOS's default runs DimOS's real-hardware default. */
+  var MODEL = { owlv2: 'OWLv2', moondream: 'Moondream', yoloe: 'YOLOE', yolo: 'YOLOE', edgetam: 'EdgeTAM' };
+  var RUNS = { owlv2: ['owlv2', 'yolo'], moondream: ['moondream', 'yolo'], yoloe: ['yoloe', 'none'] }, REAL_DEFAULT = ['moondream', 'edgetam'];
+  function findsWith(detector, real) {
+    var d = DETECTORS.filter(function (x) { return x.id === detector; })[0], pair = real && d && d.default ? REAL_DEFAULT : RUNS[detector] || [detector, 'none'];
+    return MODEL[pair[0]] + (pair[1] === 'none' || (pair[0] === 'yoloe' && pair[1] === 'yolo') ? '' : ' + ' + MODEL[pair[1]]);
+  }
+  /* The free description of the picture: the local model (DimOS's Moondream, or the project's own when it is the
+     detector), DimOS's VLM agent model through the project's OpenAI key as the fallback. */
+  var DESCRIBERS_SAY = { local: 'Moondream', openai: 'gpt-4o' };
+  function describesWith(how) {
+    return how === 'local' ? DESCRIBERS_SAY.local + ' (local), nothing else' : how === 'openai' ? DESCRIBERS_SAY.openai + ' (through the project\'s OpenAI key)' : DESCRIBERS_SAY.local + ' (local), ' + DESCRIBERS_SAY.openai + ' if it is not available';
+  }
+  /* A project's two looking jobs, named as the chat names them: what describes the picture in free words, and what finds
+     the things on the list. `real`: the project runs on real hardware or in Camera only. */
+  function seeingForm(host, value, changed, real) {
+    var cur = { detector: value.detector, describe_with: value.describe_with || 'auto' };
     host.textContent = '';
-    var f1 = el('div', 'fl'), lab1 = el('span', 'lab'); lab1.appendChild(el('span', '', 'Detector')); lab1.appendChild(el('span', '', 'finds things in the camera picture')); f1.appendChild(lab1);
-    var list = el('div', 'dtcs'); list.setAttribute('role', 'radiogroup'); list.setAttribute('aria-label', 'Detector'); f1.appendChild(list);
+    var f0 = el('div', 'fl job'), lab0 = el('span', 'lab'); lab0.appendChild(el('span', '', 'Describes with')); lab0.appendChild(el('span', '', 'what the camera shows, in free words')); f0.appendChild(lab0);
+    var pick = el('select', 'jobsel'); pick.id = host.id + '-desc'; pick.setAttribute('aria-label', 'Describes with');
+    ['auto', 'local', 'openai'].forEach(function (how) { var o = el('option', '', describesWith(how)); o.value = how; pick.appendChild(o); });
+    pick.value = cur.describe_with; pick.addEventListener('change', function () { cur.describe_with = pick.value; changed(); }); f0.appendChild(pick);
+    var f1 = el('div', 'fl job'), lab1 = el('span', 'lab'); lab1.appendChild(el('span', '', 'Finds with')); lab1.appendChild(el('span', '', 'the things on the list, in the camera picture')); f1.appendChild(lab1);
+    var list = el('div', 'dtcs'); list.setAttribute('role', 'radiogroup'); list.setAttribute('aria-label', 'Finds with'); f1.appendChild(list);
     DETECTORS.forEach(function (d) {
       var b = el('button', 'dtc'); b.type = 'button'; b.setAttribute('role', 'radio'); b.dataset.detector = d.id;
-      b.appendChild(el('span', 'dot')); var n = el('span', 'n', d.name); if (d.default) n.appendChild(el('small', '', 'DimOS default')); b.appendChild(n);
-      b.appendChild(el('span', 'w', d.what)); b.appendChild(el('span', 'c', d.cost));
+      b.appendChild(el('span', 'dot')); var n = el('span', 'n', findsWith(d.id, real)); if (d.default) n.appendChild(el('small', '', real ? 'DimOS default on real hardware' : 'DimOS default')); b.appendChild(n);
+      // on real hardware the default is DimOS's real-hardware setting: the words and figures measured for the simulated one do not apply
+      var realDefault = real && d.default;
+      b.appendChild(el('span', 'w', realDefault ? 'DimOS\'s own setting for real hardware (its real-arm blueprints use it). Finds things by their names, then outlines them.' : d.what)); b.appendChild(el('span', 'c', realDefault ? 'Not measured on this bench' : d.cost));
       b.addEventListener('click', function () { cur.detector = d.id; mark(); changed(); });
       list.appendChild(b);
     });
+    f1.appendChild(el('p', 'jobwhy', 'The model loads when the project starts, so changing it restarts the project.'));
     function mark() { Array.prototype.forEach.call(list.children, function (b) { b.setAttribute('aria-checked', String(b.dataset.detector === cur.detector)); }); }
-    host.appendChild(f1); mark();
-    return { value: function () { return { detector: cur.detector }; } };
+    host.appendChild(f0); host.appendChild(f1); mark();
+    return { value: function () { return { detector: cur.detector, describe_with: cur.describe_with }; } };
   }
   /* What the running project looks for. No list is written in the page or the server: in simulation it is the words of
      the things on the simulated bench (asked of the run: the simulator module's scene_things), less what the user took
@@ -530,32 +555,33 @@
     if (tulip.real || !mods.sim) { (tulip.onLookFor || []).forEach(function (f) { f(lookFor()); }); return Promise.resolve(); }
     return rpc('sim', 'scene_things').then(function (r) { sceneThings = r || { things: {}, words: [] }; }).catch(function () { sceneThings = { things: {}, words: [] }; }).then(function () { (tulip.onLookFor || []).forEach(function (f) { f(lookFor()); }); });
   }
-  function sameSeeing(a, b) { return a.detector === b.detector; }
+  function sameSeeing(a, b) { return a.detector === b.detector && (a.describe_with || 'auto') === (b.describe_with || 'auto'); }
   function defaultSeeing() { var d = DETECTORS.filter(function (x) { return x.default; })[0] || DETECTORS[0] || { id: '' }; return { detector: d.id }; }
   var npSeeing = null;
   // the form's detector: a plain field (the project's settings show what was measured for each of them)
   function newSeeing() {
     var sel = $('np-det'); sel.textContent = '';
-    DETECTORS.forEach(function (d) { var o = el('option', '', d.name + (d.default ? ' (DimOS default)' : '')); o.value = d.id; o.title = d.what + ' ' + d.cost; sel.appendChild(o); });
+    DETECTORS.forEach(function (d) { var o = el('option', '', findsWith(d.id, false) + (d.default ? ' (DimOS default)' : '')); o.value = d.id; o.title = d.what + ' ' + d.cost; sel.appendChild(o); });
     sel.value = defaultSeeing().detector;
     npSeeing = { value: function () { return { detector: sel.value || defaultSeeing().detector }; } };
   }
   var psetForm = null;
   function openSettings() {
-    if (!proj) return; var was = { detector: proj.perception.detector };
+    if (!proj) return; var was = { detector: proj.perception.detector, describe_with: proj.perception.describe_with || 'auto' };
     $('pset-note').textContent = '';
+    // the agent reads both when the project starts: either change restarts it
     psetForm = seeingForm($('pset-seeing'), was, function () {
       var now = psetForm.value(), same = sameSeeing(now, was); $('pset-yes').disabled = same;
       var d = DETECTORS.filter(function (x) { return x.id === now.detector; })[0];
       $('pset-note').textContent = same ? '' : now.detector !== was.detector && d && /Watch/.test(d.cost) && proj.watch ? 'Watch is on in this project: the two do not fit on 8 GB.' : 'The project restarts to take this.';
-    });
+    }, !!tulip.real);
     $('pset-yes').disabled = true; psetForm.was = was; $('pset').hidden = false;
   }
   $('pset-btn').addEventListener('click', openSettings);
   $('pset-no').addEventListener('click', function () { $('pset').hidden = true; }); $('pset-x').addEventListener('click', function () { $('pset').hidden = true; });
   $('pset-yes').addEventListener('click', function () {
     var now = psetForm.value(); $('pset').hidden = true;
-    saveProject({ perception: now }).then(function (p) { if (p && p.perception) proj.perception = p.perception; else proj.perception.detector = now.detector; tulip.relaunch(); });
+    saveProject({ perception: now }).then(function (p) { if (p && p.perception) proj.perception = p.perception; else { proj.perception.detector = now.detector; proj.perception.describe_with = now.describe_with; } tulip.relaunch(); });
   });
 
   $('launch').addEventListener('click', function () {
@@ -1344,7 +1370,7 @@
      ("Moondream", "gpt-4o"), or the perception module with the models it ran ("Perception module · OWLv2 + YOLOE").
      The words come from the run's own results (src/tulipulation/answered.py); with none, only the kind is said. */
   function byLabel(by, kind) { var b = el('span', 'byl', by || (kind === 'description' ? 'No description' : 'Perception module')); b.dataset.kind = kind || ''; b.dataset.named = by ? '1' : ''; return b; }
-  var tulip = window.tulip = { ready: false, live: live, rpc: rpc, api: api, byLabel: byLabel, holder: function () { return holder(); }, drawHold: function () { return drawHold(); }, activeTasks: function () { return { active: activeTasks.slice(), kinds: taskKind }; }, seeing: function () { return proj ? proj.perception : null; }, lookFor: lookFor, setLookFor: setLookFor, sceneThings: function () { return sceneThings; }, detectors: function () { return DETECTORS; }, openSettings: function () { openSettings(); }, band: function () { band(); }, http: http, GW: GW, mods: function () { return mods; }, state: function () { return { project: proj && proj.id, launched: launched, estop: estop, replay: !!replay, recording: !!recording, task: tasks[cur] && tasks[cur].name, layout: layout, max: maxId }; }, world: function () { return world3; },
+  var tulip = window.tulip = { ready: false, live: live, rpc: rpc, api: api, byLabel: byLabel, findsWith: findsWith, describesWith: describesWith, holder: function () { return holder(); }, drawHold: function () { return drawHold(); }, activeTasks: function () { return { active: activeTasks.slice(), kinds: taskKind }; }, seeing: function () { return proj ? proj.perception : null; }, lookFor: lookFor, setLookFor: setLookFor, sceneThings: function () { return sceneThings; }, detectors: function () { return DETECTORS; }, openSettings: function () { openSettings(); }, band: function () { band(); }, http: http, GW: GW, mods: function () { return mods; }, state: function () { return { project: proj && proj.id, launched: launched, estop: estop, replay: !!replay, recording: !!recording, task: tasks[cur] && tasks[cur].name, layout: layout, max: maxId }; }, world: function () { return world3; },
     ctx: { $: $, el: el, fmt: fmt, slug: slug, mb: mb, wait: wait, ICON: ICON, openMenu: openMenu, closeMenu: closeMenu, item: item, notify: notify, band: band, blocked: blocked, saveProject: saveProject, busReady: busReady, renderTask: renderTask,
       get proj() { return proj; }, get tasks() { return tasks; }, get cur() { return cur; }, get estop() { return estop; }, get launched() { return launched; },
       get replay() { return replay; }, set replay(v) { replay = v; }, get recording() { return recording; }, set recording(v) { recording = v; }, get agentBusy() { return agentBusy; }, set agentBusy(v) { var was = agentBusy; agentBusy = !!v; if (agentBusy && !was) yieldKeys(); if (agentBusy !== was) drawHold(); }   /* the agent took the arm: keys that were held stop sending and turn amber (said once, when it starts: the chat sets this at every poll) */ } };
