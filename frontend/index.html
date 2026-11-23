@@ -286,13 +286,28 @@ button.chip:hover{color:var(--ink);border-color:var(--faint)}
 .menu button:disabled{opacity:.4;cursor:not-allowed}
 .ib:disabled{opacity:.35;cursor:not-allowed}
 .ib.ok{color:var(--ok)}
-/* an uploaded episode's cloud mark that is a link: a step larger than the row's other icons, with the arrow of a link
-   that leads elsewhere at its top right, in the same green; the row keeps its height */
-.ib.linked{position:relative;width:30px;height:28px;margin:-2px 0;cursor:pointer}
-.ib.linked > svg:first-child{width:19px;height:19px}
-.ib.linked .ne{position:absolute;top:1px;right:0;width:8px;height:8px;stroke-width:1.5}
-.ib.linked:hover{background:color-mix(in srgb,var(--ok) 12%,transparent)}
-.ib.linked:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+/* The cloud in a recordings row (the design page cloud-flow-variations, U2's Upload button and U3 for the rest).
+   Cobalt, Verdant and Ember are the brand's own here, whatever the mode's accent. */
+.rrow{position:relative}
+.upbtn{display:inline-flex;align-items:center;justify-content:center;height:22px;padding:0 8px;margin-right:4px;border:1px solid var(--line);border-radius:0;background:var(--panel);color:var(--ink);font-size:12px;font-weight:500;line-height:1;white-space:nowrap;cursor:pointer;flex:none}
+.upbtn:hover{border-color:var(--ink)}
+.upbtn:disabled{opacity:.45;cursor:not-allowed;border-color:var(--line)}
+.upbtn:focus-visible,.ib.uplink:focus-visible,.ib.upbad:focus-visible{outline:2px solid #1B3AFF;outline-offset:1px}
+.ib.still{cursor:default}
+.uppct{min-width:34px;height:24px;display:grid;place-items:center end;padding-right:4px;font-size:12px;font-weight:600;color:#1B3AFF;font-variant-numeric:tabular-nums;flex:none}
+.ib.upbad{color:#F52C54}
+.ib.upbad:hover{color:#A2213C}
+.upline{position:absolute;left:0;right:0;bottom:-1px;height:2px;background:#C5D3FF;pointer-events:none;z-index:1}
+.upline i{display:block;height:100%;width:calc(var(--p, 0) * 1%);background:#1B3AFF;transition:width .25s linear}
+.rrow[data-cloud="uploading"],.rrow[data-cloud="uploading"]:hover{background:#F7FAFF}
+.rrow[data-cloud="uploading"]::before{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(90deg,rgba(27,58,255,0),rgba(27,58,255,.075),rgba(27,58,255,0)) -60% 0/38% 100% no-repeat;animation:upshimmer 3.4s linear infinite}
+@keyframes upshimmer{to{background-position:260% 0}}
+.rrow[data-cloud="failed"] .upline{background:#F6C9D2}
+.rrow[data-cloud="failed"] .upline i{background:#F52C54}
+.rrow.upjust::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:2px;background:#2ED956;animation:upsettle 1.8s ease-out forwards;z-index:1}
+@keyframes upsettle{0%,45%{opacity:1}100%{opacity:0}}
+.rrow > img,.rrow > .noimg,.rrow > div{position:relative}   /* above the shimmer */
+@media (prefers-reduced-motion: reduce){.rrow[data-cloud="uploading"]::before,.rrow.upjust::after{animation:none;display:none}.upline i{transition:none}}
 .menu form{display:flex;gap:4px;padding:4px}
 .menu form input{flex:1 1 0;min-width:0}
 

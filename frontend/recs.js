@@ -5,6 +5,11 @@
   'use strict';
   var tulip = window.tulip, C = tulip.ctx, $ = C.$, el = C.el, api = tulip.api, rpc = tulip.rpc;
   var episodes = [], dir = '', recTimer = 0, pending = null, kept = {};
+  // the cloud slot's own icons (the design page's): a cloud that waits, the arrow of a link that leads elsewhere, retry
+  var CLOUD = 'M4.6 12.5h6.9a2.9 2.9 0 0 0 .4-5.8 4 4 0 0 0-7.7 1.1 2.4 2.4 0 0 0 .4 4.7z';
+  function svg(ds) { return '<svg viewBox="0 0 16 16" aria-hidden="true">' + ds.map(function (d) { return '<path d="' + d + '"/>'; }).join('') + '</svg>'; }
+  var UP = { wait: svg([CLOUD, 'M6.1 9.7h.01M8 9.7h.01M9.9 9.7h.01']), ne: svg(['M5 11l6-6', 'M6.4 5H11v4.6']), retry: svg(['M12.4 8a4.4 4.4 0 1 1-1.3-3.1', 'M12.5 2.9v2.3h-2.3']) };
+  var lastPct = {}, lastState = {};
   function taskOf(id) { return (C.tasks || []).find(function (t) { return t.id === id; }); }
   function curTask() { return C.tasks[C.cur]; }
   function countFor(taskId) { return episodes.filter(function (e) { return e.task_id === taskId; }).length; }
@@ -113,19 +118,47 @@
       var cs = tulip.cloud ? tulip.cloud.of(e.path, e.cloud) : { state: 'none' }, signed = !!(tulip.cloud && tulip.cloud.signedIn());
       // what the cloud answered for this upload is kept with the episode (once): the mark and its link survive a reload and a rename
       if (cs.state === 'done' && cs.uploadId && !(e.cloud && e.cloud.upload_id === cs.uploadId) && !kept[e.id + cs.uploadId]) { kept[e.id + cs.uploadId] = true; api.put('projects/' + C.proj.id + '/episodes/' + e.id, { cloud: { upload_id: cs.uploadId, console: cs.page, uploaded_at: cs.at } }).then(function (saved) { e.cloud = saved.cloud; }).catch(function () { delete kept[e.id + cs.uploadId]; }); }
-      if (cs.state === 'uploading') meta.textContent += ' · uploading ' + Math.round(cs.progress * 100) + '%';
+      /* The cloud, in the row (the owner's choice of 2026-11-23 from cloud-flow-variations: the written Upload button
+         of U2, everything else from U3). Not uploaded: a small "Upload" button. Queued: an empty track along the row's
+         bottom edge. Uploading: a Cobalt line growing along that edge under a slow shimmer, the percent where the
+         button was. Uploaded: the line flashes Verdant once; at rest a plain grey arrow that opens this recording in
+         the console. Failed: the line stops in Ember where it failed, the reason in the row, retry where the button
+         was. Signed out: the same button, off, with the reason in its tooltip. */
+      var pct = Math.round((cs.progress || 0) * 100);
+      if (cs.state === 'uploading') meta.textContent += ' · uploading';
       else if (cs.state === 'queued') meta.textContent += ' · waiting to upload';
-      else if (cs.state === 'done') meta.textContent += ' · in cloud'; else if (cs.state === 'failed') meta.textContent += ' · upload failed';
+      else if (cs.state === 'done') meta.textContent += ' · in cloud'; else if (cs.state === 'failed') meta.textContent += ' · upload failed' + (cs.progress ? ' at ' + pct + '%' : '');
       if (cs.state === 'failed' || (cs.state === 'queued' && cs.waiting)) {   // the reason, in the list itself
-        var why = el('div', 'note upwhy', cs.state === 'failed' ? 'Upload failed: ' + cs.error + '. Press the cloud button to try again.' : 'Waiting: ' + cs.waiting + '.'); why.dataset.cloud = cs.state; mid.appendChild(why);
+        var why = el('div', 'note upwhy', cs.state === 'failed' ? 'Upload failed: ' + cs.error + '.' : 'Waiting: ' + cs.waiting + '.'); why.dataset.cloud = cs.state; mid.appendChild(why);
       }
-      var acts = el('div', 'acts'), cu = el('button', 'ib' + (cs.state === 'done' ? ' ok' : '')); cu.innerHTML = cs.state === 'done' ? C.ICON.done : C.ICON.up; cu.dataset.act = 'upload'; cu.dataset.cloud = cs.state;
-      // uploaded: the green mark is a link to this recording in the console (a new tab); it needs no sign-in here
-      cu.disabled = cs.state === 'done' ? !cs.link : (!signed || !e.exists || cs.state === 'queued' || cs.state === 'uploading');
-      // a mark that is a link looks like one: a step larger, with the small arrow of a link that leads elsewhere
-      if (cs.state === 'done' && cs.link) { cu.dataset.link = cs.link; cu.dataset.exact = cs.exact ? '1' : ''; cu.classList.add('linked'); cu.setAttribute('role', 'link'); cu.insertAdjacentHTML('beforeend', '<svg class="ne" viewBox="0 0 8 8" aria-hidden="true"><path d="M2.2 5.8L5.8 2.2M3 2.2h2.8V5"/></svg>'); }
-      cu.title = cs.state === 'done' ? tulip.cloud.says(cs) : cs.state === 'failed' ? 'Upload failed: ' + cs.error + '. Press to try again' : signed ? 'Upload to Dimensional Cloud' : 'Sign in to Dimensional Cloud to upload';
-      cu.setAttribute('aria-label', cu.title + ': ' + e.name); cu.addEventListener('click', function () { if (cs.state === 'done') tulip.cloud.view(e.path, e.cloud); else tulip.cloud.upload(e.path); }); acts.appendChild(cu);
+      row.dataset.cloud = cs.state; row.dataset.cloudKey = cloudKey(cs, signed);
+      if (cs.state === 'queued' || cs.state === 'uploading' || cs.state === 'failed') {
+        var line = el('i', 'upline'), fill = el('i', ''); line.setAttribute('aria-hidden', 'true'); line.appendChild(fill); row.appendChild(line);
+        // the line grows from where it was at the last look, not from nothing, when the row is drawn again
+        var from = cs.state === 'queued' ? 0 : lastPct[e.path] != null && cs.state === 'uploading' ? lastPct[e.path] : pct;
+        row.style.setProperty('--p', from); if (from !== pct) requestAnimationFrame(function () { row.style.setProperty('--p', pct); });
+      }
+      if (cs.state === 'uploading') lastPct[e.path] = pct;
+      // it has just arrived in the cloud (this page saw it uploading): the line's one flash
+      if (cs.state === 'done' && (lastState[e.path] === 'uploading' || lastState[e.path] === 'queued')) { row.classList.add('upjust'); row.addEventListener('animationend', function () { row.classList.remove('upjust'); }); delete lastPct[e.path]; }
+      lastState[e.path] = cs.state;
+      var acts = el('div', 'acts'), cu;
+      if (cs.state === 'uploading') { cu = el('span', 'uppct'); cu.appendChild(el('span', '', pct + '%')); cu.title = 'Uploading to Dimensional Cloud'; cu.setAttribute('role', 'status'); }
+      else if (cs.state === 'queued') { cu = el('span', 'ib still'); cu.innerHTML = UP.wait; cu.title = 'Waiting to upload'; }
+      else if (cs.state === 'done') {
+        // a plain arrow: the link to this recording in the console (a new tab); it needs no sign-in here
+        cu = el('button', 'ib uplink'); cu.innerHTML = UP.ne; cu.disabled = !cs.link; cu.title = tulip.cloud.says(cs);
+        if (cs.link) { cu.dataset.link = cs.link; cu.dataset.exact = cs.exact ? '1' : ''; cu.setAttribute('role', 'link'); }
+        cu.addEventListener('click', function () { tulip.cloud.view(e.path, e.cloud); });
+      } else if (cs.state === 'failed') {
+        cu = el('button', 'ib upbad'); cu.innerHTML = UP.retry; cu.disabled = !signed || !e.exists; cu.title = signed ? 'Try the upload again' : 'Sign in to Dimensional Cloud to try again';
+        cu.addEventListener('click', function () { tulip.cloud.upload(e.path); });
+      } else {
+        cu = el('button', 'upbtn', 'Upload'); cu.disabled = !signed || !e.exists;
+        cu.title = !e.exists ? 'The episode\'s file is missing' : signed ? 'Upload to Dimensional Cloud' : 'Sign in to Dimensional Cloud to upload';
+        cu.addEventListener('click', function () { tulip.cloud.upload(e.path); });
+      }
+      cu.dataset.act = 'upload'; cu.dataset.cloud = cs.state; cu.setAttribute('aria-label', cu.title + ': ' + e.name); acts.appendChild(cu);
       var pl = el('button', 'ib'); pl.innerHTML = C.ICON.play; pl.dataset.act = 'replay'; pl.disabled = !e.exists; pl.setAttribute('aria-label', 'Replay ' + e.name); pl.addEventListener('click', function () { startReplay(e); }); acts.appendChild(pl);
       var mo = el('button', 'ib'); mo.innerHTML = C.ICON.more; mo.dataset.act = 'more'; mo.setAttribute('aria-label', 'More for ' + e.name);
       mo.addEventListener('click', function () {
@@ -264,6 +297,22 @@
   }
   setInterval(watchSession, 3000);
   tulip.saveEpisode = save;
+  /* The cloud's state changed (cloud.js asks every second while something uploads). Rows whose state is the same are
+     left as they are: only the line and the percent of an upload in progress move. Any other change draws the list. */
+  /* Everything of the cloud a row shows except an upload's progress: when it is the same, the row stays as it is. */
+  function cloudKey(cs, signed) { return [cs.state, cs.waiting || '', cs.error || '', cs.link || '', signed ? 1 : 0].join('|'); }
+  function renderCloud() {
+    var rowsNow = document.querySelectorAll('#rlist .rrow[data-episode]'), same = rowsNow.length > 0, moving = [];
+    Array.prototype.forEach.call(rowsNow, function (row) {
+      var e = episodes.filter(function (x) { return x.id === row.dataset.episode; })[0]; if (!e) { same = false; return; }
+      var cs = tulip.cloud.of(e.path, e.cloud);
+      if (cloudKey(cs, tulip.cloud.signedIn()) !== row.dataset.cloudKey) same = false;
+      else if (cs.state === 'uploading') moving.push([row, e, Math.round((cs.progress || 0) * 100)]);
+    });
+    if (!same) return render();
+    moving.forEach(function (m) { m[0].style.setProperty('--p', m[2]); lastPct[m[1].path] = m[2]; var t = m[0].querySelector('.uppct span'); if (t) t.textContent = m[2] + '%'; });
+  }
+  tulip.renderCloud = renderCloud;
   tulip.renderRecs = render; tulip.loadEpisodes = load; tulip.episodes = function () { return episodes; };
   tulip.onProject = (tulip.onProject || []).concat([function () { if (rp) stopReplay(); if (C.recording) endRecording(); load(); }]);
 })();

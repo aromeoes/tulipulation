@@ -43,7 +43,7 @@
     $('cloud-btn').textContent = on ? 'Dimensional Cloud: ' + (who(a) || 'signed in') : inProgress() ? 'Signing in to Dimensional Cloud…' : 'Sign in to Dimensional Cloud';
     $('cloud-btn').dataset.state = on ? 'in' : 'out';
     $('save-up').disabled = !on; $('save-up').title = on ? '' : 'Sign in to Dimensional Cloud to upload';
-    if (tulip.renderRecs) tulip.renderRecs();
+    if (tulip.renderCloud) tulip.renderCloud(); else if (tulip.renderRecs) tulip.renderRecs();
   }
   /** The gateway's reason for a failed upload, as one plain sentence without a trailing full stop. */
   function plain(text) { text = String(text || 'the upload failed').replace(/\s+/g, ' ').trim(); if (text.length > 220) text = text.slice(0, 217) + '…'; return text.replace(/[.\s]+$/, ''); }
@@ -62,8 +62,8 @@
      longer lists the file (it remembers uploads by path, and a renamed episode has another path). */
   cloud.of = function (path, kept) {
     var up = cloud.uploads.filter(function (u) { return u.path === path; }).pop(), was = cloud.byPath[path];
-    if (up && (up.state === 'queued' || up.state === 'uploading')) return { state: up.state, id: up.id, progress: up.bytesTotal ? up.bytesDone / up.bytesTotal : 0, waiting: up.state === 'queued' ? plain(up.error) : '' };
-    if (up && up.state === 'failed') return { state: 'failed', id: up.id, error: plain(up.error) };
+    if (up && (up.state === 'queued' || up.state === 'uploading')) return { state: up.state, id: up.id, progress: up.bytesTotal ? up.bytesDone / up.bytesTotal : 0, waiting: up.state === 'queued' && up.error ? plain(up.error) : '' };
+    if (up && up.state === 'failed') return { state: 'failed', id: up.id, error: plain(up.error), progress: up.bytesTotal ? up.bytesDone / up.bytesTotal : 0 };
     if (was && !was.changed) return done(was.link, was.uploadId, was.uploadedAt);
     if (cloud.refused && cloud.refused.path === path && !(up && up.state === 'done')) return { state: 'failed', error: cloud.refused.error };
     if (up && up.state === 'done') return done(up.link, up.uploadId, up.finishedAt);

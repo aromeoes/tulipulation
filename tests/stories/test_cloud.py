@@ -123,6 +123,8 @@ def test_C2_upload_only_when_signed_in(page, dimos):
     row = f'.rrow[data-episode="{episodes[0]["id"]}"] [data-act="upload"]'
     out = {"loggedIn": False, "email": None, "login": {"state": "idle", "url": None, "urlComplete": None, "code": None, "expiresAt": None, "email": None, "error": None}}
     freeze(page, out)
+    # signed out: the written Upload button, off, the reason in its tooltip (the owner's choice: U2's button, U3 for the rest)
+    assert page.js(f"document.querySelector({json.dumps(row)}).textContent.trim()") == "Upload"
     assert page.js(f"document.querySelector({json.dumps(row)}).disabled") and "Sign in" in page.js(f"document.querySelector({json.dumps(row)}).title")
     assert page.js("document.getElementById('save-up').disabled")
     point(page, row, 3.0, "signed out: upload is off")
@@ -154,16 +156,18 @@ def test_C2_upload_only_when_signed_in(page, dimos):
     freeze(page, signed)
     freeze(page, signed, uploads=[{"id": "u1", "path": path, "state": "uploading", "bytesDone": 30, "bytesTotal": 120}])
     meta = page.js(f"document.querySelector('.rrow[data-episode=\"{episodes[0]['id']}\"] .meta').textContent")
-    assert "uploading 25%" in meta and page.js(f"document.querySelector({json.dumps(row)}).disabled")
+    # uploading: the state in the facts line, the percent where the button was, a line along the row's bottom edge
+    assert "uploading" in meta and page.js(f"document.querySelector({json.dumps(row)}).textContent") == "25%"
+    assert page.js(f"!!document.querySelector('.rrow[data-episode=\"{episodes[0]['id']}\"] .upline')")
     page.shot(SCREENS / "cloud-uploading.png")
     point(page, f'.rrow[data-episode="{episodes[0]["id"]}"] .meta', 3.0, "progress")
     # a failed upload says why in the list itself, in plain words, and the button tries the same upload again
     reason = "Dimensional cloud answered 400: kind must be one of: recording video pointcloud log blob"
     freeze(page, signed, uploads=[{"id": "u7", "path": path, "state": "failed", "error": reason + ".", "errorCode": "http"}])
     why = page.js(f"(() => {{ const w = document.querySelector('.rrow[data-episode=\"{episodes[0]['id']}\"] .upwhy'); return w && w.textContent }})()")
-    assert why == f"Upload failed: {reason}. Press the cloud button to try again.", why
+    assert why == f"Upload failed: {reason}.", why
     assert "upload failed" in page.js(f"document.querySelector('.rrow[data-episode=\"{episodes[0]['id']}\"] .meta').textContent")
-    assert not page.js(f"document.querySelector({json.dumps(row)}).disabled")
+    assert not page.js(f"document.querySelector({json.dumps(row)}).disabled") and page.js(f"document.querySelector({json.dumps(row)}).title") == "Try the upload again"
     page.shot(SCREENS / "cloud-failed.png")
     point(page, f'.rrow[data-episode="{episodes[0]["id"]}"] .upwhy', 3.5, "why it failed, and how to try again")
     page.js("""(() => { const real = window.fetch; window.__uploads = []; window.__realFetch = real;
@@ -209,17 +213,15 @@ def test_C3_view_in_cloud(page, dimos):
     mark = f'.rrow[data-episode="{episode["id"]}"] [data-act="upload"]'
     shown = page.js(f"(() => {{ const b = document.querySelector('{mark}'); return {{cloud: b.dataset.cloud, link: b.dataset.link, exact: b.dataset.exact, title: b.title, off: b.disabled}} }})()")
     assert shown == {"cloud": "done", "link": exact, "exact": "1", "title": "In Dimensional Cloud: opens this recording in the console", "off": False}, shown
-    # it looks like a link: a step larger than the row's other icons, with a small arrow at its top right, in the same
-    # green; the row keeps its height; it takes the keyboard's focus
-    looks = page.js(f"(() => {{ const b = document.querySelector('{mark}'), row = b.closest('.rrow'), play = row.querySelector('[data-act=replay]'), icon = b.querySelector('svg'), ne = b.querySelector('.ne'); const r = e => e.getBoundingClientRect(); b.focus(); return {{icon: r(icon).width, other: r(play.querySelector('svg')).width, arrow: !!ne, arrow_top_right: !!ne && r(ne).right >= r(icon).right - 1 && r(ne).top <= r(icon).top + 3, same_green: !!ne && getComputedStyle(ne).stroke === getComputedStyle(icon).stroke, row: Math.round(r(row).height), focus: document.activeElement === b, role: b.getAttribute('role'), click: [Math.round(r(b).width), Math.round(r(b).height)]}} }})()")
-    assert looks["icon"] >= looks["other"] + 3 and looks["arrow"] and looks["arrow_top_right"] and looks["same_green"] and looks["focus"] and looks["role"] == "link" and min(looks["click"]) >= 26, looks
+    # at rest it is a plain grey arrow in the button's place, no green; it takes the keyboard's focus; the row keeps its height
+    looks = page.js(f"(() => {{ const b = document.querySelector('{mark}'), row = b.closest('.rrow'), play = row.querySelector('[data-act=replay]'); b.focus(); return {{colour: getComputedStyle(b).color, grey: getComputedStyle(play).color, focus: document.activeElement === b, role: b.getAttribute('role'), row: Math.round(row.getBoundingClientRect().height), text: b.textContent.trim()}} }})()")
+    assert looks["colour"] == looks["grey"] and looks["focus"] and looks["role"] == "link" and looks["text"] == "", looks
     assert abs(row_before - looks["row"]) <= 1, f"the row is {looks['row']} px high with the link and was {row_before} px without"
-    assert page.js("document.querySelectorAll('#rlist .rrow [data-act=upload]:not(.linked) .ne').length") == 0, "a mark that is not a link carries the arrow"
     box = page.rect(mark)
     page.shot(SCREENS / "recordings" / "cloud-link-stand-in.png")
     point(page, mark, 3.0, "in the cloud: the mark opens this recording in the console")
     page.click(mark)
-    assert page.js("window.__opened") == [exact], "the green mark did not open this recording"
+    assert page.js("window.__opened") == [exact], "the arrow did not open this recording"
     page.click(more)
     assert not page.js("document.querySelector('.menu [data-menu=view]').disabled")
     page.shot(SCREENS / "cloud-view.png")
@@ -245,7 +247,7 @@ def test_C3_view_in_cloud(page, dimos):
 
 def test_C3_the_mark_of_an_episode_that_really_is_in_the_cloud_opens_that_recording(page, dimos):
     """With the cloud's real answer, nothing put into the page: an episode that was uploaded from this machine (DimOS's
-    gateway remembers it by its file) carries the green link mark, and the mark opens the console's address of that
+    gateway remembers it by its file) carries the arrow that is its link, and the arrow opens the console's address of that
     recording, built from the id the cloud gave that upload. Nothing is uploaded by the check, and the console's page
     is not opened (the address is what is checked; the owner confirmed on 2026-11-22 that it opens the recording)."""
     import re
@@ -267,15 +269,15 @@ def test_C3_the_mark_of_an_episode_that_really_is_in_the_cloud_opens_that_record
     page.wait_js(f"(() => {{ const b = document.querySelector('{mark}'); return !!b && b.dataset.cloud === 'done' }})()", 30, "the uploaded episode's mark")
     page.js(f"document.querySelector('{mark}').scrollIntoView({{block: 'center'}})")
     page.pump(0.5)
-    shown = page.js(f"(() => {{ const b = document.querySelector('{mark}'); return {{link: b.dataset.link, exact: b.dataset.exact, title: b.title, linked: b.classList.contains('linked'), arrow: !!b.querySelector('.ne'), off: b.disabled, role: b.getAttribute('role')}} }})()")
+    shown = page.js(f"(() => {{ const b = document.querySelector('{mark}'), play = b.closest('.rrow').querySelector('[data-act=replay]'); return {{link: b.dataset.link, exact: b.dataset.exact, title: b.title, grey: getComputedStyle(b).color === getComputedStyle(play).color, arrow: !!b.querySelector('svg') && !b.textContent.trim(), off: b.disabled, role: b.getAttribute('role')}} }})()")
     want = f"https://console.dimensional.org/console/data?open={entry['uploadId']}"
-    assert shown == {"link": want, "exact": "1", "title": "In Dimensional Cloud: opens this recording in the console", "linked": True, "arrow": True, "off": False, "role": "link"}, shown
+    assert shown == {"link": want, "exact": "1", "title": "In Dimensional Cloud: opens this recording in the console", "grey": True, "arrow": True, "off": False, "role": "link"}, shown
     assert re.fullmatch(r"[0-9a-f]{32}", entry["uploadId"]), entry["uploadId"]
     page.js("window.__opened = []; window.open = (u) => { window.__opened.push(u); return null }")
     story("C3")
     point(page, mark, 4.0, "in the cloud: a link to this recording")
     page.click(mark)
-    assert page.js("window.__opened") == [want], "the green mark did not open this recording"
+    assert page.js("window.__opened") == [want], "the arrow did not open this recording"
     # the id is kept with the episode
     wait_until(lambda: (next(e for e in api("GET", f"projects/{project['id']}/episodes")["episodes"] if e["id"] == episode["id"]).get("cloud") or {}).get("upload_id") == entry["uploadId"], 8, "the upload's id kept with the episode")
     # a close look at the mark, for the stories page
