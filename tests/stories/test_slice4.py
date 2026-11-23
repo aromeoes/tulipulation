@@ -145,10 +145,14 @@ def test_P1_P3_P2_P5_create_leave_reopen(page, dimos):
     # P2: Open project lists it with its arm, cameras, tasks and episode count
     page.wait_js(f"!!document.querySelector('[data-project=\"{project['id']}\"]')", 20)
     row = page.js(f"document.querySelector('[data-project=\"{project['id']}\"]').textContent")
+    more = page.js(f"document.querySelector('[data-project=\"{project['id']}\"]').title")
     page.shot(SCREENS / "open-project.png")
-    point(page, f'[data-project="{project["id"]}"]', 3.0, "arm, cameras, tasks, episodes")
-    for part in (name, "Seeed B601-DM", "OAK-D S2, RealSense D435i", "2 tasks", "0 episodes"):
+    point(page, f'[data-project="{project["id"]}"]', 3.0, "arm, cameras, last used, last run")
+    # the row: its name, arm, cameras, when it was last used and how it last ran; its tasks and episodes in its tooltip
+    for part in (name, "Seeed B601-DM", "OAK-D S2, RealSense D435i", "simulation"):
         assert part in row, f"{part!r} missing from the project row: {row}"
+    for part in ("2 tasks", "0 episodes"):
+        assert part in more, f"{part!r} missing from the project row's tooltip: {more}"
     # opening it restores them
     page.pump(2.0)
     page.click(f'[data-project="{project["id"]}"]')
@@ -284,7 +288,7 @@ def test_S5_same_bench_other_arm(page, dimos, arm):
     moves = {}
     for key, axis, sign in (("a", 1, 1), ("d", 1, -1), ("e", 2, -1), ("q", 2, 1)):
         t0 = page.js("tulip.live.tcp")
-        page.key_hold(key, 1.5)
+        page.key_hold(key, 2.2)     # the simulated B601 picks up speed slowly (0.2 rad/s joints): long enough for a centimetre from any pose
         page.pump(0.6)
         t1 = page.js("tulip.live.tcp")
         delta = [t1[k] - t0[k] for k in "xyz"]

@@ -29,7 +29,7 @@ import screencast  # noqa: E402
 #: kind: "auto" (pass / fail by its checks), "qa" (built, the owner tests it by hand), "partly", "not built"
 PLAN: dict[str, tuple[list[str], str, str, str]] = {
     "P1": (["test_P1_P3_P2_P5"], "B601", "A project is created from the form (name, task, arm, two cameras) and opens under its name.", "auto"),
-    "P2": (["test_P1_P3_P2_P5"], "B601", "Open project lists the project with its arm, cameras, tasks and episodes; opening it brings back its tasks and poses.", "auto"),
+    "P2": (["test_P1_P3_P2_P5"], "B601", "Open project lists the project with its arm, its cameras, when it was last used and how it last ran (its tasks and episodes are in the row's tooltip); opening it brings back its tasks and poses.", "auto"),
     "P3": (["test_P1_P3_P2_P5"], "B601", "Clicking the project name asks first; Stay keeps the project running, Leave stops it.", "auto"),
     "P4": (["test_P4_starting", "test_P4_a_failure", "test_P4_a_launch"], "B601, xArm7", "Every launch shows only the project being started: its name, arm and mode, the current step with the seconds, and the launch's own log, over the blurred workbench, with one Cancel; nothing that opens or creates a project can be reached meanwhile. Cancel stops the launch and returns to the projects. A project that cannot start says why, with the log and a way back.", "auto"),
     "P5": (["test_P1_P3_P2_P5"], "B601", "The key field is skipped at creation; the Agent panel then says a key is missing and offers the field (adding a key there is not clicked by the check).", "auto"),
