@@ -740,8 +740,8 @@ details.adv .in{display:flex;flex-direction:column;gap:14px;padding-top:12px}
     <span class="sp" id="band-sp"></span>
     <span class="bmode" id="band-mode" title="Where this project runs">SIMULATION</span>
     <span class="bhw" id="band-hw"><i></i><span id="band-hw-txt">Seeed B601-DM plugged in</span></span>
-    <button class="btn" id="to-cam" hidden title="The real camera of this project, no arm is driven">Camera only</button>
-    <button class="btn" id="to-real">Run on real hardware…</button>
+    <!-- the mode is chosen when a project is opened (Simulation, Real hardware, Camera only): the band only says it.
+         Its one button is the way back from the real arm or the real camera to the simulated bench. -->
     <button class="btn" id="to-sim" hidden>Back to simulation</button>
   </div>
   <div class="dock" id="dock"></div>

@@ -609,8 +609,7 @@
     $('setup-name').textContent = p.name;
     var can = p.arm === 'b601';   // the arms this version runs on real hardware (DimOS's stock connection for the B601-DM)
     // "plugged in", not "connected": in simulation and in Camera only the real arm is not used, whatever is on the USB port
-    $('band-hw-txt').textContent = a.found ? a.name + ' plugged in' : 'No real ' + a.name + ' plugged in'; $('band-hw').title = a.found ? (tulip.real === 'real' ? 'This project is driving the real arm.' : 'The real arm is plugged into this computer. It is not used in this mode.') : 'The real arm is not plugged into this computer.'; $('band-hw').classList.toggle('none', !a.found); $('to-real').disabled = !can || !a.found;
-    $('to-real').title = !can ? 'This version runs only the Seeed B601-DM on real hardware' : a.found ? 'Run this project on the real arm' : 'No real ' + a.name + ' is plugged in';
+    $('band-hw-txt').textContent = a.found ? a.name + ' plugged in' : 'No real ' + a.name + ' plugged in'; $('band-hw').title = a.found ? (tulip.real === 'real' ? 'This project is driving the real arm.' : 'The real arm is plugged into this computer. It is not used in this mode.') : 'The real arm is not plugged into this computer.'; $('band-hw').classList.toggle('none', !a.found);
     for (var i = 0; i < 4; i++) { var on = i < p.cameras.length; removePanel('cam' + i); if (on) { camHead(i, camOf(p.cameras[i].type).name, mode ? 'real' : 'simulated'); P['cam' + i].dataset.title = camTitle(i); } }
     if (!layout.length) layout.push({ w: null, items: [] });
     p.cameras.forEach(function (c, i) { layout[0].items.splice(i, 0, { id: 'cam' + i, f: 0.8 }); });
@@ -634,9 +633,6 @@
     function step() { var f = Math.min(1, (performance.now() - t0) / 1500); $('hold-fill').style.width = (f * 100) + '%'; if (f >= 1) { reset(); $('sheet').hidden = true; goReal(); return; } raf = requestAnimationFrame(step); }
     var asked = null;
     askReal = function (p) { asked = p; reset(); $('stay').textContent = launched ? 'Stay in simulation' : 'Not now'; $('sheet').hidden = false; $('stay').focus(); };
-    $('to-real').addEventListener('click', function () { if (!proj || $('to-real').disabled) return; askReal(proj.whole || proj); });
-    // from simulation to camera only: the simulated project is stopped by the launch itself; nothing real can move
-    $('to-cam').addEventListener('click', function () { if (!proj || tulip.real) return; var p = proj.whole || proj; launched = false; stopLive(); tulip.ready = false; smooth.reset('Starting ' + p.name + ' with the real camera…'); startLaunch(p, { real: 'camera' }); });
     $('hold').addEventListener('pointerdown', function (e) { e.preventDefault(); t0 = performance.now(); raf = requestAnimationFrame(step); });
     ['pointerup', 'pointerleave', 'pointercancel'].forEach(function (n) { $('hold').addEventListener(n, reset); });
     $('stay').addEventListener('click', function () { reset(); $('sheet').hidden = true; if (!launched && !proj) { $('setup').hidden = false; tab('open'); } });
@@ -652,7 +648,8 @@
   $('setup-btn').addEventListener('click', function () {
     if (!proj) return;
     $('leave-h').textContent = 'Leave ' + proj.name + '?';
-    $('leave-say').textContent = tulip.real === 'real' ? 'The real arm is connected. Leaving stops the project: DimOS switches the motors off and the arm DROPS from where it is (it has no brakes). Bring it to rest first: Home folds it.' : 'Its blueprint stops and the arm holds. Saved recordings stay in the project.' + (recording ? ' The episode you are recording now is discarded.' : '');
+    // the owner's words (2026-11-23); an episode being recorded is still said, because closing throws it away
+    $('leave-say').textContent = 'By closing the project you are ending the blueprint. Make sure the arm is in its resting position.' + (recording ? ' The episode you are recording now is discarded.' : '');
     $('leave').hidden = false; $('leave-no').focus();
   });
   $('leave-no').addEventListener('click', function () { $('leave').hidden = true; delete $('leave').dataset.then; $('leave-yes').textContent = 'Leave project'; });
@@ -1332,8 +1329,7 @@
     $('band-mode').textContent = tulip.cameraOnly ? 'CAMERA ONLY' : tulip.real ? 'REAL' : 'SIMULATION';
     $('rp').hidden = !replay; $('rcb').hidden = !rec || estop; $('band-sp').hidden = !!replay || (rec && !estop); $('band-mode').hidden = !busy;   // the band names the mode at all times: as its label, or as this tag beside another state
      var noArm = !tulip.real || tulip.cameraOnly;   // simulation or camera only: the way to the real arm is offered
-     $('band-hw').hidden = busy || !noArm; $('to-real').hidden = busy || !noArm; $('to-sim').hidden = busy || !tulip.real;
-     $('to-cam').hidden = busy || !!tulip.real || !proj || !camFor(proj.whole || proj);
+     $('band-hw').hidden = busy || !noArm; $('to-sim').hidden = busy || !tulip.real;   // the mode is chosen at opening; the band keeps only the way back
     for (var ti = 0; ti < 4; ti++) $('camtag' + ti).hidden = !replay;
     $('view-sub').textContent = replay ? 'recorded joint states' : tulip.real === 'real' ? "the real arm's joint states" : tulip.cameraOnly ? 'stand-in arm: no real arm is connected' : tulip.real ? 'mock joint states' : 'MuJoCo state';
     // this step of the real variant has no recorder in the run
