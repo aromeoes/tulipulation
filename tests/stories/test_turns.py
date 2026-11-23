@@ -114,3 +114,15 @@ def test_the_arm_a_failed_tool_a_second_message_and_a_restart():
     t.reply(82.0, None, [(None, "go_home")])
     t.tool_result(83.0, None, "go_home", "done", False)
     assert t.state(83.5)["doing"]["what"] == "thinking"
+
+
+def test_a_box_seen_from_above_is_not_a_mark_in_the_camera_frame():
+    """The camera's own frame knows no table: the depth of a box's top seen from above is that of a tag. Only size and
+    nearness leave a detection out there; flat is told in the world frame, above the table."""
+    from tulipulation.scene_facts import doubt
+
+    assert doubt([6.0, 9.0, 0.4], [0.05, 0.02, 0.45], "camera") is None                 # the red box, from above
+    assert doubt([40.0, 30.0, 2.0], [0.0, 0.0, 0.5], "camera").startswith("too large")
+    assert doubt([5.0, 5.0, 3.0], [0.0, 0.0, 0.1], "camera").startswith("right in front")
+    assert doubt([4.0, 4.0, 0.2], [0.4, 0.0, 0.005], "world").startswith("flat")         # a tag on the table
+    assert doubt([6.0, 9.0, 5.0], [0.4, 0.0, 0.025], "world") is None

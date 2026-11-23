@@ -36,7 +36,10 @@ def doubt(size_cm: list[float], position: list[float], frame: str = "world") -> 
     "camera" (the camera's own frame, where only sizes and the distance from the camera mean something)."""
     if max(size_cm) > TOO_LARGE_CM:
         return "too large to be one thing: the detector boxed a part of the whole picture"
-    if min(size_cm) < FLAT_CM and (frame != "world" or position[2] < 0.02):
+    # Flat is only told in the world frame, from the height above the table. In the camera's own frame the depth
+    # seen is that of the surface facing the camera: a box seen from above is as thin as a tag (2026-11-23, the red
+    # box on the owner's desk was left out as a mark while the detector had found it).
+    if frame == "world" and min(size_cm) < FLAT_CM and position[2] < 0.02:
         return "flat: a mark or a tag on the table"
     if frame == "world" and position[2] > ARM_HEIGHT_M:
         return "up in the air: a part of the arm, seen by its own camera"
