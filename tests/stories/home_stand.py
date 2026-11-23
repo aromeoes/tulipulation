@@ -39,6 +39,12 @@ CALLS: list[dict] = []
 class Stand(main.Handler):
     def _handle(self) -> None:
         url = urlparse(self.path)
+        # Every request's body is read before it is answered, whatever the route (the app's own routes under /api/ read
+        # theirs themselves). A body left on the connection becomes the start of the browser's next request on it
+        # ("{...}GET /"): the page loaded next gets a 501 and stays empty.
+        raw = b""
+        if self.command not in ("GET", "HEAD") and not url.path.startswith("/api/"):
+            raw = self.rfile.read(int(self.headers.get("content-length") or 0))
         if url.path == "/__stand":
             for key, values in parse_qs(url.query, keep_blank_values=True).items():
                 if key in SAYS:
@@ -46,18 +52,13 @@ class Stand(main.Handler):
             return self._json(200, SAYS)
         if self.command != "GET" and (url.path.startswith("/apps/@launcher/") or url.path == "/gateways/dimos/active/stop" or url.path.endswith("/activate")):
             ACTS.append({"method": self.command, "path": url.path})
-            if url.path == "/gateways/dimos/active/stop" or url.path.startswith("/apps/@launcher/"):
-                # the request's body is read before answering: left on the connection it becomes the start of the
-                # browser's next request on it ("{}GET /": the page that is loaded next gets a 501 and stays empty)
-                self.rfile.read(int(self.headers.get("content-length") or 0))
             if url.path == "/gateways/dimos/active/stop":
                 SAYS["running"] = ""
                 return self._json(200, {"output": "stopped (stand-in)"})
             if url.path.startswith("/apps/@launcher/"):
                 return self._json(200, {"phase": "starting"})
         if url.path.startswith("/__stand/"):
-            length = int(self.headers.get("content-length") or 0)
-            body = json.loads(self.rfile.read(length)) if length else {}
+            body = json.loads(raw) if raw else {}
             if url.path == "/__stand/modules":
                 MODULES[:] = body
             elif url.path == "/__stand/rpc":
@@ -72,8 +73,7 @@ class Stand(main.Handler):
             return self._json(200, {"ok": True})
         if "/rpcs/" in url.path and url.path.startswith("/gateways/dimos/active/modules/"):
             module, _, name = url.path[len("/gateways/dimos/active/modules/"):].partition("/rpcs/")
-            length = int(self.headers.get("content-length") or 0)
-            body = json.loads(self.rfile.read(length)) if length else {}
+            body = json.loads(raw) if raw else {}
             CALLS.append({"module": module, "name": name, **body})
             answers = RPCS.get((module, name))
             if answers is None:
