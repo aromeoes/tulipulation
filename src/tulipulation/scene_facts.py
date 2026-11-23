@@ -18,6 +18,9 @@ from dimos.core.core import rpc
 from dimos.core.module import Module
 from dimos.core.stream import In
 from dimos.perception.experimental.object import Object as DetObject
+from dimos.utils.logging_config import setup_logger
+
+logger = setup_logger()
 
 
 #: A scan also returns what is not a thing on the table: the camera on the wrist sees the arm's own gripper, the
@@ -144,13 +147,15 @@ class PictureFacts(Module):
         if not latest:
             return "Nothing seen yet: the first look after a start can come back empty. Call detect again with the same list, then seen_things again."
         counts: dict[str, int] = {}
-        left_out = 0
+        left_out: list[str] = []
         for o in latest:
-            if doubt(o["size_cm"], o["position"], "camera") is None:
+            why = doubt(o["size_cm"], o["position"], "camera")
+            if why is None:
                 counts[o["name"]] = counts.get(o["name"], 0) + 1
             else:
-                left_out += 1
+                left_out.append(f"{o['name']} ({why.split(':')[0]})")
+                logger.info("seen_things leaves out %s: %s (size %s cm, at %s m in the camera frame)", o["name"], why, o["size_cm"], o["position"])
         if not counts:
-            return f"No things on the table in the picture ({left_out} detection(s) left out: the arm itself, a mark, or the whole table)."
+            return f"No things on the table in the picture. Left out: {', '.join(left_out)}."
         seen = ", ".join(f"{n} {name}" for name, n in counts.items())
-        return f"In the picture: {seen}." + (f" Left out: {left_out} detection(s) that are the arm itself, a mark, or the whole table." if left_out else "")
+        return f"In the picture: {seen}." + (f" Left out, as not a thing on the table: {', '.join(left_out)}." if left_out else "")
