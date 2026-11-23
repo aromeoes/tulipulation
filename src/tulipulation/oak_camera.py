@@ -33,8 +33,22 @@ logger = setup_logger()
 
 #: Luxonis's USB vendor id, and the product id an OAK shows before it is started (afterwards it is another device).
 OAK_VENDOR, OAK_UNSTARTED = "03e7", "2485"
-#: Opening the device may take this long (s); it normally takes two to five.
-OPEN_S = 25.0
+#: Opening the device, building and starting the pipeline may take this long (s); it normally takes five to ten.
+BRING_UP_S = 40.0
+
+
+def let_go(held: dict[str, Any]) -> None:
+    """Close what a bring-up that failed or hung had opened, without waiting for it (closing can hang as well)."""
+    def close() -> None:
+        for key in ("pipeline", "device"):
+            thing = held.get(key)
+            try:
+                if thing is not None:
+                    (thing.stop if key == "pipeline" else thing.close)()
+            except Exception:
+                pass
+
+    threading.Thread(target=close, daemon=True, name="oak-let-go").start()
 
 
 def oak_on_usb(root: str = "/sys/bus/usb/devices") -> list[str]:
@@ -137,24 +151,45 @@ class OakCamera(Module):
 
         config = self.config
         # After a stop the OAK leaves the USB bus and comes back unstarted, which takes seconds. A project that is
-        # started again right away (a mount change, a relaunch) used to ask for the device in the middle of that:
-        # depthai's Device() then never returned, with no error, and the run had no camera for good (2026-11-22).
-        # So: wait until the OAK is back and quiet, open it with a time limit, and try again when that fails.
-        device, tries = None, 0
-        while device is None and not self._stop_event.is_set():
+        # started again right away (a mount change, a relaunch) used to ask for the device in the middle of that, and
+        # depthai then never returned, with no error: the run had no camera for good (2026-11-22 in Device(); in the
+        # recorded run of 2026-11-23 after the device was open, before the pipeline ran). So the whole bring-up (open,
+        # build, start) has a time limit; when it is not done in time, or fails, the device is let go and it is tried
+        # again once the OAK is back and quiet on USB. Each step is logged, so a hang says where it was.
+        device = pipeline = None
+        tries = 0
+        while pipeline is None and not self._stop_event.is_set():
             tries += 1
             settled(self._stop_event)
+            held: dict[str, Any] = {}
             try:
-                device = open_within(lambda: dai.Device(dai.DeviceInfo(config.device_id)) if config.device_id else dai.Device(), OPEN_S)
+                device, pipeline, color_queue, depth_queue = open_within(lambda: self._bring_up(dai, config, held, tries), BRING_UP_S)
             except RuntimeError as error:
+                pipeline = None
                 self._status["error"] = f"no OAK ready (try {tries}): {error}"
-                logger.warning("OAK not ready (%s); retrying in 4 s", error)
+                logger.warning("OAK not ready on try %d (%s); letting it go and trying again in 4 s", tries, error)
+                let_go(held)
                 self._stop_event.wait(4.0)
-        if device is None:
+        if pipeline is None:
             return
         self._status["error"] = None
+        self._status.update(device=device.getDeviceName(), usb=str(device.getUsbSpeed()).split(".")[-1], tries=tries)
+        logger.info(
+            "OAK %s (USB %s): colour %dx%d @ %.0f Hz, depth @ %.0f Hz (try %d)",
+            self._status["device"], self._status["usb"], config.width, config.height, config.fps, config.depth_fps, tries,
+        )
+        threading.Thread(target=self._depth_loop, args=(pipeline, depth_queue), daemon=True, name="oak-depth").start()
+        self._color_loop(pipeline, color_queue)
+        pipeline.stop()
 
+    def _bring_up(self, dai: Any, config: Any, held: dict[str, Any], tries: int) -> tuple[Any, Any, Any, Any]:
+        """Open the OAK, build the pipeline (colour as MJPEG, depth aligned to colour) and start it. What is open is
+        kept in `held`, so that a bring-up that does not finish in time can be let go."""
+        logger.info("OAK: opening the device (try %d)", tries)
+        device = dai.Device(dai.DeviceInfo(config.device_id)) if config.device_id else dai.Device()
+        held["device"] = device
         pipeline = dai.Pipeline(device)
+        held["pipeline"] = pipeline
         size = (config.width, config.height)
         color = (
             pipeline.create(dai.node.Camera)
@@ -179,15 +214,9 @@ class OakCamera(Module):
             quality=config.mjpeg_quality,
         )
         color_queue = encoder.out.createOutputQueue(maxSize=4, blocking=False)
+        logger.info("OAK: starting the pipeline")
         pipeline.start()
-        self._status.update(device=device.getDeviceName(), usb=str(device.getUsbSpeed()).split(".")[-1])
-        logger.info(
-            "OAK %s (USB %s): colour %dx%d @ %.0f Hz, depth @ %.0f Hz",
-            self._status["device"], self._status["usb"], config.width, config.height, config.fps, config.depth_fps,
-        )
-        threading.Thread(target=self._depth_loop, args=(pipeline, depth_queue), daemon=True, name="oak-depth").start()
-        self._color_loop(pipeline, color_queue)
-        pipeline.stop()
+        return device, pipeline, color_queue, depth_queue
 
     def _frames(self, pipeline: Any, queue: Any):  # type: ignore[no-untyped-def]
         """Yield (frame, wall-clock capture time) until the pipeline or the module stops."""

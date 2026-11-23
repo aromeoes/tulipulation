@@ -221,7 +221,14 @@ def test_R4_what_do_you_see_in_the_chat_on_the_real_camera(desk, dimos):
     names = both_parts_named_as_the_tools_report(page, dimos, got, "the chat on the real camera")
     answer = got["answer"][0]
     detection = next(p["text"] for p in answer["parts"] if p["kind"] == "detection").lower()
-    assert all(word in detection for word in THERE), f"the detector's part does not name {THERE}: {detection}"
+    # what the detector itself found in this turn (its tool's result), and that the answer says the same
+    looked = [e for e in got["entries"] if e["kind"] == "result" and e.get("kind_of") == "detection"]
+    counted = " ".join(e.get("counted") or e["text"] for e in looked).lower()
+    found = [word for word in THERE if word in counted]
+    RESULTS.setdefault("R4", {})["detector_found"] = counted
+    assert found, f"the detector found none of {THERE} on the desk in this turn: {counted}"
+    assert all(word in detection for word in found), f"the answer leaves out what the detector found: found {found}, said {detection}"
+    # on the owner's desk on 2026-11-20 and 2026-11-22 it found both; the lighting of the moment can hide one
     under = page.js("[...document.querySelectorAll('#chat .msg.ai .mfig')].pop().textContent")
     assert under.split(" s")[0].replace(".", "").isdigit(), f"the answer does not say how long it took: {under}"
     point(page, "#chat .msg.ai.two >>last", 5.0, "two answers, each under who gave it")

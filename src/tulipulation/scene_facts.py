@@ -18,6 +18,9 @@ from dimos.core.core import rpc
 from dimos.core.module import Module
 from dimos.core.stream import In
 from dimos.perception.experimental.object import Object as DetObject
+from dimos.utils.logging_config import setup_logger
+
+logger = setup_logger()
 
 
 #: A scan also returns what is not a thing on the table: the camera on the wrist sees the arm's own gripper, the
@@ -33,7 +36,10 @@ def doubt(size_cm: list[float], position: list[float], frame: str = "world") -> 
     "camera" (the camera's own frame, where only sizes and the distance from the camera mean something)."""
     if max(size_cm) > TOO_LARGE_CM:
         return "too large to be one thing: the detector boxed a part of the whole picture"
-    if min(size_cm) < FLAT_CM and (frame != "world" or position[2] < 0.02):
+    # Flat is only told in the world frame, from the height above the table. In the camera's own frame the depth
+    # seen is that of the surface facing the camera: a box seen from above is as thin as a tag (2026-11-23, the red
+    # box on the owner's desk was left out as a mark while the detector had found it).
+    if frame == "world" and min(size_cm) < FLAT_CM and position[2] < 0.02:
         return "flat: a mark or a tag on the table"
     if frame == "world" and position[2] > ARM_HEIGHT_M:
         return "up in the air: a part of the arm, seen by its own camera"
@@ -144,13 +150,15 @@ class PictureFacts(Module):
         if not latest:
             return "Nothing seen yet: the first look after a start can come back empty. Call detect again with the same list, then seen_things again."
         counts: dict[str, int] = {}
-        left_out = 0
+        left_out: list[str] = []
         for o in latest:
-            if doubt(o["size_cm"], o["position"], "camera") is None:
+            why = doubt(o["size_cm"], o["position"], "camera")
+            if why is None:
                 counts[o["name"]] = counts.get(o["name"], 0) + 1
             else:
-                left_out += 1
+                left_out.append(f"{o['name']} ({why.split(':')[0]})")
+                logger.info("seen_things leaves out %s: %s (size %s cm, at %s m in the camera frame)", o["name"], why, o["size_cm"], o["position"])
         if not counts:
-            return f"No things on the table in the picture ({left_out} detection(s) left out: the arm itself, a mark, or the whole table)."
+            return f"No things on the table in the picture. Left out: {', '.join(left_out)}."
         seen = ", ".join(f"{n} {name}" for name, n in counts.items())
-        return f"In the picture: {seen}." + (f" Left out: {left_out} detection(s) that are the arm itself, a mark, or the whole table." if left_out else "")
+        return f"In the picture: {seen}." + (f" Left out, as not a thing on the table: {', '.join(left_out)}." if left_out else "")

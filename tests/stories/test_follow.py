@@ -58,6 +58,10 @@ def test_an_open_page_follows_the_running_project(page, browser, dimos):
         # page B leaves the project: page A shows the project list
         b.click("#setup-btn")
         b.click("#leave-yes")
+        # page A is looked at again: a page hidden for long has its timers slowed by the browser to one a minute
+        # (Chrome's intensive throttling), and it needs two looks at the gateway to be sure the run is gone; in the
+        # recorded run of 2026-11-23 page A had been hidden long enough for that to take more than the 60 s waited
+        a.call("Page.bringToFront")
         a.wait_js("!document.getElementById('setup').hidden && !tulip.state().project && document.getElementById('setup').dataset.view === 'list'", 60, "page A to show the project list")
         assert not dimos.active().get("running")
     finally:

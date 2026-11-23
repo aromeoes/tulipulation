@@ -1,34 +1,42 @@
 # Stories status
 
-Checked on the Legion on 2026-11-19 (evening), in simulation (DimOS `desktop-gateway-v8.5.1`, Desktop 0.2.279 in its
-own home on port 5575), recorded on video (`tests/record/run.py`). The real B601 was run by the owner at the arm
-(connect, E-STOP, jog, Planner); everything a check does with the real variant is on DimOS's mock connection.
+Checked on the Legion on 2026-11-23, in simulation (DimOS `desktop-gateway-v8.5.1`, Desktop 0.2.279 in its own home
+on port 5575), recorded on video (`tests/record/run.py`). The R stories and S7 use the real OAK-D-S2 on the desk in
+Camera only, with the arm on DimOS's mock connection. The real B601 was run by the owner at the arm (connect, E-STOP,
+jog, Planner); no check moves it.
 
-The suite has 86 checks (added on 2026-11-20: S7, Camera only, recorded with the real OAK; and two checks of the
-recording session's ceiling in `test_session_limit.py`, which belong to no story). The recorded run was made in two halves (58 and 31 checks) plus reruns: 83 of 89 passed at
-once. The six that did not, and what was done:
-
-New stories written offline on 2026-11-20 and not run on DimOS yet (no status until they are): P7 the home screen
-(its offline checks pass: `test_home.py`), L1 the list of things to look for in the Perception panel, L2 the
-perception tester, L3 the two answers to "What do you see?". P6 changes with them: the detector stays a project
-setting, the list leaves Project settings for the panel. `docs/build-notes.md` has what each is made of.
+The suite has 269 checks. The full recorded run (14:51 to 17:44 UTC, 2 h 50 min) passed 257 of 267; the ten that
+failed were fixed or made sound and passed when recorded again (two offline checks were added with the fixes):
 
 | Check | Why it failed | Then |
 |---|---|---|
-| T4 controller | The headset episode was not saved within 20 s | Passed unchanged when run again (twice): not reliable under the recording's load |
-| Handle on the xArm7 | Its line was 2.3 px in the recording's smaller view, the check asked for 2.4 | Threshold corrected to 2.0; passed |
-| E2 | The check compared the new episode with an older one of the same name left by earlier runs. This is the cause of E2 being "unreliable" before | Check corrected; passed |
-| E5 | The row's text has a new first field (simulated, real or mock) | Check corrected; passed |
-| T3 plan | A real fault in the page: a target moved right after Clear plan was pulled back onto the arm when DimOS's answer arrived, so the plan was a move of no length | Fixed in `frontend/planner.js` (`toCurrent`); passed |
-| A5 | The agent did not call `select` (the request named an object id; the tool takes a track id) | Request made exact; passed |
+| R1 to R7 (real camera) | The OAK was on USB the whole time (3-1, 03e7:2485, USB 2), so not a missing camera. After R1's mount change restarted the project, the driver opened the OAK and then hung, with no error and no picture, while building or starting its pipeline: only opening had a time limit. R1 waited 400 s for the restart, R2 to R7 then had no camera | App fixed (`oak_camera.py`): opening, building and starting are one bring-up with a 40 s limit; a hung or failed one is closed and tried again once the OAK is quiet on USB; each step is logged. R1 to R7 passed, recorded |
+| R4, on the first rerun | The detector found the power bank and the red box, but `seen_things` left the red box out as "a mark": in the camera's own frame the depth of a box's top seen from above is as thin as a tag | App fixed (`scene_facts.py`): flat is told only in the world frame; `seen_things` names what it leaves out and why. The check now asks that the answer names what the detector found in that turn. Passed |
+| T3 plan | Dragging the handle's arrow at one spot moved nothing: from the B601's new start pose another part of the handle lies over it | Check fixed: the arrow is taken at several spots, as the drag check does. Passed |
+| T6 | Cancel plan came after the 1.2 rad turn had already ended (the recording slows the check), so the arm was at its target | Check fixed: a 2 rad turn, and the check makes sure the plan still runs when Cancel plan is pressed. Passed |
+| Page follows (two pages) | Page A had been hidden for long, so the browser ran its timers once a minute and it did not see the project end within 60 s. Passed alone, unchanged | Check fixed: page A is brought to the front before its last wait. Passed |
 
-E8 (export) left one of two episodes out once in an unrecorded rerun ("no complete aligned sample", DimOS's quality
-check) and passed in the recorded run: not reliable under load. The two-page check and S6 passed this time.
+The projects' saved poses are the same after the runs as before them (13 projects compared).
+
 "pass" means the story's checks passed in their last run and its video is from that run.
 Videos: `../stories/videos/<ID>.mp4`, summary `../stories/results.json`.
 
-Counts (55 stories in results.json): pass 46, partly 2 (C1, S3), built and waiting for the owner's hands-on test 1
+Counts (69 stories in results.json): pass 60, partly 2 (C1, S3), built and waiting for the owner's hands-on test 1
 (T4), not built 6 (K1 to K6: calibrating a real camera).
+
+| Group | Stories | Pass | Other |
+|---|---|---|---|
+| P projects | 7 | 7 | |
+| H hardware | 7 | 7 | |
+| S simulation and modes | 7 | 6 | S3 partly |
+| V views | 5 | 5 | |
+| T teleop | 6 | 5 | T4 owner QA |
+| E episodes | 8 | 8 | |
+| A agent | 10 | 10 | |
+| L perception panel | 3 | 3 | |
+| R real camera | 7 | 7 | |
+| K calibration | 6 | 0 | not built |
+| C cloud | 3 | 2 | C1 partly |
 
 | Story | Status | Check and evidence | Notes |
 |---|---|---|---|
@@ -38,6 +46,7 @@ Counts (55 stories in results.json): pass 46, partly 2 (C1, S3), built and waiti
 | P4 | pass | `test_slice1.py::test_P4_starting_a_project_shows_progress`, `::test_P4_a_failure_says_what_failed`, `test_real_mode.py::test_P4_a_launch_shows_only_the_project_being_started_and_cancel_cancels`, `screens/real/launch-view.png` | Every launch and relaunch shows in one view over the blurred workbench: the project's name, arm and mode, the step with seconds, the launch's own log, one Cancel. Nothing that opens or creates a project can be seen, pointed at or focused meanwhile. Cancel stops the launch and returns to the projects (a cancelled connection to a real arm says what state the arm is in). A failure stays there with its reason |
 | P5 | pass (skip path); adding a key in the panel: built, form not clicked by a check | same as P1, `screens/agent-no-key.png` | The agent checks give the key through the same server route the form uses, then restart the project |
 | P6 | pass | `test_seeing.py::test_P6_detector_and_things_to_look_for_are_project_settings`, `test_seeing_settings.py`, `screens/seeing/*.png`, `tests/out/P6_seeing.json` | Project settings (the gear beside the project's name) and a collapsed Advanced in the New project form: DimOS's three detectors with what each is good for and what it costs, DimOS's own default marked (OWLv2 at 0.07 with YOLO-E masks, the setting of DimOS's simulated grasp blueprint; the module's bare default is YOLO-E), and the list of things to look for. Apply restarts the project. DimOS's scan took 1.9 s with Moondream and 0.8 s with OWLv2 in the check |
+| P7 | pass | `test_home_live.py::test_P7_the_home_card...`, `test_home.py`, `screens/home/*.png` | One card: Start new project, Open project; an automated check's run shows with Take over |
 | H1 | pass | `test_slice4.py::test_H1_H3_H4_new_project_form_shows_hardware_and_models`, `tests/out/H1_hardware.json` | B601 bridge (USB 2e88:4603) and OAK (03e7:2485) carry REAL. Read from sysfs only, nothing opened |
 | H2 | pass | `test_slice4.py::test_H2_every_arm_is_teleoperated_in_simulation`, `tests/out/H2_teleop.json` | B601, xArm7 and OpenYAM, each in a project with the OAK-D S2 and a RealSense D435i that is not plugged in: left, right, up, down, then pitch, yaw and roll with Shift, measured from DimOS, both cameras live |
 | H3 | pass | `test_slice4.py::test_H3_arm_cards_show_the_model_and_sway_on_hover`, `screens/new-project.png` | The hovered card's model sways gently, the others stay still, it returns to rest when the pointer leaves. Arms: B601, xArm7, OpenYAM |
@@ -62,6 +71,7 @@ Counts (55 stories in results.json): pass 46, partly 2 (C1, S3), built and waiti
 | T3 | pass | `test_slice3.py::test_T3_plan_with_a_handle_on_the_gripper`, `test_rings.py::test_T3_rings_turn_the_target_the_way_the_pointer_goes` (B601, xArm7, OpenYAM), `screens/planner/ring-*.png`, `tests/out/rings_*.json` | The handle is drawn in the world's frame, the one it acts in (three.js r128 drew it in the target's own). Each arrow points along plus of the axis of its colour (x red, y green, z blue) and moves the target that way by the pointer's distance; each ring turns it about its axis the way the pointer goes round, by the pointer's arc (40.0 of 40.0 degrees both ways, 0.0 degrees off axis), read from the pose DimOS's planner was sent. The handle has a size in the scene (a ring's radius is 14 cm: 56 px at the default view, between 40 px and 30 percent of the view's height when zooming), lines 3 px wide, squares for the three planes and a free centre. Evaluate, plan (joint and Cartesian), preview, execute, cancel, clear call DimOS's ManipulationModule; the hand ends turned as the target was |
 | T4 | built, ready for owner QA | `test_headset.py` (2 checks pass with injected controller data), `docs/qa-headset.md` | Local WebXR teleop. No headset was used |
 | T5 | pass | `test_slice3.py::test_T5_save_a_pose_and_go_back`, `screens/poses.png` | |
+| T6 | pass | `test_who_has_the_arm.py::test_T6_a_key_pressed_while_someone_else_has_the_arm...`, `screens/who/*.png` | Keys turn amber and send nothing; the strip names the holder (planner, Home, agent, replay, headset, E-STOP) and its one action |
 | E1 | pass | `test_slice2.py::test_E1_record_finish_discard`, `screens/recording.png` | |
 | E2 | pass | `test_slice2.py::test_E2_finish_says_what_is_saved`, `screens/save-episode.png` | |
 | E3 | pass | `test_slice2.py::test_E3_episodes_belong_to_project_and_task` | |
@@ -78,6 +88,18 @@ Counts (55 stories in results.json): pass 46, partly 2 (C1, S3), built and waiti
 | A7 | pass | `test_blind.py::test_A7_uncalibrated_project_sees_the_picture_only`, `screens/agent-sees-picture-only.png`, `tests/out/A7_picture_only.json` | For a project that may not use the mount pose (`trust_mount: false`, as real hardware will be): DimOS's scene registration runs in the camera's own frame and the agent names what is in the picture through its stock `detect` skill ("a blue cube, a brown box, a red can, and a black box"); asked to pick or where something is, it says to calibrate the camera first and the arm stays; notice with Calibrate, the two chips that need a place off with the reason; back to normal after calibrating without a reload |
 | A8 | pass | `test_blind.py::test_A8_a_new_simulated_project_sees_at_once` (B601, xArm7, OpenYAM) | A brand-new simulated project, never calibrated: badge "Pose from mount (simulation)", nothing switched off, "What do you see?" answered from a scan, calibration still offered |
 | A9 | pass | `test_seeing.py::test_A9_the_agent_looks_for_a_thing_that_is_not_on_the_list`, `tests/out/A9_named_thing.json` | In a project whose list has no can, "What do you see?" is scanned with the project's list; "Is there a red can on the table?" is scanned with the list plus that word, and the can is found. The project's list is not changed by it. The suggestion chips come from the list ("Pick up the blue cube") |
+| A10 | pass | `test_chat_sees.py::test_A10_camera_only...`, `::test_A10_simulation...`, `screens/chat/live-*.png` | Answered three times in a row and during a panel try; turned away from the bench it says nothing is seen and never moves the arm |
+| A11 | pass | `test_saved_poses_live.py::test_A11_the_agent_goes...` (B601, xArm7, OpenYAM), `test_saved_poses.py`, `screens/chat/saved-pose-*.png` | A pose saved after the start is known at once; asked in words, the agent goes there |
+| L1 | pass | `test_perception.py::test_L1_the_list...`, `tests/out/L1_list.json` | |
+| L2 | pass | `test_perception.py::test_L2_each_thing...` | Tried in place with the project's own detector |
+| L3 | pass | `test_perception.py::test_L3_what_the_camera_shows...` | |
+| R1 | pass, with the real OAK-D-S2 | `test_real_camera.py::test_R1_...`, `tests/out/R_real_camera.json`, `screens/real-camera/` | Picture at the OAK's own size; the camera drawn on the arm follows a jog and a mount change |
+| R2 | pass, with the real OAK-D-S2 | `test_real_camera.py::test_R2_...`, `tests/out/R_real_camera.json`, `screens/real-camera/` | Power bank and red box found, banana not found |
+| R3 | pass, with the real OAK-D-S2 | `test_real_camera.py::test_R3_...`, `tests/out/R_real_camera.json`, `screens/real-camera/` |  |
+| R4 | pass, with the real OAK-D-S2 | `test_real_camera.py::test_R4_...`, `tests/out/R_real_camera.json`, `screens/real-camera/` | Two answers: the description and the detection, each under who answered |
+| R5 | pass, with the real OAK-D-S2 | `test_real_camera.py::test_R5_...`, `tests/out/R_real_camera.json`, `screens/real-camera/` | OWLv2 for one try; the project keeps Moondream |
+| R6 | pass, with the real OAK-D-S2 | `test_real_camera.py::test_R6_...`, `tests/out/R_real_camera.json`, `screens/real-camera/` | Tagged as recorded without an arm |
+| R7 | pass, with the real OAK-D-S2 | `test_real_camera.py::test_R7_...`, `tests/out/R_real_camera.json`, `screens/real-camera/` |  |
 | K1 to K6 | not built | | Real hardware: not to be done |
 | C1 | partly | `test_cloud.py::test_C1_sign_in_state_and_code_flow`, `docs/qa-cloud.md` | Who is signed in is real; the signed-out state and the one-time code are shown with the account answer replaced in the page. No real sign-in: it would drop the owner's login |
 | C2 | pass | `test_cloud.py::test_C2_upload_only_when_signed_in`, `tests/manual/cloud_real_upload.py`, `tests/out/cloud_real_upload.json` | One real upload on 2026-11-18 (86.7 MB, uploading 0, 79, 100 percent, in cloud, same after a reload; the cloud lists it complete). The check covers signed-out, progress, a failed upload's reason in the row, the retry and the request's shape without sending |
