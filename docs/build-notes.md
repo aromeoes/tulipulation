@@ -302,3 +302,115 @@ Tried against the live app on 2026-11-20, after the server was restarted on it:
 Day to day: a session that leaves its project running leaves it to nobody (the next session has another token and
 refuses). To go on with the same run, the shell exports `TULIP_CHECKS_TOKEN` (any word) to the tools and checks it
 runs one after the other; that never makes a person's run its own, because a person's launch carries no token.
+
+## No hardcoded list, the Perception panel, the home screen (2026-11-20, written offline)
+
+Written in a separate worktree while the owner used the app: everything below passed its offline checks and none
+of it has run on DimOS or been seen in the real app yet. What is still to do with the app is listed last.
+
+| Item | What was there | What it is now | Offline check |
+|---|---|---|---|
+| The list of things to look for | Written twice in code (blueprint and server), a word per object in `bench.py`, object names in the agent's notes | Scene data: `scene/things.json` gives each body of the simulated bench its label, its words and what the agent is told about it (and where the bodies stand). A simulated run looks for the words of the things on its bench, less what the user took out, plus what the user added, in the user's order; the project stores those changes (`perception.look_for.sim`). On real hardware and in Camera only the list is only what the user said is on the bench (`look_for.real`): empty at first. `seeing.look_for()` makes the list for the blueprint, the page makes the same one from the run's `scene_things` | `test_look_for.py`: no word of the scene is in any source file; another scene's data gives another list and other notes; old projects are read as changes |
+| Dynamic | A changed list restarted the project | The stock skills take their words per call, so nothing restarts: the page saves the change, and the chat module tells the agent the new list with the person's next message (`AgentChat.set_look_for`, a note in front of the message that the chat does not show). Changing the detector still restarts the project: scene registration loads its detector when it starts | the note's wording and its place in the code |
+| The agent's notes | Sentences about the bench's objects | Generated from the list and the scene's data (`prompts.system_prompt(..., look_for, things)`), with a different wording when the list is empty | as above |
+| Perception tester | Nothing in DimOS puts its pieces together (table in the report to the owner: boxes only as a stream, masks nowhere, no timing, detector and thresholds fixed while a module runs, a scan is remembered by the pick skills) | `perception_tester.py`: DimOS's own detector, segmenter and vision-language classes run by a module of ours, one try at a time, loaded on demand and let go when idle; a try answers the picture, boxes, confidences, mask outlines, times, settings and, when the camera's place is known, the position. The free description comes from DimOS's local Moondream, or the way DimOS's VLMAgent asks a chat model when the local one cannot run and the project has a key; the answer says which | `test_perception_tester.py`: outlines, positions from depth, words offered, who describes, a try's settings. No model was loaded |
+| Perception panel | The list was a field of Project settings | `frontend/perception.js`: the list (add, remove, reorder), the tester with the last five tries, "What do you see?" asked both ways with words offered for the list, the detector with the way to change it | syntax only |
+| Home | Opening the app showed New project, then switched to Open project | One screen: the mark and the name, "Start new project", "Open project" with the list (name, arm, cameras, last used, last run). Decided before anything of it is drawn; a running project is joined without the home showing; 12 rows fit at 1280x720, 16 at 1440x900; the list scrolls, the page never | `test_home.py` on a stand-in (`home_stand.py`), every frame from navigation to idle: 7 checks |
+
+Limits and open points, as built:
+
+| | |
+|---|---|
+| The free description through OpenAI | Follows VLMAgent's code path (its default model, DimOS's image encoding) inside the tester instead of running the VLMAgent module beside it: calling one module from another needs wiring that could not be tried offline |
+| GPU memory of the tester | Not measured. It holds one model at a time and none when idle; whether Moondream fits beside owlv2 and the simulation on 8 GB is to be measured, and "not enough GPU memory" is said plainly when it does not |
+| The server's own scene table (labels and shapes for the 3D view) | Still in `server/api.py`: it is the 3D view's catalogue, not the list of things to look for. It could be read from the run too |
+| Reordering the list | By dragging a word onto another, or with the arrow keys on a focused word |
+
+Still to do with the app: run every changed path on DimOS (the list at run time, the agent learning a changed list,
+the tester with each detector, both describers, the panel in a browser), adapt the checks that used the old dialog
+and the old word field (`test_seeing.py`, `test_seeing_settings.py`, the first-paint check in `test_scene_quiet.py`,
+P1 and P2), write the checks and record the videos of the new stories, measure the tester's memory.
+
+## The Agent panel: status line, who answered, wallpaper (2026-11-20, written offline)
+
+Written while the owner used the app: checked on the stand-in Desktop and with recorded messages only. The two live
+checks in `tests/stories/test_chat_sees.py` (A10) are written and have not run yet.
+
+| What | Where | How it is checked |
+|---|---|---|
+| A line under the messages: what the agent does (thinking, a tool by its name, waiting for the arm), the turn's clock, the tokens so far; afterwards the turn's summary, also under the turn's last message; the session's total in the line's tooltip and after the second turn | `src/tulipulation/turns.py`, `agent_chat.py` (`chat_since` returns `status` and `ended`), `frontend/agent.js` | `test_turns.py`, `test_chat_entries.py`, `test_chat_panel.py` |
+| Stop (shown once a tool has been out for 8 s) makes waiting tools answer through `give_up`; a message sent while a turn hangs on a tool does the same first; while the arm moves the old rule stays (wait, or E-STOP) | `frontend/agent.js` | `test_chat_panel.py` |
+| The two answers to "What do you see?" stand under who answered: the model that described the picture, and "Perception module · detector + masks" | `src/tulipulation/answered.py`, `perception_tester.py`, `agent_chat.py`, `prompts.py`, `frontend/agent.js`, `frontend/perception.js` | `test_answered.py`, `test_chat_entries.py`, `test_camera_queue.py`, `test_chat_panel.py` |
+| A wallpaper of the Dimensional symbol behind the messages only | `frontend/assets/chat-wallpaper.svg` (made by `tools/wallpaper.py`), `frontend/index.html` | `test_chat_panel.py` |
+| No notice in the Agent panel in Camera only | `frontend/calibrate.js` | `test_chat_panel.py`, S7 |
+
+Where the token figures come from. DimOS's stock Agent publishes every reply of the model on its `agent` stream as
+a LangChain `AIMessage`; the provider's count of that one call rides on it as `usage_metadata` (`input_tokens`,
+`output_tokens`, `input_token_details.cache_read`), or on older replies as `response_metadata["token_usage"]`.
+`AgentChat` already listens to that stream and adds the counts up per turn; DimOS is not patched. A turn's figure
+is the sum over its calls, so the prompt (system notes, conversation, tool results) is counted once per call, as the
+provider bills it. Not included: models a tool calls by itself. `describe_picture` answered through the OpenAI key
+reports its own count in its result and is shown as "inside tools"; the local Moondream and the detectors use no
+tokens; DimOS's watch memory is not seen from the chat module and is not counted (the tooltip says so). A reply
+that carries no count is shown as "1 reply not counted", never guessed. No money is shown.
+
+Who answered. The names are read from the objects that ran (`config.model_name` of DimOS's Hugging Face models, the
+checkpoint of its YOLO-E models, else the class name) and spelled by family (`answered.readable`). The tools put
+them on the first line of their results ("Answered by: ..."); `AgentChat` takes them from there per turn. The agent
+is told to mark its two parts with "Picture:" and "Detector:" and to name no model; the chat module cuts the answer
+at those marks and the page draws each part under the name from the tools' results. A part whose tool gave no
+answer in the turn gets no name. DimOS's "yolo" masks are its YOLO-E box segmenter (`yoloe-11s-seg.pt`), so the
+simulated default reads "Perception module · OWLv2 + YOLOE".
+
+The wallpaper stays in place while the messages move (`background-attachment: scroll` on the scrolling area), as
+Telegram and WhatsApp do; the variant that moves with the messages (`local`) was tried and makes the marks slide
+under the text, which reads as noise. One tiled SVG of 132 by 92 px holds the supplied symbol twice, staggered,
+34 px wide, at 5 % of ink (4.5 % darker than the panel's white). Messages and tool blocks are solid.
+
+## 2026-11-20, with the app: planner poses, a launch race, the real-camera stories
+
+| What a person saw | Cause | Fix | Check that now holds it |
+|---|---|---|---|
+| "The planner is not working in sim": from the B601's start pose every target above the hand was infeasible, from its Home 8 of 12 small drags, from the OpenYAM's Home 2 | The poses held the wrist pitch within 0.07 rad of its limit; with the hand's orientation kept there is no joint solution (a search over the whole joint range finds none either). Not a regression: the poses were so since the first commit | New start and Home poses (`arms.py`), with every joint at least 0.12 rad inside its range; an infeasible target says why (`planner.why_no_solution`, shown under Feasibility) | `test_planner_reach.py` (offline, stock IK, start and Home of each arm), `test_planner_drags.py` (live, real mouse drags, each arm), T3 asserts "feasible" |
+| A project opened right after another one was stopped did not start ("unable to open database file") | The session keeper removed the whole `sessions` tree when a run had ended; a launch asked for in that moment lost the folder it had just made | The keeper removes only its own finished session, and only while it is still the one asked for last (`server/session.py`) | `test_session_limit.py` (offline part) |
+| The line under the chat said "Thinking" for ever after an answer | DimOS's Agent says "idle" on one stream and its replies on another; when the word overtook the last reply, the reply opened a turn of its own | A reply within 5 s after a turn ended, with no message of the person between, belongs to that turn (`turns.py`, `agent_chat.py`) | `test_turns.py`, `test_chat_entries.py`, A10 live |
+| The camera panel's header lost its tooltip (camera name and where its pose comes from) | The Restore work wrote the header's title on every layout change | The header keeps its own words (`app.js`) | S7, R1 |
+
+Why the old checks did not see the first two: T3 took its targets from a helper that tried a few offsets going
+down and sideways and stopped at the first reachable one, and accepted any verdict for its mouse drag; no check
+opened a project within seconds of stopping another one with a slow answer from the Desktop in between.
+
+The camera's view from the new Home poses was rendered offline with MuJoCo before choosing them (the app's own
+bench and camera mount): B601 5 cm forward, block, box, can and tag whole, the bin's near edge cut (85 % of its
+pixels stay); OpenYAM 6 cm forward, the three things whole, the bin 70 %, the tag mostly out. The xArm7 is unchanged.
+
+The real-camera stories R1 to R7 (`test_real_camera.py`) run in Camera only on the OAK on the desk, in a project
+made new for the run ("Desk camera"), with the words of what is on the owner's desk (power bank, red box) and one
+thing that is not there (banana). They never open the arm's port: each asserts DimOS's mock connection and that no
+process of the run holds a serial device.
+
+## 2026-11-22, offline: who is in a run, the link to one recording, no motion for a question
+
+Written in the second worktree while the owner used the app; unit and stand-in checks only, nothing of this has run
+in the live app yet.
+
+| What | Where | Checked by |
+|---|---|---|
+| A person who joins a run that checks launched makes it theirs at once; a person's page never goes into a check's run by itself; the home says "An automated check is running" with Take over | `server/owner.py` (`present`, `taken_from`), `server/api.py` (`POST api/present`), `frontend/app.js`, `tests/stories/conftest.py`, `tools/gw.py` | `test_own_runs.py`, `test_home.py` (stand-in) |
+| The green "in cloud" mark is a link to that recording in the console | `frontend/cloud.js` (`recordingLink`), `frontend/recs.js`, `server/api.py` (the episode keeps `cloud`) | `test_cloud_link.py`; C3 rewritten, not run |
+| A question never moves the arm | `src/tulipulation/prompts.py` (`NO_MOTION`; the go-home-before-a-look lines are gone) | `test_seeing_settings.py`; A2, A10 and a new "camera turned away" check written, not run |
+
+The address of one recording. The cloud's API returns no address for an upload (`GET /v1/data/uploads` rows have
+`id`, `filename`, `state`, `kind`, `manifest`, ... and no `url`; `GET /v1/data/uploads/<id>` has `state` and `parts`),
+and DimOS's gateway returns only the console's data page as `link`. DimOS's own command prints the address after an
+upload (`dimos/cloud/cli.py`, "feat(data): print Console link after upload", #4505):
+`<console>/console/data?open=<upload id>`, the console being the cloud's address with `api.` turned into `console.`.
+The page builds exactly that from the gateway's `link` and the upload's `uploadId`, and nothing else. The console's own
+page code could not be read (everything under `/console/` needs a login); that the console opens the item for
+`?open=` rests on DimOS's command, and was not seen in a browser by the checks.
+
+No motion for a question. The agent's instructions used to say "Call go_home before scan_objects" (simulation) and
+"call go_home ..., then detect" (picture only): asked "What do you see?", the arm went home first. Now a question is
+answered from where the camera is; if nothing of the list is in view the answer says so, and no move is offered.
+Going home is tied to a pick that was asked for. Before a movement that was asked for, the agent says in one line
+what it is about to do. The checks read the coordinator's joint command stream through the turn (`conftest.Stillness`).

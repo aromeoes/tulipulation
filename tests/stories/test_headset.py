@@ -127,8 +127,16 @@ def test_T4_controller_moves_the_arm_gripper_and_episodes(headset, dimos):
         for name, delta in (("left", [-0.06, 0.0, 0.0]), ("right", [0.06, 0.0, 0.0]), ("down", [0.0, -0.05, 0.0]), ("up", [0.0, 0.05, 0.0])):
             before = tip(dimos)["position"]
             controller.glide(delta, 2.0)
-            time.sleep(1.0)
+            # the arm follows at its own speed (the simulated B601 turns its first joints at 0.2 rad/s): it is
+            # measured once it has come to rest, not after a fixed second (from the start pose of 2026-11-20 the
+            # arm was still on its way back from "left" when "right" was read)
             after = tip(dimos)["position"]
+            for _ in range(16):
+                time.sleep(0.5)
+                now = tip(dimos)["position"]
+                if math.dist(now, after) < 0.0004:
+                    break
+                after = now
             moves[name] = [round((after[i] - before[i]) * 100, 2) for i in range(3)]
         results["moves_cm"] = moves
         assert moves["left"][1] > 1.5 and moves["right"][1] < -1.5, f"left / right did not follow: {moves}"

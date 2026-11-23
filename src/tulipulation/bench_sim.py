@@ -37,6 +37,8 @@ class BenchSimConfig(MujocoSimModuleConfig):
     extra_cameras: list[str] = []
     #: The no-GPU mode for this run, when not taken from the environment: {"camera_hz": 5, "shadows": False}.
     software: dict[str, Any] | None = None
+    #: The scene's own data for the things that can be on this bench (bench.on_the_bench): body -> {label, look_for, ...}.
+    things: dict[str, dict[str, Any]] = {}
 
 
 class BenchSim(MujocoSimModule):
@@ -156,6 +158,26 @@ class BenchSim(MujocoSimModule):
             data.qpos[q : q + 3] = [float(x) for x in position]
             data.qvel[v : v + 6] = 0.0
         return True
+
+    @rpc
+    def scene_things(self) -> dict[str, Any]:
+        """What is on the simulated bench now, with the words each thing is looked for by.
+
+        Only bodies that exist in the running scene are named: when the scene's objects change, this follows.
+        `words` is what a project looks for before the user changes anything."""
+        import mujoco
+
+        engine = self._engine
+        present = {}
+        for name, entry in self.config.things.items():
+            if engine is None or mujoco.mj_name2id(engine.model, mujoco.mjtObj.mjOBJ_BODY, name) >= 0:
+                present[name] = entry
+        words: list[str] = []
+        for entry in present.values():
+            for word in entry.get("look_for") or []:
+                if word.lower() not in [w.lower() for w in words]:
+                    words.append(word)
+        return {"things": present, "words": words, "running": engine is not None}
 
     @rpc
     def sim_status(self) -> dict[str, Any]:

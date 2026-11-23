@@ -26,7 +26,9 @@ class ArmSpec:
     gripper_joint: str
     gripper_task: Any  # TaskConfig
     tip_frame: str
-    #: Where the arm starts: hand over the table pointing down, good for jogging.
+    #: Where the simulated arm starts: the hand over the table, with every joint well inside its limits, so that from
+    #: here the planner's target can be moved a hand's width in every direction and turned about every axis
+    #: (tests/stories/test_planner_reach.py holds each arm to that).
     ready_joints: list[float]
     #: The planner's "home": the wrist camera sees the whole bench, upright.
     view_joints: list[float]
@@ -43,7 +45,10 @@ def _b601(real: bool = False) -> ArmSpec:
 
     # the hand over the base, pointing forward and down: the camera on top of it sees the whole bench, upright,
     # with its own fingers at the bottom of the picture
-    view = [0.0, -0.50, -1.25, 1.50, 0.0, 0.0]
+    # (Until 2026-11-20 the hand was 5 cm further back, [0, -0.50, -1.25, 1.50, 0, 0]: the wrist pitch 0.07 rad under
+    # its limit, and the planner had no answer for a target behind, beside or turned. The camera looks the same way
+    # from the same height; the bin's near edge leaves the picture.)
+    view = [0.0, -0.62, -1.20, 1.33, 0.0, 0.0]
     if real:
         # On the real arm Home is DimOS's own home for this arm: all joints at zero, its folded rest pose (the
         # pose to be in before the motors are switched off: the arm has no brakes).
@@ -65,7 +70,10 @@ def _b601(real: bool = False) -> ArmSpec:
         gripper_joint=B601_DM_GRIPPER_JOINT,
         gripper_task=b601_dm_gripper_task(),
         tip_frame="tcp",
-        ready_joints=[0.0, -1.61, -1.63, 1.5, 0.0, 0.0],
+        # The hand 20 cm over the table, 29 cm in front of the base, tilted 45 degrees forward. Until 2026-11-20 the
+        # start was the hand straight down at the same place ([0, -1.61, -1.63, 1.5, 0, 0]): that needs the wrist
+        # pitch (joint4) at 1.50 of its 1.57 rad, so no target above the hand had a joint solution.
+        ready_joints=[0.0, -0.94, -0.86, 0.71, 0.0, 0.0],
         view_joints=view,
         # seeed-arm-web's measurements of the B601 gripper along the approach.
         grasp_aim={"pad_behind_tcp": 0.03, "fingertip_reach": 0.0, "palm_behind_tcp": 0.064},
@@ -151,7 +159,7 @@ def _openyam() -> ArmSpec:
     from dimos.robot.manipulators.openyam.joints import OPENYAM_GRIPPER_JOINT
     from tulipulation import bench
 
-    view = [0.0, 0.3, 1.35, -1.6, 0.0, 0.0]
+    view = [0.0, 0.39, 1.21, -1.38, 0.0, 0.0]   # until 2026-11-20 [0, 0.3, 1.35, -1.6, 0, 0]: the hand 6 cm further back, the wrist pitch at its limit
     vendor = make_openyam_model_config(robot="arm", home_joints=view)
     robot_model = vendor.model.with_joint_position_limits("joint7", lower=0.0, upper=0.0594641)
     # The model's tip (arm_tcp) has X along the approach; grasping wants Z along it and the jaws closing
@@ -173,7 +181,8 @@ def _openyam() -> ArmSpec:
         # In this simulation joint7 is open at its upper end (the vendor model's geometry).
         gripper_task=TaskConfig(name="arm_gripper", type="gripper", joint_names=[OPENYAM_GRIPPER_JOINT], priority=20),
         tip_frame="tcp",
-        ready_joints=view,
+        # The home pose's hand, 14 cm further forward: more room to every side for a first drag of the planner's target.
+        ready_joints=[0.0, 0.75, 1.10, -0.90, 0.0, 0.0],
         view_joints=view,
         grasp_aim=dict(OPENYAM_AIM),
         robot_type="openyam",

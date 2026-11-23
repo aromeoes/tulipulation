@@ -58,6 +58,18 @@ def real_request(project: dict[str, Any]) -> dict[str, Any] | None:
     return asked
 
 
+def _scene_registration(perception: dict[str, Any], real: bool, knows_pose: bool, **settings: Any) -> Any:
+    """DimOS's scene registration with the Perception panel's tries in it (perception_tester.py): the same module the
+    pick skills use, and the same class name, so a try runs on the models the project already has in memory and the
+    agent's tools reach it (the MCP server calls a skill by its class's name)."""
+    from tulipulation.perception_tester import SceneRegistration
+
+    return SceneRegistration.blueprint(
+        real=real, knows_pose=knows_pose, describe_with=str(perception.get("describe_with") or "auto"),
+        **seeing.module_settings(perception, real=real), **settings,
+    )
+
+
 def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
     """The same project on the real arm: DimOS's stock connection for the arm in place of the simulator.
 
@@ -153,9 +165,10 @@ def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
             seen_with = project.get("perception") or {}
             parts += [
                 PictureFacts.blueprint(),
-                ObjectSceneRegistrationModule.blueprint(
+                # a real camera's place is not known: the camera's own frame, and tries give no positions
+                _scene_registration(
+                    seen_with, real=True, knows_pose=False,
                     target_frame=f"{name}_color_optical_frame",
-                    **seeing.module_settings(seen_with, real=True),
                     distance_threshold=0.05,
                     detect_on_request=True,
                     max_distance=1.5,
@@ -177,8 +190,9 @@ def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
         picture = bool(has_camera and features["perception"])
         parts += [
             McpServer.blueprint(port=MCP_PORT),
-            Agent.blueprint(system_prompt=system_prompt(arm, sees=False, cameras=1 if has_camera else 0, picture=picture, look_for=seeing.prompts(project.get("perception") or {}), real=True, stand_in=bool(asked.get("camera_only")))),
-            AgentChat.blueprint(objects={}, bin_inner=[[0.0, 0.0], [0.0, 0.0]]),
+            Agent.blueprint(system_prompt=system_prompt(arm, sees=False, cameras=1 if has_camera else 0, picture=picture, look_for=seeing.look_for(project.get("perception"), None), real=True, stand_in=bool(asked.get("camera_only")))),
+            # a real bench: the list is only what the user said is on it (it starts empty), never the simulated bench's words
+            AgentChat.blueprint(objects={}, bin_inner=[[0.0, 0.0], [0.0, 0.0]], look_for=seeing.look_for(project.get("perception"), None)),
         ]
     # The recorder and the episode monitor, as in the simulated project: the same streams, the real camera's size.
     if features["recorder"] and project.get("session_dir"):
@@ -294,6 +308,7 @@ def build(project: dict[str, Any]) -> Blueprint:
             base_frame_id="world",  # the simulator's own camera pose, in the planning frame
             reset_joint_positions=list(arm.ready_joints),
             tracked_bodies=bench.tracked(bench.layout_for(arm.arm)),
+            things=bench.on_the_bench(bench.layout_for(arm.arm)),   # the scene's own data: the page reads the list's start from the run
         ),
         Primer.blueprint(),
         # The stock planner, with JSON RPCs over its operator facade for the app's Planner tab.
@@ -335,6 +350,8 @@ def build(project: dict[str, Any]) -> Blueprint:
     # Real hardware always needs the calibration.
     sees = bool(features["perception"] and cameras and (calibrated or project.get("trust_mount")))
     seen_with = project.get("perception") or {}
+    # what this run looks for: the words of the things on its simulated bench, with the user's changes (seeing.py)
+    looked_for = seeing.look_for(seen_with, bench.words(bench.layout_for(arm.arm)))
     # ... and until then DimOS's scene registration still says what is in the picture (below)
     picture = bool(features["perception"] and cameras and not sees)
     if cameras:
@@ -362,9 +379,9 @@ def build(project: dict[str, Any]) -> Blueprint:
             StandingGrasp.blueprint(instance_name="HeuristicGraspModule", **arm.grasp_aim),
             # DimOS's scene registration, with the project's detector (seeing.py: the default is DimOS's own
             # setting for a simulated grasp bench, dimos/robot/manipulators/xarm/blueprints/grasp.py).
-            ObjectSceneRegistrationModule.blueprint(
+            _scene_registration(
+                seen_with, real=False, knows_pose=True,
                 target_frame="world",
-                **seeing.module_settings(seen_with),
                 distance_threshold=0.05,
                 detect_on_request=True,
                 # DimOS's own filter: nothing whose centre is further than this from the arm's base is an object.
@@ -388,9 +405,9 @@ def build(project: dict[str, Any]) -> Blueprint:
         # what the look found, counted by name, without what is not a thing on the table (scene_facts.py)
         parts.append(PictureFacts.blueprint())
         parts.append(
-            ObjectSceneRegistrationModule.blueprint(
+            _scene_registration(
+                seen_with, real=False, knows_pose=False,
                 target_frame=f"{bench.CAMERA_NAMES[0]}_color_optical_frame",
-                **seeing.module_settings(seen_with),
                 distance_threshold=0.05,
                 detect_on_request=True,
                 max_distance=1.5,   # from the camera here: the bench is within a metre of it
@@ -407,8 +424,8 @@ def build(project: dict[str, Any]) -> Blueprint:
 
         parts += [
             McpServer.blueprint(port=MCP_PORT),
-            Agent.blueprint(system_prompt=system_prompt(arm, sees=sees, cameras=len(cameras), watch=bool(features.get("watch")), picture=picture, look_for=seeing.prompts(seen_with))),
-            AgentChat.blueprint(objects={name: entry["label"] for name, entry in bench.CATALOG.items()}, bin_inner=[list(bench.BIN_INNER[0]), list(bench.BIN_INNER[1])]),
+            Agent.blueprint(system_prompt=system_prompt(arm, sees=sees, cameras=len(cameras), watch=bool(features.get("watch")), picture=picture, look_for=looked_for, things=bench.on_the_bench(bench.layout_for(arm.arm)))),
+            AgentChat.blueprint(objects=bench.labels(bench.layout_for(arm.arm)), look_for=looked_for, bin_inner=[list(bench.BIN_INNER[0]), list(bench.BIN_INNER[1])]),
         ]
         if features.get("watch") and cameras:
             # DimOS's skills that watch the camera: look_out_for / stop_looking_out (a local moondream model,

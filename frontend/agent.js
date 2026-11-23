@@ -8,12 +8,20 @@
   function say(who, text, extra) { var m = el('div', who === 'call' || who === 'result' ? 'call' : 'msg ' + who, text); if (who === 'result') m.classList.add('res'); if (extra) for (var k in extra) m.dataset[k] = extra[k]; $('chat').appendChild(m); $('chat').scrollTop = 1e6; return m; }
   function setBusy(b) {
     C.agentBusy = b; $('agent-state').textContent = b ? 'working' : 'idle'; $('say-in').placeholder = b ? 'The agent is working…' : 'Ask or tell the robot';
-    if (!C.replay) { $('owner').classList.toggle('busy', b); $('owner-txt').textContent = b ? 'The agent has the arm. E-STOP halts it.' : 'You have the arm'; }
+    if (tulip.drawHold) tulip.drawHold();   // who has the arm: one answer for the page (app.js)
   }
   // The suggestions. What needs to know where things are (the pick and place skills) is off, with the reason, while the
   // run has no such skills; asking what is in the picture works whenever DimOS's scene registration is in the run.
   var BLIND = ['Where is the arm?', 'Go home', 'Open the gripper'];
-  function seeing() { var words = (C.proj && C.proj.perception && C.proj.perception.prompts) || []; return ['What do you see?', 'Pick up the ' + (words[0] || 'block'), 'Put it in the bin']; }
+  // The suggestions name nothing by themselves: the thing to pick is the first word of the project's list that is not
+  // the bench's own container, and the place is the container the scene says is fixed to the table (its label).
+  function seeing() {
+    var words = tulip.lookFor ? tulip.lookFor() : [], scene = (tulip.sceneThings && tulip.sceneThings()) || { things: {} }, fixed = null, own = [];
+    Object.keys(scene.things || {}).forEach(function (k) { var t = scene.things[k]; if (t.fixed) { fixed = fixed || t; own = own.concat((t.look_for || []).map(function (w) { return w.toLowerCase(); })); } });
+    var thing = words.filter(function (w) { return own.indexOf(w.toLowerCase()) < 0; })[0];
+    return ['What do you see?'].concat(thing ? ['Pick up the ' + thing] : []).concat(thing && fixed ? ['Put it in the ' + fixed.label] : []);
+  }
+  tulip.onLookFor = (tulip.onLookFor || []).concat([function () { if (C.proj && !$('sugg').hidden) suggest(); }]);   // the chips name the list's things
   function suggest() {
     var places = !!tulip.mods().pick, picture = places || !!tulip.mods().scene, why = (tulip.sight && tulip.sight.why) || 'The agent cannot see in this run';
     $('sugg').innerHTML = '';
@@ -25,20 +33,82 @@
   }
   tulip.agentChips = function () { if (tulip.mods().agent) suggest(); };
   function fmtArgs(a) { if (a == null) return ''; if (typeof a === 'string') { try { a = JSON.parse(a); } catch (e) { return a; } } return Object.keys(a).map(function (k) { return k + '=' + JSON.stringify(a[k]); }).join(', '); }
+  /* The status line, under the messages: while the agent works, what it is doing (thinking, a tool by its name,
+     waiting for the arm), this turn's running time and the tokens the provider has reported so far; afterwards the
+     turn's summary, until the next message. The figures are the model provider's own counts as they came with each
+     reply (src/tulipulation/turns.py says what they include); nothing is estimated and no price is shown. */
+  var status = null, statusAt = 0, lineTimer = 0, turnMsg = {}, summed = {};
+  function num(n) { return Number(n || 0).toLocaleString('en-US'); }
+  function clock(s) { s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
+  function tokens(t) {
+    if (!t) return '';
+    var out = num(t.in) + ' in' + (t.cached ? ' (' + num(t.cached) + ' cached)' : '') + ' / ' + num(t.out) + ' out';
+    if (t.tools_in || t.tools_out) out += ' + ' + num(t.tools_in + t.tools_out) + ' inside tools';
+    if (t.unknown_calls) out += ' · ' + t.unknown_calls + (t.unknown_calls === 1 ? ' reply' : ' replies') + ' not counted';
+    return out;
+  }
+  function turnSay(t) { return t.seconds.toFixed(1) + ' s · ' + tokens(t) + ' tokens · ' + t.tools + (t.tools === 1 ? ' tool call' : ' tool calls') + (t.failed_tools ? ' (' + t.failed_tools + ' failed)' : ''); }
+  function drawLine() {
+    var line = $('agent-line'), st = status;
+    if (!st || !tulip.mods().agent) { line.hidden = true; return; }
+    line.hidden = false;
+    var since = (performance.now() - statusAt) / 1000, total = st.session ? st.session.in + st.session.out + st.session.tools_in + st.session.tools_out : 0;
+    line.title = st.session && st.session.turns ? 'This session: ' + num(total) + ' tokens in ' + st.session.turns + (st.session.turns === 1 ? ' turn' : ' turns') + ' (' + num(st.session.in) + ' in, ' + num(st.session.out) + ' out' + (st.session.tools_in + st.session.tools_out ? ', ' + num(st.session.tools_in + st.session.tools_out) + ' inside tools' : '') + '). Counted by the model provider; a watch memory, if on, is not included.' : 'Tokens are counted by the model provider, per reply.';
+    if (st.working && st.doing) {
+      var d = st.doing, what = d.what === 'thinking' ? 'Thinking' : d.what === 'arm' ? 'Waiting for the arm: ' + d.tool : 'Calling ' + d.tool + (d.more ? ' and ' + d.more + ' more' : '');
+      if (C.estop) what = 'E-STOP is on: ' + (d.tool ? d.tool + ' is stopped' : 'the turn is waiting');
+      line.dataset.state = C.estop ? 'stopped' : 'working';
+      $('agent-doing').textContent = what + (d.what === 'thinking' ? '' : ' · ' + clock(d.for_s + since));
+      $('agent-fig').textContent = 'turn ' + clock(st.turn.seconds + since) + ' · ' + tokens(st.turn) + ' tokens';
+      $('agent-stop').hidden = d.what === 'thinking' || d.for_s + since < 8;   // offered once a tool has been out for a while
+    } else {
+      line.dataset.state = st.last && st.last.failed_tools ? 'error' : 'idle';
+      $('agent-doing').textContent = st.last ? 'Last turn' : 'Idle';
+      // compact: the time, the tokens in one number, the tool calls; the breakdown is in the tooltip and under the message
+      $('agent-fig').textContent = st.last ? st.last.seconds.toFixed(1) + ' s · ' + num(st.last.in + st.last.out + st.last.tools_in + st.last.tools_out) + ' tokens · ' + st.last.tools + (st.last.tools === 1 ? ' tool call' : ' tool calls') + (st.last.failed_tools ? ' (' + st.last.failed_tools + ' failed)' : '') : '';
+      if (st.last) line.title = 'Last turn: ' + turnSay(st.last) + '. ' + line.title;
+      $('agent-stop').hidden = true;
+    }
+  }
+  function takeStatus(r) {
+    status = r.status || null; statusAt = performance.now();
+    // every finished turn's figures also go under that turn's last message, so that earlier turns can be compared
+    var chat = $('chat'), atEnd = chat.scrollHeight - chat.scrollTop - chat.clientHeight < 60;
+    (r.ended || []).forEach(function (t) {
+      if (!turnMsg[t.n]) return;
+      // (a turn's figures can still grow by its last reply, and its last message can come after them: they follow)
+      var f = summed[t.n]; if (!f) { f = summed[t.n] = el('span', 'mfig'); f.dataset.turn = t.n; }
+      f.textContent = turnSay(t); if (f.parentNode !== turnMsg[t.n] || f !== turnMsg[t.n].lastChild) turnMsg[t.n].appendChild(f);
+    });
+    drawLine();
+    if (atEnd) chat.scrollTop = 1e6;   // the line under the chat takes room: the newest message stays in view
+  }
+  $('agent-stop').addEventListener('click', giveUp);
+  /* Stop waiting: tools that have not answered answer "stopped by the person" and the turn ends. It does not halt the arm. */
+  function giveUp() { return tulip.mods().tester ? rpc('tester', 'give_up').catch(function () {}) : Promise.resolve(); }
   function show(e) {
     if (e.kind === 'human') say('me', e.text);
-    else if (e.kind === 'ai') say('ai', e.text);
+    else if (e.kind === 'ai') {
+      var m = say('ai', e.parts ? '' : e.text); if (e.turn) turnMsg[e.turn] = m;
+      // the two answers to "What do you see?": each part under the name of what answered it in this turn, as the
+      // tools' results said it (the agent does not write these names)
+      if (e.parts) { m.classList.add('two'); e.parts.forEach(function (p) { var part = el('div', 'mpart'); part.dataset.kind = p.kind; if (p.kind !== 'text') part.appendChild(tulip.byLabel(p.by, p.kind)); part.appendChild(el('span', 'mtxt', p.text)); m.appendChild(part); }); }
+    }
     else if (e.kind === 'call') { calls.push(e.tool); say('call', e.tool + '(' + fmtArgs(e.args) + ')', { tool: e.tool }); }
-    else if (e.kind === 'result') { var r = say('result', '→ ' + (e.text.length > 600 ? e.text.slice(0, 600) + '…' : e.text), { tool: e.tool || '' }); if (e.failed || /^Error running tool/.test(e.text)) { r.classList.add('bad'); r.dataset.failed = '1'; } }
+    else if (e.kind === 'result') {
+      var r = say('result', '→ ' + (e.text.length > 600 ? e.text.slice(0, 600) + '…' : e.text), { tool: e.tool || '' }); if (e.failed || /^Error running tool/.test(e.text)) { r.classList.add('bad'); r.dataset.failed = '1'; }
+      if (e.by) { r.dataset.by = e.by; r.insertBefore(tulip.byLabel(e.by, e.kind_of), r.firstChild); }   // who gave this answer
+    }
     // what really happened, looked up by the app after a pick or a place (not something the agent said)
     else if (e.kind === 'check') { var c = say('result', (e.ok ? '✓ ' : '✗ ') + e.text, { tool: e.tool || '', check: e.ok ? 'ok' : 'bad' }); c.classList.add('check'); c.classList.add(e.ok ? 'good' : 'bad'); }
+    $('chat').scrollTop = 1e6;   // after the labels and parts are in: the newest stays in view
   }
   function poll(mine) {
     if (mine !== run || !tulip.mods().agent) return;
     rpc('agent', 'chat_since', [seen]).then(function (r) {
       if (mine !== run) return;
       r.entries.forEach(function (e) { show(e); seen = e.n + 1; });
-      setBusy(!r.idle);
+      setBusy(!r.idle); takeStatus(r);
     }).catch(function () {}).then(function () { if (mine === run) timer = setTimeout(function () { poll(mine); }, 600); });
   }
   function ask(text) {
@@ -46,15 +116,19 @@
     if (C.replay) { say('me', text); say('ai', 'A recording is playing. Go back to live first.'); return; }
     if (C.estop) { say('me', text); say('ai', 'E-STOP is on. Clear it and I can move again.'); return; }
     // one request at a time: a second one would be queued behind the first by DimOS's agent and answered out of order
-    if (C.agentBusy) { var note = say('ai', 'Still working on your last request. Wait for the answer, or press E-STOP to halt the arm.'); note.dataset.local = 'busy'; return; }
-    rpc('agent', 'say', [text]).then(function () { setBusy(true); }).catch(function (e) { say('ai', 'The agent did not get that: ' + e.message); });
+    // A message sent while a turn is still out: a turn that hangs on a tool is ended first (the tools that wait answer
+    // "stopped by the person"), then the new message is sent. While the arm moves the old rule stays: wait, or E-STOP.
+    var doing = status && status.working && status.doing;
+    if (C.agentBusy && doing && doing.what === 'arm') { var note = say('ai', 'The arm is still moving for your last request. Wait for the answer, or press E-STOP to halt the arm.'); note.dataset.local = 'busy'; return; }
+    (C.agentBusy && doing && doing.what === 'tool' ? giveUp() : Promise.resolve()).then(function () { return rpc('agent', 'say', [text]); }).then(function () { setBusy(true); }).catch(function (e) { say('ai', 'The agent did not get that: ' + e.message); });
   }
   function agentOn(on, why) {
-    $('keyask').hidden = on; $('chat').hidden = !on; $('sugg').hidden = !on; $('say').hidden = !on; $('key-err').hidden = true;
+    $('keyask').hidden = on; $('chat').hidden = !on; $('sugg').hidden = !on; $('say').hidden = !on; $('key-err').hidden = true; if (!on) $('agent-line').hidden = true;
     if (!on && why) $('key-why').textContent = why;
   }
   function onProject(p) {
     run++; clearTimeout(timer); seen = 0; calls = []; $('chat').innerHTML = ''; setBusy(false);
+    status = null; turnMsg = {}; summed = {}; $('agent-line').hidden = true;   // a new run: the figures start again
     if (tulip.mods().agent) {
       agentOn(true); suggest(); poll(run);
     } else {
@@ -79,4 +153,6 @@
     wasStopped = on;
   }, 200);
   tulip.agent = { ask: ask, calls: function () { return calls.slice(); }, seen: function () { return seen; } };
+  clearInterval(lineTimer); lineTimer = setInterval(function () { if (status && status.working) drawLine(); }, 500);   // the timers run between two polls
+  tulip.agentStatus = function () { return { status: status, line: $('agent-line').hidden ? null : { state: $('agent-line').dataset.state, doing: $('agent-doing').textContent, figures: $('agent-fig').textContent, title: $('agent-line').title } }; };
 })();

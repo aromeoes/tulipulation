@@ -195,13 +195,46 @@ def test_C3_view_in_cloud(page, dimos):
     page.click(more)
     assert page.js("document.querySelector('.menu [data-menu=view]').disabled"), "View must be off for a recording that is not in the cloud"
     page.click(more)
-    link = "https://example.invalid/recordings/abc"
-    freeze(page, signed, by_path={episode["path"]: {"path": episode["path"], "uploadId": "abc", "size": 1, "mtimeMs": 1, "uploadedAt": 1, "link": link, "changed": False}})
+    # uploaded: the cloud gave this upload an id, DimOS's gateway gives the console's data page. The link is the
+    # console's address of THIS recording, as DimOS's own command prints it after an upload (console/data?open=<id>)
+    data_page = "https://console.example.invalid/console/data"
+    exact = "https://console.example.invalid/console/data?open=abc123"
+    freeze(page, signed, by_path={episode["path"]: {"path": episode["path"], "uploadId": "abc123", "size": 1, "mtimeMs": 1, "uploadedAt": 1, "link": data_page, "changed": False}})
     page.js("window.__opened = []; window.open = (u) => { window.__opened.push(u); return null }")
+    page.js("tulip.renderRecs()")
+    mark = f'.rrow[data-episode="{episode["id"]}"] [data-act="upload"]'
+    shown = page.js(f"(() => {{ const b = document.querySelector('{mark}'); return {{cloud: b.dataset.cloud, link: b.dataset.link, exact: b.dataset.exact, title: b.title, off: b.disabled}} }})()")
+    assert shown == {"cloud": "done", "link": exact, "exact": "1", "title": "In Dimensional Cloud: opens this recording in the console", "off": False}, shown
+    # it looks like a link: a step larger than the row's other icons, with a small arrow at its top right, in the same
+    # green; the row keeps its height; it takes the keyboard's focus
+    looks = page.js(f"(() => {{ const b = document.querySelector('{mark}'), row = b.closest('.rrow'), play = row.querySelector('[data-act=replay]'), icon = b.querySelector('svg'), ne = b.querySelector('.ne'); const r = e => e.getBoundingClientRect(); b.focus(); return {{icon: r(icon).width, other: r(play.querySelector('svg')).width, arrow: !!ne, arrow_top_right: !!ne && r(ne).right >= r(icon).right - 1 && r(ne).top <= r(icon).top + 3, same_green: !!ne && getComputedStyle(ne).stroke === getComputedStyle(icon).stroke, row: Math.round(r(row).height), focus: document.activeElement === b, role: b.getAttribute('role'), click: [Math.round(r(b).width), Math.round(r(b).height)]}} }})()")
+    assert looks["icon"] >= looks["other"] + 3 and looks["arrow"] and looks["arrow_top_right"] and looks["same_green"] and looks["focus"] and looks["role"] == "link" and min(looks["click"]) >= 26, looks
+    plain_row = page.js("(() => { const r = [...document.querySelectorAll('#rlist .rrow')].find(r => !r.querySelector('.ib.linked')); return r ? Math.round(r.getBoundingClientRect().height) : null })()")
+    assert plain_row is None or abs(plain_row - looks["row"]) <= 1, f"the row with the link is {looks['row']} px high, another {plain_row}"
+    assert page.js("document.querySelectorAll('#rlist .rrow [data-act=upload]:not(.linked) .ne').length") == 0, "a mark that is not a link carries the arrow"
+    box = page.rect(mark)
+    page.shot(SCREENS / "recordings" / "cloud-link-stand-in.png")
+    point(page, mark, 3.0, "in the cloud: the mark opens this recording in the console")
+    page.click(mark)
+    assert page.js("window.__opened") == [exact], "the green mark did not open this recording"
     page.click(more)
     assert not page.js("document.querySelector('.menu [data-menu=view]').disabled")
     page.shot(SCREENS / "cloud-view.png")
-    point(page, ".menu [data-menu=view]", 3.0, "opens the recording in the cloud")
+    point(page, ".menu [data-menu=view]", 3.0, "the same link, in the menu")
     page.js("document.querySelector('.menu [data-menu=view]').click()")
-    assert page.js("window.__opened") == [link]
+    assert page.js("window.__opened") == [exact, exact]
+    # what the cloud answered is kept with the episode, so the link survives a reload and a rename
+    wait_until(lambda: (api("GET", f"projects/{project}/episodes")["episodes"][0].get("cloud") or {}).get("upload_id") == "abc123", 8, "the upload's id to be kept with the episode")
+    kept = api("GET", f"projects/{project}/episodes")["episodes"][0]["cloud"]
+    assert kept["console"] == data_page, kept
+    freeze(page, signed)                      # the gateway no longer lists the file (as after a rename)
+    page.js("tulip.loadEpisodes()")
+    page.wait_js(f"(() => {{ const b = document.querySelector('{mark}'); return !!b && b.dataset.link === {json.dumps(exact)} }})()", 10, "the link from what was kept with the episode")
+    # no address for the one recording (a data page of another shape): the data page itself, and the tooltip says so
+    other = "https://example.invalid/recordings"
+    freeze(page, signed, by_path={episode["path"]: {"path": episode["path"], "uploadId": "abc123", "size": 1, "mtimeMs": 1, "uploadedAt": 1, "link": other, "changed": False}})
+    page.js("tulip.renderRecs()")
+    fallback = page.js(f"(() => {{ const b = document.querySelector('{mark}'); return {{link: b.dataset.link, exact: b.dataset.exact, title: b.title}} }})()")
+    assert fallback == {"link": other, "exact": "", "title": "In Dimensional Cloud: opens your data page in the console (there is no address for this one recording)"}, fallback
+    api("PUT", f"projects/{project}/episodes/{episode['id']}", {"cloud": None})   # the check's own trace off the episode
     page.js("tulip.cloud.frozen = false; tulip.cloud.refresh()")

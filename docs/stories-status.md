@@ -8,6 +8,11 @@ The suite has 86 checks (added on 2026-11-20: S7, Camera only, recorded with the
 recording session's ceiling in `test_session_limit.py`, which belong to no story). The recorded run was made in two halves (58 and 31 checks) plus reruns: 83 of 89 passed at
 once. The six that did not, and what was done:
 
+New stories written offline on 2026-11-20 and not run on DimOS yet (no status until they are): P7 the home screen
+(its offline checks pass: `test_home.py`), L1 the list of things to look for in the Perception panel, L2 the
+perception tester, L3 the two answers to "What do you see?". P6 changes with them: the detector stays a project
+setting, the list leaves Project settings for the panel. `docs/build-notes.md` has what each is made of.
+
 | Check | Why it failed | Then |
 |---|---|---|
 | T4 controller | The headset episode was not saved within 20 s | Passed unchanged when run again (twice): not reliable under the recording's load |

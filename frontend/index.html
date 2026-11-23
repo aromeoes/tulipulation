@@ -64,6 +64,10 @@ input::placeholder,textarea::placeholder{color:var(--faint)}
 /* top bar */
 .top{display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid var(--line);flex-wrap:wrap}
 .brand{font-weight:600;letter-spacing:-.01em;margin-right:4px}
+.pill .gear{width:13px;height:13px;flex:none;stroke:var(--muted);fill:none;stroke-width:1.3}
+.top .btn.quiet{border-color:transparent;background:none;color:var(--muted);gap:5px}
+.top .btn.quiet:hover,.top .btn.quiet:focus-visible{color:var(--ink);border-color:var(--line);background:var(--panel)}
+.top .btn.quiet svg{width:11px;height:11px;stroke:currentColor;fill:none;stroke-width:1.5}
 .pill{display:inline-flex;align-items:center;gap:7px;height:var(--h);padding:0 9px;border:1px solid var(--line);border-radius:var(--r);background:var(--panel);max-width:240px}
 .pill span:last-of-type{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pill small{color:var(--muted);font-size:12px}
@@ -101,7 +105,8 @@ input::placeholder,textarea::placeholder{color:var(--faint)}
 .panel.drop-top::after{bottom:50%}.panel.drop-bottom::after{top:50%}.panel.drop-left::after{right:70%}.panel.drop-right::after{left:70%}
 .panel.dragging{opacity:.45}
 .panel.min > :not(.ph){display:none}
-.panel.min .ph{border-bottom:0}
+.panel.min .ph{border-bottom:0;cursor:pointer}
+.panel.min .ph:hover{background:var(--raise)}
 .hgap{flex:0 0 1px;background:var(--line)}
 .ph{display:flex;align-items:center;gap:6px;height:30px;padding:0 4px 0 9px;border-bottom:1px solid var(--line);cursor:grab;user-select:none;touch-action:none;flex:none}
 .ph .t{font-weight:500;white-space:nowrap;flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}   /* gives way last: the note beside it shrinks 1000 times faster */
@@ -139,6 +144,21 @@ input::placeholder,textarea::placeholder{color:var(--faint)}
 .kpad{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;flex:3 1 168px;min-width:0}
 .k{height:32px;min-width:32px;border:1px solid var(--line);border-radius:5px;background:var(--raise);font-family:var(--mono);font-size:12px;display:grid;place-items:center;padding:0 8px;touch-action:none;user-select:none;white-space:nowrap}
 .k.on{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+/* a key pressed while the arm is someone else's: amber, and nothing is sent */
+.k.no,.btn.no{background:var(--real);border-color:var(--real);color:#FFFFFF}
+/* who has the arm: a strip at the top of the 3D view (never over the arm's place in the middle), Paper on the dark studio */
+.armhold{position:absolute;top:12px;left:50%;transform:translateX(-50%);z-index:4;display:flex;align-items:center;gap:10px;max-width:calc(100% - 24px);padding:7px 10px 7px 12px;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-left:3px solid var(--real);font-size:13px;line-height:1.3;box-shadow:0 2px 10px rgba(0,0,0,.35)}
+.armhold[hidden]{display:none}
+.armhold i{width:8px;height:8px;background:var(--real);flex:none}
+.armhold .armhold-say{display:flex;flex-wrap:wrap;gap:0 8px;min-width:0}
+.armhold b{font-weight:600}
+.armhold #armhold-why{color:var(--muted)}
+.armhold .btn{flex:none}
+.armhold[data-who="estop"]{border-left-color:var(--stop)}
+.armhold[data-who="estop"] i{background:var(--stop)}
+.armhold.armhold-flash{animation:holdflash .5s ease-out}
+@keyframes holdflash{0%{box-shadow:0 0 0 3px var(--real),0 2px 10px rgba(0,0,0,.35)}100%{box-shadow:0 0 0 0 transparent,0 2px 10px rgba(0,0,0,.35)}}
+@media (prefers-reduced-motion: reduce){.armhold.armhold-flash{animation:none}}
 .kc{display:flex;align-items:center;justify-content:flex-start;gap:6px;padding:0 6px;min-width:0;overflow:hidden}
 .kc b{font-weight:500;font-size:13px}
 .kc span{display:flex;flex-direction:column;font-family:var(--sans);font-size:9.5px;line-height:1.12;text-align:left;min-width:0}
@@ -178,7 +198,44 @@ input::placeholder,textarea::placeholder{color:var(--faint)}
 .map span:nth-child(odd){font-family:var(--mono);font-size:12px;color:var(--muted)}
 
 /* agent */
-.chat{flex:1 1 0;min-height:0;overflow:auto;padding:10px 12px;display:flex;flex-direction:column;gap:8px}
+.chat{flex:1 1 0;min-height:0;overflow:auto;padding:10px 12px;display:flex;flex-direction:column;gap:8px;background:transparent}
+/* The chat's wallpaper: the Dimensional symbol as a quiet texture (assets/chat-wallpaper.svg: the supplied artwork, upright,
+   on a staggered grid of equal distances, at 5 % of ink). It is one tiled image on a layer behind the Agent panel's
+   parts, turned as a whole: every mark is turned by --wall-angle (clockwise), and at 30 degrees the grid is again a
+   regular staggered grid. --wall-step is the distance between two marks (the mark is 46 % of it, so it grows and
+   shrinks with it). Only the message area lets it through: every other part of the panel is solid, and so are the
+   bubbles and tool blocks. It stays in place while the messages move. */
+.panel[data-id="agent"]{--wall-angle:30deg;--wall-step:58px;overflow:hidden;isolation:isolate}
+.panel[data-id="agent"]::before{content:"";position:absolute;left:-100%;top:-100%;width:300%;height:300%;z-index:0;pointer-events:none;
+  background:url(assets/chat-wallpaper.svg) 0 0 / var(--wall-step) calc(var(--wall-step) * 1.7320508) repeat;transform:rotate(var(--wall-angle))}
+.panel[data-id="agent"] > *{position:relative;z-index:1}
+.panel[data-id="agent"] > :not(.chat){background-color:var(--panel)}
+.chat > *{flex:none}   /* a long conversation scrolls; it never squeezes a tool's answer to a line */
+.chat .msg.ai{background-color:var(--panel)}   /* nothing of the wallpaper shows through words */
+.chat .call{background-color:var(--panel);padding:3px 8px;box-shadow:inset 0 0 0 1px var(--line);max-width:100%;overflow-wrap:anywhere}
+/* who answered: one label for the chat and the Perception panel */
+.byl{display:inline-block;font-family:var(--sans,inherit);font-size:11px;font-weight:600;letter-spacing:.02em;color:var(--ink);padding:1px 6px;box-shadow:inset 0 0 0 1px var(--line);background:var(--panel);white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis;vertical-align:baseline}
+.byl[data-named=""]{color:var(--muted);font-weight:500}
+.msg.two{display:flex;flex-direction:column;gap:8px}
+.msg .mpart .byl{display:block;width:fit-content;max-width:100%;white-space:normal;margin-bottom:3px}   /* a long name wraps in a narrow panel: it is never cut */
+.msg .mtxt{white-space:pre-wrap}
+.chat .call.res .byl{display:block;width:fit-content;max-width:100%;white-space:normal;margin:1px 0 3px}
+.chat .call.res[data-by]{max-height:none;overflow:visible}   /* an answer with a name is read whole */
+.plwhy{margin:2px 0 6px;font-size:12px;line-height:1.35;color:var(--stop)}   /* why a target has no answer */
+.msg .mfig{display:block;margin-top:4px;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+.aline{flex:none;display:flex;align-items:center;flex-wrap:wrap;gap:2px 8px;min-height:28px;padding:4px 10px;border-top:1px solid var(--line);font-size:12px;color:var(--muted);background:var(--panel)}
+.aline .sp{flex:1}
+.aline .afig{font-variant-numeric:tabular-nums}
+/* idle: one compact line (the whole breakdown is in its tooltip and under the turn's message) */
+.aline[data-state=idle],.aline[data-state=error]{flex-wrap:nowrap}
+.aline[data-state=idle] .afig,.aline[data-state=error] .afig{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.aline #agent-doing{white-space:nowrap}
+.aline .adot{width:7px;height:7px;border-radius:50% !important;background:var(--faint);flex:none}
+.aline[data-state=working] .adot{background:var(--accent);animation:apulse 1.2s ease-in-out infinite}
+.aline[data-state=working] #agent-doing{color:var(--ink)}
+.aline[data-state=stopped] .adot,.aline[data-state=error] .adot{background:var(--stop)}
+@keyframes apulse{50%{opacity:.25}}
+@media (prefers-reduced-motion: reduce){.aline[data-state=working] .adot{animation:none}}
 .msg{max-width:90%;padding:7px 10px;border-radius:9px}
 .msg.me{align-self:flex-end;background:color-mix(in srgb,var(--ink) 11%,var(--panel));color:var(--ink);border-bottom-right-radius:3px}
 .msg.ai{align-self:flex-start;background:transparent;box-shadow:inset 0 0 0 1px var(--line);border-bottom-left-radius:3px}
@@ -188,7 +245,9 @@ input::placeholder,textarea::placeholder{color:var(--faint)}
 .chat .call.bad{color:#B3261E;border-color:#B3261E}
 .chat .call.check{font-family:inherit;font-weight:600}
 .chat .call.check.good{color:#1B6B3A;border-color:#1B6B3A}
-.sugg{display:flex;gap:6px;flex-wrap:wrap;padding:0 12px 8px}
+.sugg{display:flex;gap:6px;flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;padding:0 12px 8px;flex:none}   /* one row: it scrolls sideways, the chat keeps the height */
+.sugg::-webkit-scrollbar{display:none}
+.sugg .chip{flex:none;white-space:nowrap}
 .sugg .chip:disabled{opacity:.45;cursor:not-allowed}
 .chip{height:24px;padding:0 9px;border:1px solid var(--line);border-radius:999px;font-size:12px;color:var(--muted);display:inline-flex;align-items:center;gap:6px;background:var(--panel)}
 button.chip:hover{color:var(--ink);border-color:var(--faint)}
@@ -212,6 +271,7 @@ button.chip:hover{color:var(--ink);border-color:var(--faint)}
 .rrow:hover{background:var(--raise)}
 .rrow.playing{box-shadow:inset 3px 0 0 var(--replay);background:color-mix(in srgb,var(--replay) 9%,var(--panel))}
 .rrow img{width:72px;height:46px;object-fit:cover;border-radius:4px;background:var(--view);display:block}
+.rrow .noimg{width:72px;height:46px;display:flex;align-items:center;justify-content:center;font-size:10.5px;color:var(--muted);box-shadow:inset 0 0 0 1px var(--line);flex:none}   /* an episode without camera pictures */
 .rrow .nm{font-weight:500;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
 .rrow .meta{font-family:var(--mono);font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .rrow .note{color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -226,6 +286,13 @@ button.chip:hover{color:var(--ink);border-color:var(--faint)}
 .menu button:disabled{opacity:.4;cursor:not-allowed}
 .ib:disabled{opacity:.35;cursor:not-allowed}
 .ib.ok{color:var(--ok)}
+/* an uploaded episode's cloud mark that is a link: a step larger than the row's other icons, with the arrow of a link
+   that leads elsewhere at its top right, in the same green; the row keeps its height */
+.ib.linked{position:relative;width:30px;height:28px;margin:-2px 0;cursor:pointer}
+.ib.linked > svg:first-child{width:19px;height:19px}
+.ib.linked .ne{position:absolute;top:1px;right:0;width:8px;height:8px;stroke-width:1.5}
+.ib.linked:hover{background:color-mix(in srgb,var(--ok) 12%,transparent)}
+.ib.linked:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .menu form{display:flex;gap:4px;padding:4px}
 .menu form input{flex:1 1 0;min-width:0}
 
@@ -373,6 +440,72 @@ body{font-size:14px}
 .modal h2{font-family:var(--display);text-transform:uppercase;font-size:24px;line-height:1.2;letter-spacing:-.01em;font-weight:400}
 .scrim{background:rgba(26,26,26,.42);backdrop-filter:none}
 #setup{background:var(--bg)}
+/* The home: one card in the middle of the quiet ground, as the project dialog was (hairline border, square corners).
+   The card has one size: the list, or the New project form, scrolls inside it, and nothing moves between the two. */
+.home{display:flex;align-items:center;justify-content:center;padding:12px;overflow:hidden}
+.home .hwrap{width:min(100%,780px);height:min(700px,100%);max-height:100%;flex:none;background:var(--panel);border:1px solid var(--line);padding:20px 24px 16px;display:flex;flex-direction:column;gap:14px;min-height:0}
+.home .hbrand{display:flex;align-items:center;gap:12px;flex:none;height:26px;color:var(--ink)}
+.home .hbrand img{width:53px;height:auto;display:block}   /* its width is set, so its box is the same before and after the artwork has loaded */
+.home .hname{font-family:var(--display);text-transform:uppercase;font-size:20px;line-height:1;letter-spacing:-.01em;display:inline-block;width:200px;white-space:nowrap}
+.home[data-fonts="wait"] .hname{visibility:hidden}   /* the name is drawn once, in its own face (its box is there from the start) */
+.home .hbrand .sp{flex:1}
+.home[data-state="boot"] .hlist,.home[data-state="boot"] .hnew{visibility:hidden}   /* nothing but the mark until the page knows what to show */
+.home .hlist,.home .hnew{flex:1 1 0;min-height:0;display:flex;flex-direction:column}
+.home .hnew[hidden],.home .hlist[hidden]{display:none}
+/* two lines, always: what runs, then what to do. (Side by side when they fitted, the notice lost a line the moment the
+   countdown was answered, the list jumped up under the pointer, and a press on a project's row landed nowhere.) */
+.home .hrun{position:relative;flex:none;display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:10px 12px 12px;margin-bottom:14px;background:var(--raise);border:1px solid var(--ink)}
+.home .hrun[hidden]{display:none}
+.home .hrun-note{margin:0;font-size:12px;color:var(--muted)}
+.home .hrun[data-by="checks"] .hrun-dot{background:var(--faint);border-radius:0 !important}   /* not a person's run: a plain square, no green */
+.home .hrun-say{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;min-width:0}
+.home .hrun-say b{font-weight:600;font-size:15px}
+.home .hrun-dot{width:8px;height:8px;border-radius:50% !important;background:var(--ok);align-self:center;flex:none}
+.home .hrun[data-mode="real"]{border-color:var(--real)}
+.home .hrun[data-mode="real"] .hrun-dot{background:var(--real)}
+.home .hrun-act{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-height:var(--h)}
+.home #hrun-count{color:var(--muted);min-width:11ch;text-align:right;font-variant-numeric:tabular-nums}
+.home .hrun-bar{position:absolute;left:0;right:0;bottom:0;height:2px;background:transparent}
+.home .hrun-bar i{display:block;height:100%;width:0;background:var(--accent)}
+.home .hrun[data-count="on"] .hrun-bar i{animation:hcount 5s linear forwards}
+@keyframes hcount{from{width:0}to{width:100%}}
+@media (prefers-reduced-motion: reduce){.home .hrun[data-count="on"] .hrun-bar i{animation:none;width:0}}   /* the seconds are still counted in words */
+.home .prow .c-mode.run{color:var(--ok);font-weight:600}
+.home .hblock{flex:none;display:flex;align-items:baseline;gap:12px;height:44px;padding:14px 0 10px;border-top:1px solid var(--line)}   /* one rhythm for both headings */
+.home #hstart{display:block;height:auto;padding-bottom:6px}
+.home #hstart h2{margin-bottom:10px}
+.home .hbody{display:flex}
+.home #hrun-open{border-color:var(--ink);font-weight:600}   /* the notice's default action, in ink: the screen keeps one primary button */
+.home .hbig{height:40px;min-width:168px;padding:0 20px;font-size:14px;font-weight:600;transition:transform .12s ease,box-shadow .12s ease}
+.home .hbig:hover{transform:translateY(-1px);box-shadow:0 3px 0 rgba(27,58,255,.22)}
+.home .hbig:active{transform:translateY(1px);box-shadow:none}
+.home h2{margin:0;flex:none;width:190px;white-space:nowrap;font-family:var(--display);text-transform:uppercase;font-size:16px;line-height:1.1;font-weight:400;letter-spacing:-.01em}
+.home .hcols,.home .prow{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) minmax(0,1.3fr) 96px 92px;gap:14px;align-items:center;padding:0 10px}
+.home .hcols{position:sticky;top:0;z-index:1;background:var(--panel);height:26px;font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--faint);border-bottom:1px solid var(--line)}   /* inside the list: its columns are the rows' own, whatever the scrollbar takes */
+.home #plist{flex:1 1 0;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
+.home .prow{width:100%;height:38px;margin:0;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;text-align:left;font-size:13px;transition:background .12s ease}
+.home .prow:hover,.home .prow:focus-visible{background:var(--raise)}
+.home .prow:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.home .prow > *{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.home .prow b{font-weight:600}
+.home .prow span{color:var(--muted)}
+.home .prow .c-mode[data-mode="real"]{color:var(--real)}
+.home .prow .cur{color:var(--accent)}
+.home .prow.skel .skline{width:60%;margin:0;height:11px}
+.home .prow.skel b.skline{width:46%}
+.home .hempty{padding:28px 12px;color:var(--muted)}
+.home .hback{display:flex;align-items:center;gap:16px;flex:none;padding:0 0 14px;border-bottom:1px solid var(--line)}
+.home .hback .btn svg{width:12px;height:12px;stroke:currentColor;fill:none;stroke-width:1.6}
+.home .hform{flex:1 1 0;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:12px 0 8px;display:flex;flex-direction:column;gap:12px}
+.home .hnew footer{flex:none;display:flex;gap:10px;align-items:center;justify-content:space-between;padding:14px 0 0;border-top:1px solid var(--line)}
+@media (max-width:760px){
+  .home{padding:0}
+  .home .hwrap{height:100%;border:0;padding:16px 14px 14px;gap:12px}
+  .home .hcols{display:none}
+  .home .prow{grid-template-columns:minmax(0,1fr) auto;height:52px;row-gap:0}
+  .home .prow .c-arm,.home .prow .c-cams{display:none}
+}
+@media (prefers-reduced-motion: reduce){.home .hbig,.home .prow{transition:none}.home .hbig:hover,.home .hbig:active{transform:none}}
 input[type=text],input[type=password],input[type=number],textarea,select{background:var(--panel)}
 .viewbox{background:#1a1a1a}
 .loading{color:#ADADAD}
@@ -380,7 +513,7 @@ input[type=text],input[type=password],input[type=number],textarea,select{backgro
 .vs:hover,.hs:hover,.vs.on,.hs.on{background:#1B3AFF}
 .call{font-family:ui-monospace,Menlo,Consolas,monospace}
 .msg.me{background:#EBEAE6;color:var(--ink)}
-.msg.ai{background:transparent;box-shadow:inset 0 0 0 1px var(--line)}
+.msg.ai{background:var(--panel);box-shadow:inset 0 0 0 1px var(--line)}
 .recb{color:#FFFFFF;background:#1B3AFF;border-color:#1B3AFF;box-shadow:none}
 .recb:hover{background:#1424B1}
 .recb.on{background:transparent;color:#1B3AFF}
@@ -445,6 +578,56 @@ body{padding:0}
 .dtc .n small{font-weight:400;font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:0 7px;line-height:17px}
 .dtc .w,.dtc .c{grid-column:2;font-size:12px;color:var(--muted)}
 .dtc .c{font-family:var(--mono);font-size:11px}
+/* the Perception panel: one list, one field, and the picture where results appear */
+.perc #perc-on{display:flex;flex-direction:column;gap:8px;padding:10px;min-width:0}
+.perc p{margin:0}
+.perc .pline{display:flex;align-items:center;gap:6px 8px;flex-wrap:wrap;min-width:0}
+.perc .pline .sp{flex:1}
+.perc .plab{font-weight:600}
+.perc .pnote,.perc .pby{font-size:12px;color:var(--muted)}
+.perc .pmini{height:var(--h-sm);padding:0 8px;font-size:12px}
+.perc .pdesc{display:flex;flex-direction:column;gap:6px;padding-bottom:10px;border-bottom:1px solid var(--line)}
+.perc #perc-desc-txt:empty::before{content:attr(data-empty);color:var(--muted)}
+.perc .pdesc[data-kind=error] #perc-desc-txt{color:var(--stop)}
+.perc .chip.add{color:var(--accent);border-color:var(--accent);cursor:pointer;height:22px}
+.perc .chip.add:hover{background:var(--accent);color:var(--on-accent)}
+.perc .pfield input[type=text]{flex:1 1 120px;height:var(--h);min-width:0}
+.perc .plist{display:flex;flex-direction:column}
+.perc .prw{display:grid;grid-template-columns:10px minmax(0,1fr) auto auto auto;align-items:center;gap:8px;min-height:30px;padding:2px 0 2px 2px;border-bottom:1px solid var(--line);cursor:grab}
+.perc .plist .prw:first-child{border-top:1px solid var(--line)}
+.perc .prw b{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.perc .prw .pres{font-size:12px;color:var(--muted);white-space:nowrap}
+.perc .prw[data-state=found] .pres{color:var(--ok)}
+.perc .prw[data-state=none] .pres,.perc .prw[data-state=error] .pres{color:var(--stop)}
+.perc .pdot{width:8px;height:8px;border-radius:50% !important;border:1px solid var(--faint);background:none;justify-self:center}
+.perc .prw[data-state=found] .pdot{background:var(--ok);border-color:var(--ok)}
+.perc .prw[data-state=none] .pdot,.perc .prw[data-state=error] .pdot{background:var(--stop);border-color:var(--stop)}
+.perc .prw.drag{opacity:.4}
+.perc .prw:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.perc .prw:hover{background:var(--raise)}
+.perc .ploose{grid-template-columns:10px minmax(0,1fr) auto auto;cursor:default;border:1px dashed var(--line);padding:2px 6px 2px 4px}
+.perc .ploose[hidden]{display:none}
+.perc .plink{border:0;background:none;padding:0;color:var(--accent);text-decoration:underline;font-size:12px;margin-right:8px}
+.perc #perc-foot:empty{display:none}
+.perc .pcv{background:var(--view);line-height:0}
+.perc .pcv canvas{width:100%;height:auto;display:block}
+.perc #perc-res{display:flex;flex-direction:column;gap:6px}
+.perc .psay{font-weight:600}
+.perc .psay[data-kind=error],.perc .psay[data-kind=none]{color:var(--stop);font-weight:500}
+.perc .pfound{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:3px;font-size:12px}
+.perc .pfound li{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.perc .pfound i{width:9px;height:9px;flex:none;align-self:center}
+.perc .pfound span{color:var(--muted)}
+.perc .pdet{border-top:1px solid var(--line);padding-top:6px}
+.perc .pdet summary{cursor:pointer;font-size:12px;color:var(--muted);user-select:none}
+.perc .pdet[open]{display:flex;flex-direction:column;gap:8px}
+.perc .pwith{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--muted)}
+.perc .pwith select,.perc .pwith input{height:var(--h-sm);font-size:12px}
+.perc .pwith input[type=number]{width:74px}
+.perc .ptries{display:flex;flex-direction:column;gap:4px}
+.perc .ptry{display:flex;gap:8px;align-items:baseline;justify-content:space-between;text-align:left;padding:5px 8px;border:1px solid var(--line);background:var(--panel);font-size:12px}
+.perc .ptry span{color:var(--muted)}
+.perc .ptry[aria-pressed=true]{border-color:var(--ink)}
 .words{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .words .chip{color:var(--ink);padding-right:3px}
 .words .chip button{width:18px;height:18px;border-radius:50%;display:grid;place-items:center;color:var(--muted)}
@@ -489,9 +672,10 @@ details.adv .in{display:flex;flex-direction:column;gap:14px;padding-top:12px}
 <div class="app" id="app" data-mode="sim">
   <div class="top">
     <span class="brand"><svg viewBox="0 0 154.909 64.8349" fill="currentColor" role="img" aria-label="Dimensional"><path d="M0 0H32.4174C50.3211 0 64.8349 14.5138 64.8349 32.4174C64.8349 50.3211 50.3211 64.8349 32.4174 64.8349H0V0Z"/><rect x="68.6562" width="37.0485" height="64.8349"/><rect x="109.176" width="20.8398" height="64.8349"/><rect x="133.488" width="9.26212" height="64.8349"/><rect x="146.227" width="4.63106" height="64.8349"/><rect x="154.33" width="0.578883" height="64.8349"/></svg>Tulipulation</span>
-    <button class="pill" id="setup-btn" title="Open or make another project"><small>Project</small><span id="setup-name">Project</span></button>
-    <button class="ib" id="pset-btn" aria-label="Project settings" title="Project settings"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.6v2M8 12.4v2M1.6 8h2M12.4 8h2M3.5 3.5l1.4 1.4M11.1 11.1l1.4 1.4M12.5 3.5l-1.4 1.4M4.9 11.1l-1.4 1.4"/></svg></button>
+    <!-- the project's chip opens its settings; "Close project" is the one way out of a project (the Leave dialog) -->
+    <button class="pill" id="pset-btn" title="Project settings" aria-label="Project settings"><small>Project</small><span id="setup-name">Project</span><svg class="gear" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.6v2M8 12.4v2M1.6 8h2M12.4 8h2M3.5 3.5l1.4 1.4M11.1 11.1l1.4 1.4M12.5 3.5l-1.4 1.4M4.9 11.1l-1.4 1.4"/></svg></button>
     <button class="pill" id="task-btn" aria-haspopup="true"><small>Task</small><span id="task-name">Put the block in the bin</span></button>
+    <button class="btn quiet" id="setup-btn" title="Close this project and go back to the projects"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>Close project</button>
     <span class="sp"></span>
     <button class="btn" id="panels-btn" aria-haspopup="true">Panels</button>
     <button class="stop" id="stop">E-STOP</button>
@@ -510,7 +694,7 @@ details.adv .in{display:flex;flex-direction:column;gap:14px;padding-top:12px}
     </div>
     <span class="sp" id="band-sp"></span>
     <span class="bmode" id="band-mode" title="Where this project runs">SIMULATION</span>
-    <span class="bhw" id="band-hw"><i></i><span id="band-hw-txt">Seeed B601-DM connected</span></span>
+    <span class="bhw" id="band-hw"><i></i><span id="band-hw-txt">Seeed B601-DM plugged in</span></span>
     <button class="btn" id="to-cam" hidden title="The real camera of this project, no arm is driven">Camera only</button>
     <button class="btn" id="to-real">Run on real hardware…</button>
     <button class="btn" id="to-sim" hidden>Back to simulation</button>
@@ -526,7 +710,9 @@ details.adv .in{display:flex;flex-direction:column;gap:14px;padding-top:12px}
     </section>
     <section class="panel" data-id="view" data-title="3D view">
       <div class="ph"><span class="t">3D view</span><span class="s" id="view-sub">MuJoCo state</span><span class="sp"></span><button class="btn lyr" id="obs-clear" hidden title="Take the scanned objects out of the planner's world again">Clear</button><button class="btn lyr" id="obs-sync" hidden title="DimOS's refresh_obstacles: put the scanned objects into the planner's world">Add scanned</button><button class="btn lyr" id="obs-toggle" aria-pressed="false" title="Draw what the planner believes is in the way">Planner obstacles</button><button class="btn lyr" id="grasp-btn" title="Show how the arm would grasp a scanned object">Grasps</button><button class="btn lyr" id="view-reset" title="Back to the whole arm and table (or double-click empty space). Drag: turn the view. Scroll or pinch: zoom. Right-drag, Shift+drag or two fingers on a trackpad: move the view.">Reset view</button></div>
-      <div class="viewbox" id="mainbox"><canvas id="main"></canvas><div class="loading" id="main-load">Loading the scene…</div></div>
+      <div class="viewbox" id="mainbox"><canvas id="main"></canvas><div class="loading" id="main-load">Loading the scene…</div>
+        <!-- who has the arm, when it is not this page: shown while someone else holds it, and at once when a teleop key is pressed in vain -->
+        <div class="armhold" id="armhold" hidden role="status" aria-live="polite"><i aria-hidden="true"></i><span class="armhold-say"><b id="armhold-who"></b><span id="armhold-why"></span></span><button class="btn pmini" type="button" id="armhold-act" hidden></button></div></div>
     </section>
     <section class="panel" data-id="teleop" data-title="Teleop">
       <div class="ph"><span class="t">Teleop</span><span class="sp"></span></div>
@@ -557,6 +743,7 @@ details.adv .in{display:flex;flex-direction:column;gap:14px;padding-top:12px}
           <div class="vrow"><span class="muted">Planning Groups</span><button class="k on" style="height:24px" aria-pressed="true">arm</button></div>
           <div class="vrow"><label class="muted" for="pl-preset">Target preset</label><select id="pl-preset"><option>Select preset...</option><option>Current</option></select></div>
           <div class="vrow"><span class="muted">Feasibility</span><code id="pl-feas">unknown</code></div>
+          <p class="plwhy" id="pl-why" hidden aria-live="polite"></p>
           <div class="vrow"><label class="muted" for="pl-speed">Next plan speed</label><span style="display:flex;gap:6px;align-items:center;min-width:0"><input type="range" id="pl-speed" min="0.05" max="1" step="0.05" value="1" style="min-width:0;flex:1 1 60px"><span class="mono" id="pl-speed-v">1.00</span></span></div>
           <div class="vrow"><label class="muted" for="pl-mode">Planning mode</label><select id="pl-mode"><option value="joint">Joint space</option><option value="cart">Cartesian space</option></select></div>
           <button class="btn pri" id="pl-plan" disabled>Plan</button>
@@ -590,8 +777,54 @@ details.adv .in{display:flex;flex-direction:column;gap:14px;padding-top:12px}
       </form>
       <div class="rtools" id="calib-need" hidden style="background:#F9EDD4;color:#4E3415"><span style="flex:1 1 160px" id="calib-need-txt">The agent cannot see yet: calibrate the camera first.</span><button class="btn pri" id="calib-need-go" style="height:26px">Calibrate</button></div>
       <div class="chat" id="chat" aria-live="polite" hidden></div>
+      <!-- what the agent is doing now, for how long, and the tokens the provider reported; then the turn's summary -->
+      <div class="aline" id="agent-line" hidden><span class="adot" aria-hidden="true"></span><span id="agent-doing"></span><span class="sp"></span><span id="agent-fig" class="afig"></span><button class="btn pmini" type="button" id="agent-stop" hidden title="Stop waiting for tools that have not answered: the turn ends. To halt the arm use E-STOP.">Stop</button></div>
       <div class="sugg" id="sugg" hidden></div>
       <form class="sayf" id="say" hidden><input id="say-in" type="text" placeholder="Ask or tell the robot" aria-label="Message to the agent" autocomplete="off"><button class="btn pri" type="submit">Send</button></form>
+    </section>
+    <section class="panel" data-id="perception" data-title="Perception">
+      <div class="ph"><span class="t">Perception</span><span class="s" id="perc-sub"></span><span class="sp"></span></div>
+      <div class="pb perc">
+        <p class="empty" id="perc-off" hidden></p>
+        <div id="perc-on">
+          <!-- what the camera shows now, in free words; the things it names can go on the list -->
+          <div class="pdesc" id="perc-desc">
+            <div class="pline"><span class="plab" id="perc-desc-lab">The camera shows</span><span class="pby" id="perc-desc-by"></span><span class="sp"></span><button class="btn pmini" type="button" id="perc-describe">Describe</button></div>
+            <p id="perc-desc-txt"></p>
+            <div class="words" id="perc-offers" aria-label="Things the description names: press one to add it to the list"></div>
+          </div>
+          <!-- the one field: a word is tried here, and kept if it is worth it -->
+          <form class="pline pfield" id="perc-try">
+            <input type="text" id="perc-word" list="perc-known" placeholder="A thing to look for" aria-label="A thing to look for: Enter tries it" autocomplete="off" maxlength="40"><datalist id="perc-known"></datalist>
+            <button class="btn pri" type="submit" id="perc-go">Try</button>
+            <button class="btn" type="button" id="perc-all" hidden>Try all</button>
+          </form>
+          <div class="prw ploose" id="perc-loose" hidden></div>
+          <!-- the list: every thing with its last result -->
+          <div class="plist" id="perc-list" role="list" aria-label="Things to look for"></div>
+          <p class="pnote" id="perc-empty" hidden></p>
+          <p class="pnote" id="perc-foot"><button class="plink" id="perc-back" type="button" hidden></button><span id="perc-saved" aria-live="polite"></span><span id="perc-step" aria-live="polite"></span></p>
+          <!-- the picture the detector looked at, with what it found -->
+          <div id="perc-res" hidden>
+            <div class="pcv" id="perc-cvbox"><canvas id="perc-cv" aria-label="The picture the detector looked at, with what it found"></canvas></div>
+            <p class="pline" id="perc-by" hidden></p>
+            <p class="psay" id="perc-say"></p>
+            <p><button class="btn" type="button" id="perc-instead" hidden>Try with the project's detector</button></p>
+            <ul class="pfound" id="perc-found"></ul>
+          </div>
+          <details class="pdet" id="perc-details">
+            <summary>Details</summary>
+            <p class="pnote" id="perc-used"></p>
+            <div class="pline"><label class="pwith">try with <select id="perc-det" aria-label="Detector for the next tries"></select></label>
+              <label class="pwith">threshold <input type="number" id="perc-thr" min="0" max="1" step="0.01" aria-label="Threshold for the next tries"></label>
+              <label class="pwith">masks <select id="perc-seg" aria-label="Masks for the next tries"><option value="">as the project</option><option value="none">none</option><option value="yolo">yolo</option><option value="edgetam">edgetam</option></select></label></div>
+            <p class="pnote" id="perc-tries-h" hidden>The last tries (press one to see it again):</p>
+            <div class="ptries" id="perc-tries" aria-label="The last tries"></div>
+            <div class="pline"><label class="pwith">described by <select id="perc-how" aria-label="Who describes the picture"><option value="auto">whichever can run</option><option value="local">the local model</option><option value="openai">OpenAI, with the project's key</option></select></label></div>
+            <p class="pnote"><span id="perc-det-now"></span> <button class="plink" type="button" id="perc-det-change">Change the detector…</button></p>
+          </details>
+        </div>
+      </div>
     </section>
     <section class="panel" data-id="recs" data-title="Recordings">
       <div class="ph"><span class="t">Recordings</span><span class="s" id="recs-sub"></span><span class="sp"></span></div>
@@ -607,28 +840,52 @@ details.adv .in{display:flex;flex-direction:column;gap:14px;padding-top:12px}
     </section>
   </div>
 
-  <!-- project -->
-  <div class="scrim" id="setup">
-    <div class="modal" role="dialog" aria-label="Project">
-      <header>
-        <div class="seg2" role="tablist"><button role="tab" id="tab-new" aria-selected="true">New project</button><button role="tab" id="tab-open" aria-selected="false">Open project</button></div>
+  <!-- home: the first screen, and the screen between projects. One screen that does not scroll: the list scrolls
+       inside its own area. While the page finds out what to show (a project may already be running) only the mark
+       is there, at the place it keeps; nothing of the home appears and then goes away. -->
+  <div class="scrim home" id="setup" data-state="boot" data-view="list" data-fonts="wait">
+    <div class="hwrap">
+      <header class="hbrand">
+        <img src="assets/dimensional-symbol.svg" alt="Dimensional" width="57" height="24">
+        <span class="hname">Tulipulation</span>
+        <span class="sp"></span>
         <button class="ib" id="setup-x" aria-label="Close" hidden><svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
       </header>
-      <div class="body" id="pane-new">
+      <section class="hlist" id="pane-open" aria-labelledby="hopen-h">
+        <!-- a project that is already running when the app is opened: said first, opened after five seconds unless told otherwise -->
+        <div class="hrun" id="hrun" hidden role="status" aria-live="polite">
+          <div class="hrun-say"><span class="hrun-dot" aria-hidden="true"></span><span class="muted" id="hrun-lead">Running now</span><b id="hrun-name"></b><span id="hrun-arm"></span><span class="tagm" id="hrun-mode"></span><span class="muted" id="hrun-for"></span></div>
+          <div class="hrun-act"><span id="hrun-count"></span><button class="btn" type="button" id="hrun-open">Open now</button><button class="btn" type="button" id="hrun-stay">Stay here</button><button class="btn" type="button" id="hrun-stop" hidden>Stop</button></div>
+          <p class="hrun-note" id="hrun-note" hidden>Started by the app's own checks, not by a person. Take over stops the checks and gives you the bench as it is.</p>
+          <div class="hrun-bar" aria-hidden="true"><i id="hrun-fill"></i></div>
+        </div>
+        <!-- two choices of equal standing: the same heading, the same left edge, the same space above and below. The first
+             one is emphasised only by holding the one primary button of the screen. -->
+        <div class="hblock" id="hstart"><h2 id="hstart-h">Start new project</h2><div class="hbody"><button class="btn pri hbig" id="tab-new" type="button" aria-describedby="hstart-h">New project</button></div></div>
+        <div class="hblock hopen"><h2 id="hopen-h">Open project</h2><span class="muted" id="pcount">&nbsp;</span></div>
+        <div id="plist" role="list" aria-busy="true"><div class="hcols" aria-hidden="true"><span>Name</span><span>Arm</span><span>Cameras</span><span>Last used</span><span>Last run</span></div><div class="prow skel" aria-hidden="true"><b class="skline">&nbsp;</b><span class="skline">&nbsp;</span><span class="skline">&nbsp;</span><span class="skline">&nbsp;</span><span class="skline">&nbsp;</span></div><div class="prow skel" aria-hidden="true"><b class="skline">&nbsp;</b><span class="skline">&nbsp;</span><span class="skline">&nbsp;</span><span class="skline">&nbsp;</span><span class="skline">&nbsp;</span></div><div class="prow skel" aria-hidden="true"><b class="skline">&nbsp;</b><span class="skline">&nbsp;</span><span class="skline">&nbsp;</span><span class="skline">&nbsp;</span><span class="skline">&nbsp;</span></div><div class="prow skel" aria-hidden="true"><b class="skline">&nbsp;</b><span class="skline">&nbsp;</span><span class="skline">&nbsp;</span><span class="skline">&nbsp;</span><span class="skline">&nbsp;</span></div><div class="prow skel" aria-hidden="true"><b class="skline">&nbsp;</b><span class="skline">&nbsp;</span><span class="skline">&nbsp;</span><span class="skline">&nbsp;</span><span class="skline">&nbsp;</span></div><div class="prow skel" aria-hidden="true"><b class="skline">&nbsp;</b><span class="skline">&nbsp;</span><span class="skline">&nbsp;</span><span class="skline">&nbsp;</span><span class="skline">&nbsp;</span></div></div>
+      </section>
+      <section class="hnew" id="pane-new" hidden aria-labelledby="hnew-h">
+        <div class="hback"><button class="btn" id="tab-open" type="button" aria-label="Back to the projects"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3L5 8l5 5"/></svg>Projects</button><h2 id="hnew-h">New project</h2></div>
+        <div class="body hform">
         <div class="two">
           <div class="fl"><label for="pname">Project name</label><input type="text" id="pname" placeholder="My first project" autocomplete="off"></div>
           <div class="fl"><label for="goal">What task are you trying to accomplish?</label><input type="text" id="goal" placeholder="Put the block in the bin" autocomplete="off"></div>
         </div>
-        <div class="fl"><label for="pkey">Agent API key <span>optional</span></label><input type="password" id="pkey" placeholder="Paste a key to use the agent, or add it later" autocomplete="off"></div>
+        <div class="two">
+          <div class="fl"><label for="pkey">Agent API key <span>optional</span></label><input type="password" id="pkey" placeholder="Paste a key, or add it later" autocomplete="off"></div>
+          <!-- the one setting that used to sit under "Advanced": which of DimOS's detectors finds things in the picture.
+               A plain field, always in sight; the project's settings show what was measured for each. -->
+          <div class="fl"><label for="np-det">Detector <span>finds things in the picture</span></label><select id="np-det"></select></div>
+        </div>
         <div class="fl"><span class="lab"><span>Arm</span></span><div class="arms" id="arms" role="radiogroup" aria-label="Arm"><div class="arm skel" aria-hidden="true"><div class="pvw"><div class="skbox"></div></div><div class="i"><span class="n skline">&nbsp;</span><span class="d skline short">&nbsp;</span></div></div><div class="arm skel" aria-hidden="true"><div class="pvw"><div class="skbox"></div></div><div class="i"><span class="n skline">&nbsp;</span><span class="d skline short">&nbsp;</span></div></div><div class="arm skel" aria-hidden="true"><div class="pvw"><div class="skbox"></div></div><div class="i"><span class="n skline">&nbsp;</span><span class="d skline short">&nbsp;</span></div></div></div></div>
         <div class="fl"><span class="lab"><span>Cameras</span><span id="cam-hint"></span></span><div class="arms" id="cams"><div class="arm skel" aria-hidden="true"><div class="pvw"><div class="skbox"></div></div><div class="i"><span class="n skline">&nbsp;</span><span class="d skline short">&nbsp;</span></div></div><div class="arm add skel" aria-hidden="true"></div></div></div>
-              <details class="adv" id="np-adv"><summary>Advanced</summary><div class="in" id="np-seeing"></div></details>
-      </div>
-      <div class="body" id="pane-open" hidden><div id="plist"><div class="prow skel" aria-hidden="true"><div><b class="skline">&nbsp;</b><div class="meta skline short">&nbsp;</div></div><span></span></div><div class="prow skel" aria-hidden="true"><div><b class="skline">&nbsp;</b><div class="meta skline short">&nbsp;</div></div><span></span></div><div class="prow skel" aria-hidden="true"><div><b class="skline">&nbsp;</b><div class="meta skline short">&nbsp;</div></div><span></span></div></div></div>
-      <footer>
-        <span class="bpn" id="bpn"></span>
-        <button class="btn pri" id="launch">Create project</button>
-      </footer>
+        </div>
+        <footer>
+          <span class="bpn" id="bpn"></span>
+          <button class="btn pri" id="launch">Create project</button>
+        </footer>
+      </section>
     </div>
   </div>
 
@@ -751,6 +1008,7 @@ details.adv .in{display:flex;flex-direction:column;gap:14px;padding-top:12px}
 <script src="app.js"></script>
 <script src="recs.js"></script>
 <script src="agent.js"></script>
+<script src="perception.js"></script>
 <script src="planner.js"></script>
 <script src="cloud.js"></script>
 <script src="headset.js"></script>

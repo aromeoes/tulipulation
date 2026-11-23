@@ -173,6 +173,8 @@ class Page:
         params = {"type": kind, "key": key.upper() if shift and len(key) == 1 else key, "code": code, "windowsVirtualKeyCode": vk, "modifiers": 8 if shift else 0}
         if kind == "keyDown":
             self._ask()
+            if key in ("Enter", " "):
+                params["text"] = "\r" if key == "Enter" else " "   # what makes a focused button or field act on the key
         self.call("Input.dispatchKeyEvent", params)
 
     def key_hold(self, key: str, seconds: float, shift: bool = False) -> None:

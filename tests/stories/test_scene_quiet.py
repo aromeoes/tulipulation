@@ -289,22 +289,21 @@ def test_new_project_form_is_laid_out_before_its_models_arrive(page, dimos):
     installed = page.call("Page.addScriptToEvaluateOnNewDocument", {"source": SLOW_MODELS})["result"]["identifier"]
     try:
         page.goto(APP)
-        # first paint: the catalog has not even answered, the form is there in full
+        # first paint: the catalog has not even answered. The home shows only its mark (test_home.py looks at that
+        # frame by frame); the form is in the page, not on the screen
         page.wait_js("document.readyState !== 'loading' && !!document.getElementById('arms')", 20)
-        first = page.js(BOXES)
-        first_slots = page.js(SLOTS)
         assert page.js("!window.tulip || !tulip.booted"), "the page was already done loading: the first state was not seen"
-        assert len([k for k in first if k.startswith("arm card")]) == 3 and len([k for k in first if k.startswith("camera card")]) == 2, first
-        assert len(first_slots) == 4 and all(s["skeleton"] == 1 and all(s["skeleton_size"]) for s in first_slots), first_slots
-        assert page.js("document.querySelectorAll('#plist .prow.skel').length") == 3
-        page.shot(SCREENS / "new-project-skeleton.png")
-        # the catalog is in, the models are not yet: the real cards, each with its skeleton
+        assert page.js("document.getElementById('pane-new').hidden && document.getElementById('setup').dataset.view === 'list'"), "the form was on the screen before it was asked for"
+        # the catalog is in, the models are not yet: the form opens with the real cards, each with its skeleton
         page.wait_js("!!window.tulip && tulip.booted", 30)
         page.click("#tab-new")
+        page.wait_js("!document.getElementById('pane-new').hidden", 5, "the form")
         waiting = page.js(BOXES)
         slots = page.js(SLOTS)
-        assert slots and all(not s["ready"] and s["skeleton"] > 0.9 and s["canvas"] < 0.1 for s in slots), slots
+        assert len([k for k in waiting if k.startswith("arm card")]) == 3 and len([k for k in waiting if k.startswith("camera card")]) == 2, waiting
+        assert len(slots) == 4 and all(not s["ready"] and s["skeleton"] > 0.9 and s["canvas"] < 0.1 and all(s["skeleton_size"]) for s in slots), slots
         assert page.js("[...document.querySelectorAll('#arms .arm .d')].every(d => d.classList.contains('skline'))"), "the text that is not known yet is not a skeleton line"
+        page.shot(SCREENS / "new-project-skeleton.png")
         # every model drawn: each skeleton gone, and not one box has moved or changed size
         page.wait_js("[...document.querySelectorAll('#arms .pvw, #cams .pvw')].every(p => p.classList.contains('ready')) && [...document.querySelectorAll('#arms .arm .d')].every(d => /DOF/.test(d.textContent))", 60, "the models")
         page.pump(0.8)
@@ -313,10 +312,8 @@ def test_new_project_form_is_laid_out_before_its_models_arrive(page, dimos):
         assert all(s["skeleton"] < 0.05 and s["canvas"] > 0.95 for s in final), final
         moved = {k: (waiting[k], done[k]) for k in done if k in waiting and waiting[k] != done[k]}
         assert not moved, f"the form's boxes changed when the models arrived: {moved}"
-        moved = {k: (first[k], done[k]) for k in done if k in first and first[k] != done[k]}
-        assert not moved, f"the form's boxes differ between the first frame and the loaded form: {moved}"
         assert page.js("document.querySelectorAll('#cams .camc').length") == 1
-        (OUT / "form_layout.json").write_text(json.dumps({"boxes_first_frame": first, "boxes_loaded": done}, indent=1))
+        (OUT / "form_layout.json").write_text(json.dumps({"boxes_with_skeletons": waiting, "boxes_loaded": done}, indent=1))
         page.shot(SCREENS / "new-project.png")
     finally:
         page.call("Page.removeScriptToEvaluateOnNewDocument", {"identifier": installed})

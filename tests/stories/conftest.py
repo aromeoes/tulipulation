@@ -92,7 +92,17 @@ def whose(fresh: bool = False) -> dict:
     if not fresh and _whose_cache is not None and time.time() - _whose_cache[0] < 1.0:
         return _whose_cache[1]
     try:
-        said = _send("GET", "apps/tulipulation/api/run", None, 15)
+        # The server answers one request at a time: while it cuts or reads a large episode it can be slow to say.
+        # It is asked three times before the answer counts as unknown (the full run of 2026-11-20 stopped itself
+        # at E6 on one slow answer about its own run). Unknown still means "not ours".
+        for attempt in range(3):
+            try:
+                said = _send("GET", "apps/tulipulation/api/run", None, 20)
+                break
+            except Exception:
+                if attempt == 2:
+                    raise
+                time.sleep(2.0)
         if not isinstance(said, dict) or "running" not in said:
             raise RuntimeError("no answer")
     except Exception as error:
@@ -109,6 +119,11 @@ def whose(fresh: bool = False) -> dict:
 def someone_elses(said: dict | None = None) -> str | None:
     """Why the run that is up is not this session's, or None (nothing runs, or it is ours)."""
     said = whose() if said is None else said
+    # a person took over a run of this session (they pressed Take over, opened another project over it, or stopped
+    # it): the session ends, also when nothing runs at this moment, and starts nothing under them
+    taken = said.get("taken_from") == TOKEN and 0 <= time.time() - float(said.get("taken_at") or 0.0) < 600.0
+    if taken:
+        return f"a person took over this session's run {time.time() - float(said['taken_at']):.0f} s ago: the bench is theirs"
     if not (said.get("running") or said.get("starting")):
         return None
     if said.get("launched_by") == TOKEN:
@@ -456,6 +471,52 @@ def _story_of_the_check(request):
     story()
 
 
+#: The agent's tools that move the arm or the gripper (the same list the chat's status line and the prompt use).
+MOVING_TOOLS = ("go_home", "go_init", "move_to_joints", "move_to_pose", "pick_object", "place_at", "open_gripper", "close_gripper", "set_gripper")
+
+
+def commanded(dimos: Dimos, timeout: float = 1.5) -> dict[str, float]:
+    """What the coordinator is commanding the joints to right now: the newest message of its joint command stream.
+    Empty when the stream is silent (the coordinator commands nothing until something has been commanded once: so it
+    is in Camera only, where nothing primes it)."""
+    try:
+        value = dimos.peek("coordinator_joint_command", timeout) or {}
+    except RuntimeError as error:
+        if "sent nothing" in str(error):
+            return {}
+        raise
+    names, positions = value.get("name") or value.get("names") or [], value.get("position") or value.get("positions") or []
+    return {str(n): float(p) for n, p in zip(names, positions)}
+
+
+class Stillness:
+    """Proof that a stretch of a check moved nothing: the joint COMMAND stream is read before, during and after
+    (a command is what would move the arm; the joint states alone could miss a move that was commanded and
+    undone), and the joint states before and after. A stream that was silent must stay silent, or command the
+    joints to where they are."""
+
+    def __init__(self, dimos: Dimos) -> None:
+        self.dimos = dimos
+        self.command0, self.joints0 = commanded(dimos), dimos.joints()
+        self.worst, self.appeared = 0.0, False
+
+    def look(self) -> None:
+        now = commanded(self.dimos, 0.6 if not self.command0 else 1.5)
+        before = self.command0 or self.joints0      # a stream that was silent: compare with where the joints were
+        if now and not self.command0:
+            self.appeared = True
+        self.worst = max([self.worst, *[abs(now[n] - v) for n, v in before.items() if n in now]])
+
+    def moved(self) -> str | None:
+        """Why this was not still, or None."""
+        self.look()
+        if self.worst > 0.002:
+            return f"a joint was commanded {self.worst:.4f} rad away from where it was held"
+        after = self.dimos.joints()
+        drift = max(abs(after[n] - v) for n, v in self.joints0.items() if n in after)
+        return f"a joint moved {drift:.4f} rad" if drift > 0.004 else None
+
+
 def in_simulation(page: Page) -> bool:
     """After a project was clicked or created: where its arm is plugged in the app asks "Simulation" or "Real
     hardware". The checks always answer Simulation (they never connect to an arm). True if it asked."""
@@ -464,6 +525,13 @@ def in_simulation(page: Page) -> bool:
         page.click("#mode-sim")
         return True
     return False
+
+
+def show_projects(page: Page) -> None:
+    """The home's list of projects. It is what the home shows by itself; from the New project form it is one press back."""
+    if page.js("document.getElementById('setup').dataset.view === 'new'"):
+        show_projects(page)
+    page.wait_js("!document.getElementById('pane-open').hidden", 10, "the list of projects")
 
 
 def open_project(page: Page, dimos: Dimos, project: dict, timeout: float = 300) -> None:
@@ -478,9 +546,14 @@ def open_project(page: Page, dimos: Dimos, project: dict, timeout: float = 300) 
             page.click("#setup-btn")
             page.click("#leave-yes")
         page.wait_js("!document.getElementById('setup').hidden", 20)
-        page.click("#tab-open")
+        show_projects(page)
         page.wait_js(f"!!document.querySelector('[data-project=\"{project['id']}\"]')", 20)
         page.click(f'[data-project="{project["id"]}"]')
+        page.pump(0.4)
+        # another project runs (the home announces it and does not join it by itself): opening this one says that it
+        # stops the other, and the check agrees
+        if page.js("!document.getElementById('leave').hidden && document.getElementById('leave').dataset.then === 'open-other'"):
+            page.click("#leave-yes")
         in_simulation(page)
     waiting = not page.js("!!tulip.ready")
     if waiting:

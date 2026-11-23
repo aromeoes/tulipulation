@@ -485,8 +485,13 @@ class Keeper:
         # the folder goes when a run that was seen is gone, or when a launch is long over without one
         if folder.exists() and ((self.ran and quiet > QUIET_S) or quiet > NEVER_RAN_S):
             sessions = self.data_dir / "sessions"
-            if folder.is_relative_to(sessions):
-                shutil.rmtree(sessions, ignore_errors=True)
+            # Only this session's own folder goes, and only while it is still the one that was asked for last. A new
+            # launch may have been asked for while the Desktop was being asked whether the run is there (that takes up
+            # to seconds): it has made its own folder under `sessions` by now, and taking the whole tree away, as
+            # this did until 2026-11-20, left its recorder without a place for its file ("unable to open database
+            # file": a project opened right after another one was stopped did not start).
+            if folder.is_relative_to(sessions) and self._active_folder() == folder:
+                shutil.rmtree(folder, ignore_errors=True)
             with self.lock:
                 self.holds, self.resume, self.used, self.rate, self.last, self.ran = [], {}, 0, 0.0, None, False
 

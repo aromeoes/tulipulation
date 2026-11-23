@@ -14,7 +14,7 @@ import time
 
 import pytest
 
-from conftest import APP, OUT, SCREENS, api, call, cut_wait, in_simulation, point, scene_rect, serial_ports_held, story, story_project, wait_until
+from conftest import APP, OUT, SCREENS, api, call, cut_wait, in_simulation, point, scene_rect, serial_ports_held, story, story_project, wait_until, show_projects
 
 SHOTS = SCREENS / "real"
 
@@ -74,7 +74,7 @@ def test_S3_opening_asks_where_to_run_and_every_launch_shows_over_the_workbench(
     story("S3")
     page.goto(APP)
     page.wait_js("!!window.tulip && tulip.booted && !document.getElementById('setup').hidden && !tulip.launching", 120, "the project dialog")
-    page.click("#tab-open")
+    show_projects(page)
     page.wait_js(f"!!document.querySelector('[data-project=\"{project['id']}\"]')", 20)
     page.click(f'[data-project="{project["id"]}"]')
     page.wait_js("!document.getElementById('modeask').hidden", 5, "the choice of mode")
@@ -126,7 +126,9 @@ def test_S3_opening_asks_where_to_run_and_every_launch_shows_over_the_workbench(
     # a relaunch (here: project settings applied) is shown the same way; the project list never comes back
     page.click("#pset-btn")
     page.wait_js("!document.getElementById('pset').hidden", 10)
-    page.click('#pset-seeing .words .chip button[aria-label="Remove black box"]')
+    before_detector = api("GET", f"projects/{project['id']}")["perception"]["detector"]
+    other = "moondream" if before_detector != "moondream" else "owlv2"
+    page.click(f'#pset-seeing .dtc[data-detector="{other}"]')
     page.click("#pset-yes")
     page.wait_js("!document.getElementById('lov').hidden", 3, "the overlay on a relaunch")
     seen_setup = False
@@ -135,7 +137,7 @@ def test_S3_opening_asks_where_to_run_and_every_launch_shows_over_the_workbench(
         seen_setup = seen_setup or page.js("!document.getElementById('setup').hidden")
         page.pump(0.4)
     assert page.js("tulip.ready") and not seen_setup, "the project list showed during the relaunch"
-    api("PUT", f"projects/{project['id']}", {"perception": {"prompts": ["blue cube", "brown box", "red can", "black box"]}})
+    api("PUT", f"projects/{project['id']}", {"perception": {"detector": before_detector}})   # the setting as it was (taken with the next launch)
     (OUT / "S3_open.json").write_text(json.dumps({"choice": choice, "first": first, "samples": len(samples)}, indent=1))
     story()
 
@@ -267,7 +269,7 @@ def test_S7_camera_only_runs_the_real_camera_with_no_arm(page, dimos):
     story("S7")
     page.goto(APP)
     page.wait_js("!!window.tulip && tulip.booted && !document.getElementById('setup').hidden && !tulip.launching", 120, "the project dialog")
-    page.click("#tab-open")
+    show_projects(page)
     page.wait_js(f"!!document.querySelector('[data-project=\"{project['id']}\"]')", 20)
     page.click(f'[data-project="{project["id"]}"]')
     page.wait_js("!document.getElementById('modeask').hidden", 5, "the choice of mode")
@@ -303,7 +305,8 @@ def test_S7_camera_only_runs_the_real_camera_with_no_arm(page, dimos):
         point(page, "#band", 3.5, "CAMERA ONLY: no arm is connected")
         point(page, '#dock .panel[data-id="cam0"]', 3.5, "the real camera's picture")
         point(page, "#tele-note", 3.0, "the keys move only the drawn arm")
-        assert "No arm is connected" in page.js("document.getElementById('calib-need-txt').textContent")
+        # no notice in the Agent panel in this mode: the band says it, and the agent says it when asked
+        assert page.js("document.getElementById('calib-need').hidden"), "the Agent panel shows a notice in Camera only"
         # the frustum is drawn from the mount (DimOS's tf for the camera's frame), and follows the drawn arm
         assert shown["rig"], "no camera frustum in the 3D view"
         drawn = "(() => { const r = tulip.world().views[0].rig; return {at: r.getWorldPosition(r.position.clone()).toArray(), on_hand: r.quaternion.toArray()} })()"
@@ -345,10 +348,13 @@ def test_S7_camera_only_runs_the_real_camera_with_no_arm(page, dimos):
             chips = page.js("[...document.querySelectorAll('#sugg .chip')].map(c => c.textContent)")
             said = chat(page, dimos, "What do you see?")
             looked = [e for e in said["entries"] if e["kind"] == "call" and e["tool"] in ("detect", "seen_things", "scan_objects")]
-            assert looked and said["answer"].strip(), said
+            assert said["answer"].strip(), said
             words = [e["args"].get("prompts") for e in looked if e["args"].get("prompts")]
-            wanted = set(api("GET", f"projects/{project['id']}")["perception"]["prompts"])
-            assert words and all(wanted <= set(w) for w in words), (words, wanted)
+            wanted = set(page.js("tulip.lookFor()"))     # on a real bench: what the person listed (R4 and A10 look at the answer itself)
+            if wanted:
+                assert words and all(wanted <= set(w) for w in words), (words, wanted)
+            else:
+                assert not any("blue cube" in w or "red can" in w for w in words), f"with an empty list the agent looked for the simulated bench's things: {words}"
             point(page, "#chat .msg.ai >>last", 4.0, "what the real camera sees")
             said = {"chips": chips, "calls": said["calls"], "looked_for": words, "answer": said["answer"]}
         # the mount editor: 10 degrees more tilt; the project restarts in the same mode and the frustum is there
@@ -410,7 +416,7 @@ def test_P4_a_launch_shows_only_the_project_being_started_and_cancel_cancels(pag
     story("P4")
     page.goto(APP)
     page.wait_js("!!window.tulip && tulip.booted && !document.getElementById('setup').hidden && !tulip.launching", 120, "the project dialog")
-    page.click("#tab-open")
+    show_projects(page)
     page.wait_js(f"!!document.querySelector('[data-project=\"{project['id']}\"]')", 20)
     page.click(f'[data-project="{project["id"]}"]')
     assert not in_simulation(page), "an arm that is not plugged in must not ask for a mode"

@@ -60,9 +60,10 @@
     // a real camera's place is never taken from its mount
     var none = !C.proj.cameras.length, need = none || (!tulip.calibrated() && (!C.proj.trust_mount || !!tulip.real)), first = -1;
     for (var k = 0; k < C.proj.cameras.length; k++) if (!calibrated(k) && first < 0) first = k;
-    $('calib-need').hidden = !need || !tulip.mods().agent;
+    // Camera only: no notice here (the band says the mode; the agent knows it has no arm and says so when asked)
+    $('calib-need').hidden = !need || !tulip.mods().agent || !!tulip.cameraOnly;
     var which = String($('camt' + Math.max(0, first)).dataset.full || $('camt' + Math.max(0, first)).textContent).toLowerCase(), picture = !!tulip.mods().scene && !tulip.mods().pick;
-    $('calib-need-txt').textContent = none ? 'The agent cannot see: this project has no camera. Seeing needs one.' : picture && tulip.cameraOnly ? 'The agent sees what is in the picture. No arm is connected in this mode, so nothing can be picked or placed.' : picture ? 'The agent sees what is in the picture, but not where: calibrate the ' + which + ' to pick and place.' : 'The agent cannot see yet: calibrate the ' + which + ' first.';
+    $('calib-need-txt').textContent = none ? 'The agent cannot see: this project has no camera. Seeing needs one.' : picture ? 'The agent sees what is in the picture, but not where: calibrate the ' + which + ' to pick and place.' : 'The agent cannot see yet: calibrate the ' + which + ' first.';
     $('calib-need-go').hidden = none || !!tulip.real;   // calibrating against the real arm is not built yet
     tulip.sight = { sees: !!tulip.mods().pick, cameras: C.proj.cameras.length, calibrated: !need, why: none ? 'This project has no camera' : need ? 'Calibrate the camera first' : '' };
     if (tulip.agentChips) tulip.agentChips();

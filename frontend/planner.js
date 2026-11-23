@@ -222,13 +222,13 @@
     var call = pl.target === 'joints' ? door('door_evaluate_joints', [pl.jointTarget]) : door('door_evaluate_pose', [handlePose(), G.q]);
     var asked = pl.pristine;
     call.then(function (r) {
-      pl.feasible = !!r.feasible; pl.message = r.feasible ? '' : (r.message || r.status || '');
+      pl.feasible = !!r.feasible; pl.message = r.feasible ? '' : (r.message || r.status || ''); pl.why = r.feasible ? '' : (r.why || '');
       // a target that is the arm's own pose keeps the arm's own joints: another solution of the inverse kinematics
       // for the same pose would draw the ghost somewhere else
       if (r.joints && !asked && !pl.pristine) ghostJoints(r.joints.name, r.joints.position);
       if (pl.target === 'joints' && r.tip) setHandle(r.tip);
       G.mat.color.set(pl.feasible ? 0x7E9AFF : 0xF52C54);
-    }).catch(function (e) { pl.feasible = null; pl.message = e.message; }).then(function () { pl.evalBusy = false; note(); if (pl.evalDirty) evaluate(); });
+    }).catch(function (e) { pl.feasible = null; pl.message = e.message; pl.why = ''; }).then(function () { pl.evalBusy = false; note(); if (pl.evalDirty) evaluate(); });
   }
   function toCurrent() {
     var asked = pl.moves || 0;
@@ -324,6 +324,7 @@
   function ui() {
     var busy = !!pl.anim || pl.status === 'Planning';
     $('pl-state').textContent = pl.status; $('pl-feas').textContent = pl.feasible === null ? 'unknown' : pl.feasible ? 'feasible' : 'infeasible'; $('pl-feas').title = pl.message || '';
+    $('pl-why').hidden = pl.feasible !== false || !pl.why; $('pl-why').textContent = pl.why || '';   // an infeasible target says why, in words
     $('pl-plan').disabled = !pl.feasible || busy; $('pl-preview').disabled = !pl.plan || busy; $('pl-exec').disabled = !pl.plan || busy || C.estop || C.replay;
     if (G && G.q) document.querySelectorAll('#pl-joints input').forEach(function (r, i) { if (document.activeElement !== r && G.q[i] != null) r.value = G.q[i]; });
   }

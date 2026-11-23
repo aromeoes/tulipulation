@@ -13,6 +13,8 @@ case "${1:-status}" in
   start)
     mkdir -p "$HOME_DIR/desktop/logs"
     if ! pid_alive "$HOME_DIR/hub.pid"; then
+      # a hub that was just stopped may still hold its port for a moment: a start right after a stop waits for it
+      for _ in 1 2 3 4 5 6 7 8 9 10; do if ss -ltn 2>/dev/null | grep -q ":$HUB_PORT "; then sleep 1; else break; fi; done
       setsid nohup "$PY" -I "$HERE/zenoh_hub.py" "$HUB_PORT" "$SCOUT" "$(grep -E '^\s+namespace:' "$HOME_DIR/config.yaml" | head -1 | awk '{print $2}')" >> "$HOME_DIR/desktop/logs/hub.log" 2>&1 < /dev/null &
       echo $! > "$HOME_DIR/hub.pid"
     fi

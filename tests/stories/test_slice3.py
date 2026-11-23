@@ -34,6 +34,17 @@ def reachable(dimos, start, orientation, offsets, seed=None):
     raise AssertionError(f"none of {offsets} is reachable from {start}")
 
 
+def every_direction(dimos, start, orientation, seed, step: float = 0.03) -> None:
+    """A small move of the target in each of the six directions is feasible (the old helper above only looked for one
+    reachable offset among a few that went down and sideways: it could not see a direction without any answer)."""
+    failed = {}
+    for name, offset in {"forward": (step, 0, 0), "back": (-step, 0, 0), "left": (0, step, 0), "right": (0, -step, 0), "up": (0, 0, step), "down": (0, 0, -step)}.items():
+        answer = door(dimos, "door_evaluate_pose", {"position": [start[i] + offset[i] for i in range(3)], "orientation": orientation}, seed)
+        if not answer["feasible"]:
+            failed[name] = answer.get("why") or answer.get("message")
+    assert not failed, f"no answer for a {step * 100:.0f} cm move of the target: {failed}"
+
+
 def wait_idle(dimos, seconds=40):
     wait_until(lambda: door(dimos, "door_status")["state"] not in ("EXECUTING", "PLANNING"), seconds, "the planner to finish")
     time.sleep(0.8)
@@ -72,8 +83,12 @@ def test_T3_plan_with_a_handle_on_the_gripper(planner, dimos):
     page.wait_js("!tulip.planner.state.evalBusy && tulip.planner.state.feasible !== null", 10)
     dragged = page.js("tulip.planner.handlePose().position")
     assert math.dist(dragged, handle) > 0.01, f"dragging the handle moved the target from {handle} to {dragged}"
-    assert page.js("typeof tulip.planner.state.feasible") == "boolean"
-    point(page, "#pl-feas", 2.5, "feasible or infeasible")
+    # the dragged target (8 cm up from the start pose) has an answer: not only a verdict, the verdict "feasible"
+    assert page.js("tulip.planner.state.feasible") is True and page.js("document.getElementById('pl-feas').textContent") == "feasible", \
+        f"the target dragged up is {page.js('document.getElementById(\"pl-feas\").textContent')}: {page.js('document.getElementById(\"pl-why\").textContent')}"
+    point(page, "#pl-feas", 2.5, "feasible")
+    # and so has a small move in every direction from the arm's own pose (DimOS's own evaluation, as the page asks it)
+    every_direction(dimos, start, door(dimos, "door_status")["tip"]["orientation"], arm_joints(dimos))
     # a reachable target (a little lower and to the left): the ghost arm takes DimOS's joint solution for it, in blue
     upright = door(dimos, "door_status")["tip"]["orientation"]
     seed = arm_joints(dimos)
@@ -326,8 +341,14 @@ def test_A2_what_do_you_see_comes_from_the_camera(agent_project, dimos):
     page = agent_project
     reset_bench(page, dimos)
     assert page.js("!document.getElementById('chat').hidden && document.getElementById('keyask').hidden")
+    from conftest import MOVING_TOOLS, Stillness
+
+    still = Stillness(dimos)
     first = chat(page, dimos, "What do you see?")
     (OUT / "A2_first.json").write_text(json.dumps(first, indent=1))
+    # the question moved nothing: it is answered from where the camera is (it used to send the arm home first)
+    assert not [tool for tool in first["calls"] if tool in MOVING_TOOLS], f"a question about what the camera sees called {first['calls']}"
+    assert still.moved() is None, f"{still.moved()} during \"What do you see?\""
     page.shot(SCREENS / "agent-sees.png")
     point(page, "#chat .call:not(.res)", 2.5, "DimOS's scan of the camera picture")
     point(page, "#chat .msg.ai >>last", 3.0, "what it saw")

@@ -58,7 +58,7 @@ def test_an_open_page_follows_the_running_project(page, browser, dimos):
         # page B leaves the project: page A shows the project list
         b.click("#setup-btn")
         b.click("#leave-yes")
-        a.wait_js("!document.getElementById('setup').hidden && !tulip.state().project && document.getElementById('tab-open').getAttribute('aria-selected') === 'true'", 60, "page A to show the project list")
+        a.wait_js("!document.getElementById('setup').hidden && !tulip.state().project && document.getElementById('setup').dataset.view === 'list'", 60, "page A to show the project list")
         assert not dimos.active().get("running")
     finally:
         browser.close_tab(tab)

@@ -169,7 +169,7 @@ DEFAULT_DETECTOR = "owlv2"
 DETECTORS = [
     {
         "id": "owlv2", "name": "OWLv2", "default": True,
-        "what": "DimOS's own setting for a simulated bench. Quick. It takes some things for others: from the xArm7 it never finds the red can.",
+        "what": "DimOS's own setting for a simulated bench. Quick. It takes some things for others: from the xArm7 it misses one of the bench's three things.",
         "cost": "0.6 GB to download · 0.8 s a look · 3.1 GB of GPU memory",
     },
     {
@@ -183,24 +183,50 @@ DETECTORS = [
         "cost": "0.07 GB to download · 0.1 s a look · 1.0 GB of GPU memory",
     },
 ]
-#: What a new project looks for (src/tulipulation/seeing.py holds the same list).
-DEFAULT_PROMPTS = ["blue cube", "brown box", "red can", "black box"]
+#: Who answers "describe the picture" in the Perception panel: DimOS's local vision-language model, DimOS's
+#: VLMAgent through the project's OpenAI key, or whichever can run ("auto": the local one, else the key).
+DESCRIBERS = ("auto", "local", "openai")
+MOST_WORDS = 12
+
+
+def _words(listed) -> list[str]:
+    """A list of words as typed, tidied (src/tulipulation/seeing.py cleans the same way)."""
+    out: list[str] = []
+    for word in listed if isinstance(listed, list) else []:
+        word = " ".join(str(word).split())[:40]
+        if word and word.lower() not in [w.lower() for w in out]:
+            out.append(word)
+    return out[:MOST_WORDS]
 
 
 def perception(project: dict, given: dict | None = None) -> dict:
-    """A project's seeing settings, cleaned: the detector (one DimOS ships) and the things to look for."""
+    """A project's seeing settings, cleaned: the detector (one DimOS ships) and the user's changes to what is
+    looked for.
+
+    There is no list of things to look for in this code. A simulated run starts from the words of the things on
+    its bench (scene data, read from the run) and the project stores what the user added and took out
+    (`look_for.sim`); on real hardware and in Camera only the list is only what the user said is on the bench
+    (`look_for.real`, empty at first). A project from before stored one whole list (`prompts`): it is kept as it
+    is until the user changes the simulated list, and read as changes to the scene's words."""
     out = dict(project.get("perception") or {}) if given is None else dict(given)
     if out.get("detector") not in {d["id"] for d in DETECTORS}:
         if given is not None and out.get("detector"):
             raise ApiError(400, f"unknown detector {out.get('detector')}")
         out["detector"] = DEFAULT_DETECTOR
-    words: list[str] = []
-    listed = out.get("prompts")
-    for word in listed if isinstance(listed, list) else DEFAULT_PROMPTS:
-        word = " ".join(str(word).split())[:40]
-        if word and word.lower() not in [w.lower() for w in words]:
-            words.append(word)
-    out["prompts"] = words[:12] or list(DEFAULT_PROMPTS)
+    look = out.get("look_for") if isinstance(out.get("look_for"), dict) else {}
+    cleaned: dict = {"real": _words(look.get("real"))}
+    if isinstance(look.get("sim"), dict):
+        cleaned["sim"] = {"added": _words(look["sim"].get("added")), "removed": _words(look["sim"].get("removed")), "order": _words(look["sim"].get("order"))}
+        out.pop("prompts", None)
+    elif isinstance(out.get("prompts"), list):
+        out["prompts"] = _words(out["prompts"])
+    else:
+        out.pop("prompts", None)
+    out["look_for"] = cleaned
+    if out.get("describe_with") not in DESCRIBERS:
+        if given is not None and out.get("describe_with"):
+            raise ApiError(400, f"describe_with is one of {', '.join(DESCRIBERS)}")
+        out["describe_with"] = "auto"
     return out
 
 
@@ -282,7 +308,11 @@ def update_project(project_id: str, body: dict) -> dict:
                 project[key] = body[key]
         if isinstance(body.get("perception"), dict):
             # the settings the page does not send (a measurement's single overrides) stay
-            project["perception"] = perception(project, {**(load_project(project_id).get("perception") or {}), **body["perception"]})
+            stored = load_project(project_id).get("perception") or {}
+            merged = {**stored, **body["perception"]}
+            if isinstance(body["perception"].get("look_for"), dict):   # one mode's list at a time: the other stays
+                merged["look_for"] = {**(stored.get("look_for") if isinstance(stored.get("look_for"), dict) else {}), **body["perception"]["look_for"]}
+            project["perception"] = perception(project, merged)
         save_project(project)
     return public(project)
 
@@ -456,6 +486,16 @@ def claim_launch(launched_by) -> dict:
     return record
 
 
+def person_present(by) -> dict:
+    """A page is in the run that is up. Without the run's token it is a person's page: the run is theirs from now."""
+    with _lock:
+        before = _owner_note()
+        record, taken = owner.present(before, by, time.time())
+        if taken:
+            _write_owner(record)
+    return {"taken": taken}
+
+
 def run_state() -> dict:
     """The run that is up and whose it is. A run tied to no token is a person's."""
     import urllib.request
@@ -610,6 +650,14 @@ def update_episode(project_id: str, episode_id: str, body: dict) -> dict:
         root = _recordings()
         if "note" in body:
             item["note"] = str(body["note"] or "").strip()
+        if "cloud" in body and body["cloud"] is None:
+            item.pop("cloud", None)
+        if isinstance(body.get("cloud"), dict) and body["cloud"].get("upload_id"):
+            # what Dimensional Cloud answered for this episode's upload, kept with the episode: the id it gave and the
+            # console's data page, from which the page builds the address of this one recording. It stays with the
+            # episode through a rename (DimOS's gateway remembers uploads by file path only).
+            given = body["cloud"]
+            item["cloud"] = {"upload_id": str(given["upload_id"])[:80], "console": str(given.get("console") or "")[:300] or None, "uploaded_at": given.get("uploaded_at")}
         new_name = str(body.get("name") or "").strip()
         if new_name and new_name != item["name"]:
             folder = ep.slug(project["name"])
@@ -782,7 +830,7 @@ def route(method: str, path: str, query: dict, body: dict):
         found = hardware.scan()
         arms = [{**arm, "found": bool(found["arms"].get(arm["id"], {}).get("found")), "found_how": found["arms"].get(arm["id"], {}).get("how", "")} for arm in ARMS]
         cameras = [{**camera, "found": bool(found["cameras"].get(camera["id"], {}).get("found")), "found_how": found["cameras"].get(camera["id"], {}).get("how", "")} for camera in CAMERAS]
-        return {"arms": arms, "cameras": cameras, "projects": list_projects(), "blueprint": BLUEPRINT, "domain": SIM_DOMAIN, "scene": SCENE, "detectors": DETECTORS, "look_for": DEFAULT_PROMPTS, "wrist_mount": WRIST_MOUNT, "table_mounts": TABLE_MOUNTS,
+        return {"arms": arms, "cameras": cameras, "projects": list_projects(), "blueprint": BLUEPRINT, "domain": SIM_DOMAIN, "scene": SCENE, "detectors": DETECTORS, "describers": list(DESCRIBERS), "wrist_mount": WRIST_MOUNT, "table_mounts": TABLE_MOUNTS,
                 "session": KEEPER.settings(),
                 "sim": {"gpu": os.environ.get("TULIP_SIM_MODE") != "software", "camera_hz": float(os.environ.get("TULIP_SIM_CAMERA_HZ") or 30)}}
     if parts == ["host"] and method == "GET":
@@ -807,6 +855,9 @@ def route(method: str, path: str, query: dict, body: dict):
             return run_state()
         if method == "POST":
             return {k: v for k, v in claim_launch(body.get("launched_by")).items() if k != "also"}
+    if parts == ["present"] and method == "POST":
+        # a page in the running project says so (owner.py): a person's presence makes the run the person's
+        return person_present(body.get("by"))
     if parts == ["session"]:
         # the recorder's session: its ceiling (a setting), what it takes on disk, the episode being recorded
         if method == "GET":

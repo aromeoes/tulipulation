@@ -227,7 +227,7 @@ def test_E5_recordings_list_fields_and_sorting(clean, dimos):
         record(page, dimos, name="Long one", note="twice as long", seconds=5)
     page.js("tulip.loadEpisodes()")
     page.wait_js("document.querySelectorAll('#rlist .rrow').length >= 2 && [...document.querySelectorAll('#rlist .rrow img')].every(i => i.complete)", 40)
-    rows = page.js("[...document.querySelectorAll('#rlist .rrow')].map(r => ({id: r.dataset.episode, preview: r.querySelector('img').naturalWidth, name: r.querySelector('.ename').textContent, meta: r.querySelector('.meta').textContent, note: r.querySelector('.note') ? r.querySelector('.note').textContent : ''}))")
+    rows = page.js("[...document.querySelectorAll('#rlist .rrow')].map(r => ({id: r.dataset.episode, preview: r.querySelector('img') ? r.querySelector('img').naturalWidth : 0, nopic: !!r.querySelector('.noimg'), name: r.querySelector('.ename').textContent, meta: r.querySelector('.meta').textContent, note: r.querySelector('.note') ? r.querySelector('.note').textContent : ''}))")
     page.shot(SCREENS / "recordings.png")
     point(page, "#rlist .rrow img", 2.2, "preview")
     point(page, "#rlist .rrow .meta", 3.0, "time, duration, size, streams, warnings")
@@ -236,11 +236,15 @@ def test_E5_recordings_list_fields_and_sorting(clean, dimos):
     stored = {e["id"]: e for e in episodes(project)}
     for row in rows:
         e = stored[row["id"]]
-        assert row["preview"] == 640, f"no preview picture for {row['name']}"
+        pictures = any(s.get("name") == "color_image" and s.get("count") for s in e["streams"] if isinstance(s, dict)) if e["streams"] and isinstance(e["streams"][0], dict) else True
+        if pictures:
+            assert row["preview"] == 640 and not row["nopic"], f"no preview picture for {row['name']}"
+        else:   # an episode recorded without a camera (the real variant on the mock connection): its place says so
+            assert row["nopic"] and row["preview"] == 0, f"{row['name']} has no pictures and its row shows {row}"
         assert row["name"] == e["name"] and row["note"] == e["note"]
         parts = [p.strip() for p in row["meta"].split("·")]
         # where it was recorded (simulated, real or mock), then the time, duration, size, streams and warnings
-        assert len(parts) == 6 and parts[0] == "simulated" and ":" in parts[1] and parts[2] == f"{e['duration']:.1f} s" and parts[3].endswith("MB")
+        assert len(parts) == 6 and parts[0] == {"sim": "simulated", None: "simulated"}.get(e.get("mode"), e.get("mode")) and ":" in parts[1] and parts[2] == f"{e['duration']:.1f} s" and parts[3].endswith(("MB", "kB"))
         assert parts[4] == f"{len(e['streams'])} streams" and "warning" in parts[5]
     assert any(row["note"] for row in rows), "no row shows a note"
 

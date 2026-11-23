@@ -95,7 +95,7 @@ def test_agent_one_request_at_a_time_and_estop(page, dimos):
     assert "working" in page.js("document.getElementById('say-in').placeholder").lower()
     # the keys do not move the arm while the agent has it
     joints = dimos.joints()
-    assert page.js("document.getElementById('owner-txt').textContent").startswith("The agent has the arm")
+    assert page.js("document.getElementById('owner-txt').textContent").startswith("The arm is controlled by the agent")
     # E-STOP while it moves
     wait_until(lambda: any(e["kind"] == "call" and e["tool"] == "pick_object" for e in entries(dimos, before)) or dimos.rpc("agentchat", "chat_since", before)["idle"], 120, "the pick to start")
     time.sleep(2.0)

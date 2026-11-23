@@ -174,9 +174,19 @@ def test_the_session_keeper_holds_a_session_under_its_ceiling(tmp_path, monkeypa
     writer.on = False
     writer.join()
     running[0] = False
+    # a new launch was asked for in the meantime and has made its own folder: the keeper takes only the old session,
+    # never the new launch's place (it once removed the whole tree, and the project opened next did not start)
+    next_launch = tmp_path / "sessions" / "q"
+    next_launch.mkdir(parents=True)
     passes(4.0, until=lambda: not folder.exists())
-    assert not folder.exists() and not (tmp_path / "sessions").exists()
+    assert not folder.exists() and next_launch.exists()
     assert writer.failed is None and keeper.state()["waited_for_recorder"] == 0
+    # and once another launch is the one asked for, the old folder is not the keeper's to remove at all
+    again = tmp_path / "sessions" / "p" / "two"
+    again.mkdir(parents=True)
+    keeper.folder, keeper.ran = again, True
+    passes(1.5)
+    assert again.exists(), "the keeper removed a folder that is not the session asked for last"
 
 
 def test_the_running_session_stays_under_its_ceiling_and_an_episode_ends_there(bench, dimos):

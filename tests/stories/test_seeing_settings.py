@@ -41,17 +41,50 @@ def test_detectors_offered_are_the_ones_dimos_ships_and_the_default_is_dimos_own
     # every preset is a setting the module takes
     for preset in seeing.PRESETS.values():
         ObjectSceneRegistrationConfig(**preset)
-    assert server["DEFAULT_PROMPTS"] == seeing.DEFAULT_PROMPTS
+    # no list of things is written in the server or in the module: it is the project's data and the scene's
+    assert "DEFAULT_PROMPTS" not in server and not hasattr(seeing, "DEFAULT_PROMPTS")
 
 
 def test_the_list_of_things_to_look_for_is_cleaned_and_reaches_the_agent():
     from tulipulation import arms, prompts, seeing
 
-    assert seeing.prompts(None) == seeing.DEFAULT_PROMPTS and seeing.prompts({"prompts": []}) == seeing.DEFAULT_PROMPTS
-    assert seeing.prompts({"prompts": ["  red   can ", "Red can", "", "pen"]}) == ["red can", "pen"]
+    assert seeing.clean(["  red   can ", "Red can", "", "pen"]) == ["red can", "pen"] and seeing.clean(None) == []
+    assert seeing.look_for({"look_for": {"real": ["  red   can ", "pen"]}}, None) == ["red can", "pen"] and seeing.look_for(None, None) == []
     text = prompts.system_prompt(arms.spec("b601"), look_for=["red can", "pen"])
-    assert '"red can, pen"' in text and '"red can, pen, screwdriver"' in text and "blue cube, brown box" not in text
+    assert '"red can, pen"' in text and "blue cube, brown box" not in text
     picture = prompts.system_prompt(arms.spec("b601"), sees=False, picture=True, look_for=["red can", "pen"])
     assert 'detect once with this whole list: "red can, pen"' in picture and "calibrate the camera first" in picture
+    # the two answers are marked, and no model is named by the prompt
+    assert '"Picture:"' in picture and '"Detector:"' in picture and "Moondream" not in picture and "OWL" not in picture
     blind = prompts.system_prompt(arms.spec("b601"), sees=False, cameras=0)
     assert "this project has no camera" in blind
+
+
+def test_a_question_never_moves_the_arm_in_any_of_the_agents_instructions():
+    """2026-11-22, the owner: "When I typed 'what do you see' the arm went back to home. Why?" The instructions sent
+    the arm home before every look. Now a question is answered from where the camera is; the arm moves only when a
+    movement is asked for, and says so in one line first."""
+    from tulipulation import arms, prompts, turns
+
+    arm = arms.spec("b601")
+    variants = {
+        "simulation, sees where things are": prompts.system_prompt(arm, look_for=["red can"]),
+        "the picture only (not calibrated)": prompts.system_prompt(arm, sees=False, picture=True, look_for=["red can"]),
+        "real hardware, the picture only": prompts.system_prompt(arm, sees=False, picture=True, look_for=["red can"], real=True),
+        "camera only": prompts.system_prompt(arm, sees=False, picture=True, look_for=["red can"], real=True, stand_in=True),
+    }
+    for name, text in variants.items():
+        ours = text[text.index("# This bench"):]
+        flat = " ".join(ours.split())
+        assert "A question never moves the arm or the gripper." in flat, name
+        assert all(tool in flat for tool in turns.MOVES), f"{name}: the tools that move are not all named"
+        assert "say that you see nothing" in flat and "Do not go home to look, do not offer to move the arm to see better, and do not ask whether you should." in flat, name
+        assert "write one short line saying what you are about to do" in flat, name
+        # nothing sends the arm anywhere before a look any more
+        for gone in ("Call go_home before scan_objects", "call go_home (from the home pose the camera sees the whole bench), then", "go_home before a scan", "before every look"):
+            assert gone not in flat, f"{name}: still says {gone!r}"
+        look = flat[flat.index("When asked what you see"):][:400] if "When asked what you see" in flat else ""
+        assert "go_home" not in look, f"{name}: the look itself mentions go_home: {look}"
+    # going home is tied to a movement that was asked for
+    sim = " ".join(variants["simulation, sees where things are"].split())
+    assert "When asked to pick a thing (and only then, or when asked to go home): go_home first" in sim

@@ -31,6 +31,62 @@ from dimos.utils.logging_config import setup_logger
 logger = setup_logger()
 
 
+#: Luxonis's USB vendor id, and the product id an OAK shows before it is started (afterwards it is another device).
+OAK_VENDOR, OAK_UNSTARTED = "03e7", "2485"
+#: Opening the device may take this long (s); it normally takes two to five.
+OPEN_S = 25.0
+
+
+def oak_on_usb(root: str = "/sys/bus/usb/devices") -> list[str]:
+    """The product ids of the Luxonis devices on the USB bus right now."""
+    from pathlib import Path
+
+    found = []
+    for node in Path(root).glob("*/idVendor"):
+        try:
+            if node.read_text().strip() == OAK_VENDOR:
+                found.append((node.parent / "idProduct").read_text().strip())
+        except OSError:
+            pass
+    return found
+
+
+def settled(stop: threading.Event, quiet_s: float = 2.0, within_s: float = 20.0, look: Any = oak_on_usb) -> bool:
+    """Wait until an unstarted OAK has been on the USB bus for `quiet_s` without a break. False when that did not
+    happen within `within_s` (no OAK on USB at all, or one that keeps coming and going): the caller tries anyway."""
+    end, since = time.time() + within_s, None
+    while time.time() < end and not stop.is_set():
+        if OAK_UNSTARTED in look():
+            since = since or time.time()
+            if time.time() - since >= quiet_s:
+                return True
+        else:
+            since = None
+        stop.wait(0.25)
+    return False
+
+
+def open_within(opening: Any, seconds: float) -> Any:
+    """Run `opening()` and return what it returns, or raise RuntimeError when it fails or does not come back in time
+    (the call is left behind in its thread: it cannot be interrupted)."""
+    box: dict[str, Any] = {}
+
+    def work() -> None:
+        try:
+            box["device"] = opening()
+        except Exception as error:      # whatever depthai raises: it is said, and tried again
+            box["error"] = error
+
+    worker = threading.Thread(target=work, daemon=True, name="oak-open")
+    worker.start()
+    worker.join(seconds)
+    if worker.is_alive():
+        raise RuntimeError(f"the camera did not answer in {seconds:.0f} s")
+    if "error" in box:
+        raise RuntimeError(str(box["error"]))
+    return box["device"]
+
+
 class OakCameraConfig(ModuleConfig):
     device_id: str | None = None  # None: the first OAK found
     width: int = 1280
@@ -80,13 +136,18 @@ class OakCamera(Module):
             return
 
         config = self.config
-        # After an unclean stop the OAK needs several seconds to re-enumerate.
-        device = None
+        # After a stop the OAK leaves the USB bus and comes back unstarted, which takes seconds. A project that is
+        # started again right away (a mount change, a relaunch) used to ask for the device in the middle of that:
+        # depthai's Device() then never returned, with no error, and the run had no camera for good (2026-11-22).
+        # So: wait until the OAK is back and quiet, open it with a time limit, and try again when that fails.
+        device, tries = None, 0
         while device is None and not self._stop_event.is_set():
+            tries += 1
+            settled(self._stop_event)
             try:
-                device = dai.Device(dai.DeviceInfo(config.device_id)) if config.device_id else dai.Device()
+                device = open_within(lambda: dai.Device(dai.DeviceInfo(config.device_id)) if config.device_id else dai.Device(), OPEN_S)
             except RuntimeError as error:
-                self._status["error"] = f"no OAK ready: {error}"
+                self._status["error"] = f"no OAK ready (try {tries}): {error}"
                 logger.warning("OAK not ready (%s); retrying in 4 s", error)
                 self._stop_event.wait(4.0)
         if device is None:

@@ -4,7 +4,7 @@
 (function () {
   'use strict';
   var tulip = window.tulip, C = tulip.ctx, $ = C.$, el = C.el, api = tulip.api, rpc = tulip.rpc;
-  var episodes = [], dir = '', recTimer = 0, pending = null;
+  var episodes = [], dir = '', recTimer = 0, pending = null, kept = {};
   function taskOf(id) { return (C.tasks || []).find(function (t) { return t.id === id; }); }
   function curTask() { return C.tasks[C.cur]; }
   function countFor(taskId) { return episodes.filter(function (e) { return e.task_id === taskId; }).length; }
@@ -102,13 +102,17 @@
       if (by === 'date' && day(e.created) !== lastDay) { lastDay = day(e.created); list.appendChild(el('div', 'rsec', lastDay)); }
       var playing = C.replay && C.replay.id === e.id, row = el('div', 'rrow' + (playing ? ' playing' : '')); row.dataset.episode = e.id;
       var im = document.createElement('img'); im.alt = ''; if (e.exists) im.src = 'api/projects/' + C.proj.id + '/episodes/' + e.id + '/thumb'; row.appendChild(im);
+      // an episode recorded without a camera has no picture: its place says so instead of showing a broken image
+      im.addEventListener('error', function () { var none = document.createElement('span'); none.className = 'noimg'; none.textContent = 'no picture'; none.title = 'This episode has no camera pictures.'; im.replaceWith(none); });
       var mid = el('div', ''); mid.style.minWidth = '0';
       var nm = el('div', 'nm'); nm.appendChild(el('span', 'ename', e.name)); if (all) nm.appendChild(el('span', 'tg', e.task)); if (!e.exists) nm.appendChild(el('span', 'tg', 'file missing')); mid.appendChild(nm);
       var w = (e.warnings || []).length, meta = el('div', 'meta', (e.mode === 'real' ? 'real · ' : e.mode === 'mock' ? 'mock · ' : 'simulated · ') + new Date(e.created * 1000).toTimeString().slice(0, 5) + ' · ' + e.duration.toFixed(1) + ' s · ' + C.mb(e.size) + ' · ' + e.streams.length + ' streams · ' + w + (w === 1 ? ' warning' : ' warnings'));
       meta.title = (e.warnings || []).join('\n') + '\n' + e.streams.map(function (s) { return s.name + ': ' + s.count; }).join('\n'); mid.appendChild(meta);
       if (e.note) mid.appendChild(el('div', 'note', e.note));
       row.appendChild(mid);
-      var cs = tulip.cloud ? tulip.cloud.of(e.path) : { state: 'none' }, signed = !!(tulip.cloud && tulip.cloud.signedIn());
+      var cs = tulip.cloud ? tulip.cloud.of(e.path, e.cloud) : { state: 'none' }, signed = !!(tulip.cloud && tulip.cloud.signedIn());
+      // what the cloud answered for this upload is kept with the episode (once): the mark and its link survive a reload and a rename
+      if (cs.state === 'done' && cs.uploadId && !(e.cloud && e.cloud.upload_id === cs.uploadId) && !kept[e.id + cs.uploadId]) { kept[e.id + cs.uploadId] = true; api.put('projects/' + C.proj.id + '/episodes/' + e.id, { cloud: { upload_id: cs.uploadId, console: cs.page, uploaded_at: cs.at } }).then(function (saved) { e.cloud = saved.cloud; }).catch(function () { delete kept[e.id + cs.uploadId]; }); }
       if (cs.state === 'uploading') meta.textContent += ' · uploading ' + Math.round(cs.progress * 100) + '%';
       else if (cs.state === 'queued') meta.textContent += ' · waiting to upload';
       else if (cs.state === 'done') meta.textContent += ' · in cloud'; else if (cs.state === 'failed') meta.textContent += ' · upload failed';
@@ -116,9 +120,12 @@
         var why = el('div', 'note upwhy', cs.state === 'failed' ? 'Upload failed: ' + cs.error + '. Press the cloud button to try again.' : 'Waiting: ' + cs.waiting + '.'); why.dataset.cloud = cs.state; mid.appendChild(why);
       }
       var acts = el('div', 'acts'), cu = el('button', 'ib' + (cs.state === 'done' ? ' ok' : '')); cu.innerHTML = cs.state === 'done' ? C.ICON.done : C.ICON.up; cu.dataset.act = 'upload'; cu.dataset.cloud = cs.state;
-      cu.disabled = !signed || !e.exists || cs.state === 'queued' || cs.state === 'uploading' || cs.state === 'done';
-      cu.title = cs.state === 'done' ? 'In Dimensional Cloud' : cs.state === 'failed' ? 'Upload failed: ' + cs.error + '. Press to try again' : signed ? 'Upload to Dimensional Cloud' : 'Sign in to Dimensional Cloud to upload';
-      cu.setAttribute('aria-label', cu.title + ': ' + e.name); cu.addEventListener('click', function () { tulip.cloud.upload(e.path); }); acts.appendChild(cu);
+      // uploaded: the green mark is a link to this recording in the console (a new tab); it needs no sign-in here
+      cu.disabled = cs.state === 'done' ? !cs.link : (!signed || !e.exists || cs.state === 'queued' || cs.state === 'uploading');
+      // a mark that is a link looks like one: a step larger, with the small arrow of a link that leads elsewhere
+      if (cs.state === 'done' && cs.link) { cu.dataset.link = cs.link; cu.dataset.exact = cs.exact ? '1' : ''; cu.classList.add('linked'); cu.setAttribute('role', 'link'); cu.insertAdjacentHTML('beforeend', '<svg class="ne" viewBox="0 0 8 8" aria-hidden="true"><path d="M2.2 5.8L5.8 2.2M3 2.2h2.8V5"/></svg>'); }
+      cu.title = cs.state === 'done' ? tulip.cloud.says(cs) : cs.state === 'failed' ? 'Upload failed: ' + cs.error + '. Press to try again' : signed ? 'Upload to Dimensional Cloud' : 'Sign in to Dimensional Cloud to upload';
+      cu.setAttribute('aria-label', cu.title + ': ' + e.name); cu.addEventListener('click', function () { if (cs.state === 'done') tulip.cloud.view(e.path, e.cloud); else tulip.cloud.upload(e.path); }); acts.appendChild(cu);
       var pl = el('button', 'ib'); pl.innerHTML = C.ICON.play; pl.dataset.act = 'replay'; pl.disabled = !e.exists; pl.setAttribute('aria-label', 'Replay ' + e.name); pl.addEventListener('click', function () { startReplay(e); }); acts.appendChild(pl);
       var mo = el('button', 'ib'); mo.innerHTML = C.ICON.more; mo.dataset.act = 'more'; mo.setAttribute('aria-label', 'More for ' + e.name);
       mo.addEventListener('click', function () {
@@ -132,7 +139,7 @@
           C.item(m, 'Export this task to LeRobot', function () { openExport(e.task_id); });
           m.appendChild(el('div', 'sep'));
           var up = C.item(m, cs.state === 'done' ? 'Uploaded to Dimensional Cloud' : 'Upload to Dimensional Cloud', function () { tulip.cloud.upload(e.path); }, '', signed ? '' : 'sign in'); up.dataset.menu = 'upload'; up.disabled = !signed || !e.exists || cs.state !== 'none' && cs.state !== 'failed';
-          var vw = C.item(m, 'View in Dimensional Cloud', function () { tulip.cloud.view(e.path); }, '', cs.state === 'done' && cs.link ? '↗' : 'not uploaded'); vw.dataset.menu = 'view'; vw.disabled = !(cs.state === 'done' && cs.link);
+          var vw = C.item(m, 'View in Dimensional Cloud', function () { tulip.cloud.view(e.path, e.cloud); }, '', cs.state === 'done' && cs.link ? '↗' : 'not uploaded'); vw.dataset.menu = 'view'; vw.disabled = !(cs.state === 'done' && cs.link);
           m.appendChild(el('div', 'sep'));
           C.item(m, 'Delete', function () { if (C.replay && C.replay.id === e.id) stopReplay(); api.del(base).then(load); }, 'danger').dataset.menu = 'delete';
         });
@@ -183,7 +190,7 @@
     rp = null; tulip.replayState = null; if (keep) return;
     C.replay = null; delete $('app').dataset.replay; C.band(); render(); lock(false);
   }
-  function lock(on) { $('say-in').disabled = on; $('say-in').placeholder = on ? 'Replaying a recording' : 'Ask or tell the robot'; $('rec').disabled = on; $('owner-txt').textContent = on ? 'Replaying: teleop is off' : 'You have the arm'; $('owner').classList.toggle('busy', on); }
+  function lock(on) { $('say-in').disabled = on; $('say-in').placeholder = on ? 'Replaying a recording' : 'Ask or tell the robot'; $('rec').disabled = on; if (tulip.drawHold) setTimeout(tulip.drawHold, 0); }   // who has the arm: one answer for the page (app.js)
   $('rp-exit').addEventListener('click', function () { stopReplay(); });
   $('rp-play').addEventListener('click', function () { if (!rp) return; if (rp.t >= rp.dur) rp.t = 0; rp.playing = !rp.playing || rp.t === 0; rp.last = performance.now(); $('rp-play').textContent = rp.playing ? 'Pause' : 'Play'; });
   $('rp-seek').addEventListener('input', function () { if (rp) { rp.t = $('rp-seek').value / 1000 * rp.dur; rp.playing = false; $('rp-play').textContent = 'Play'; } });
