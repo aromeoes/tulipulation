@@ -85,7 +85,10 @@ def test_T6_a_key_pressed_while_someone_else_has_the_arm_is_amber_and_the_view_s
 
     # a plan is being executed (asked of DimOS's planner from outside this page)
     here = arm_joints(dimos)
-    there = [here[0] + (1.2 if here[0] < 0.5 else -1.2), *here[1:]]     # a long turn of the first joint, to whichever side has room
+    # a long turn of the first joint, to whichever side has room: about 10 s at the simulated B601's 0.2 rad/s, so
+    # that Cancel plan comes while it moves also when a recording slows the check down (2026-11-23: a 1.2 rad turn
+    # had ended before the press)
+    there = [here[0] + (2.0 if here[0] < 0.5 else -2.0), *here[1:]]
     planned = door(dimos, "door_plan_joints", there)
     assert planned["ok"], planned
     door(dimos, "door_execute")
@@ -97,9 +100,9 @@ def test_T6_a_key_pressed_while_someone_else_has_the_arm_is_amber_and_the_view_s
     page.pump(0.3)
     page.shot(SHOTS / "planner.png")
     page.key("keyUp", "w")
-    point(page, '.k[data-k="w"]', 2.0, "amber: the arm is not yours")
-    point(page, "#armhold", 3.5, "who has it, and what you can do")
-    # its one action: Cancel plan stops the arm short of the target
+    point(page, "#armhold", 2.0, "amber, and who has the arm: Cancel plan")
+    # its one action: Cancel plan stops the arm short of the target (pressed while it is still moving)
+    assert door(dimos, "door_status")["state"] == "EXECUTING", "the plan had ended before Cancel plan could be pressed: the check cannot tell"
     page.click("#armhold-act")
     wait_until(lambda: door(dimos, "door_status")["state"] != "EXECUTING", 6, "the plan to be cancelled")
     page.wait_js("tulip.holder().who === 'you' && document.getElementById('armhold').hidden", 6, "the strip to go when the arm is free")

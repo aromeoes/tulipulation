@@ -55,3 +55,56 @@ def test_the_usb_bus_is_read_as_it_is(tmp_path):
         (tmp_path / name / "idVendor").write_text(vendor + "\n")
         (tmp_path / name / "idProduct").write_text(product + "\n")
     assert sorted(oak.oak_on_usb(str(tmp_path))) == ["2485", "f63b"]
+
+
+def test_a_bring_up_that_hangs_after_the_device_is_open_is_let_go_and_tried_again():
+    """Seen in the recorded run of 2026-11-23: after a quick relaunch the device opened and then nothing more came,
+    no error, no picture. The whole bring-up has a time limit; what it had opened is let go; it is tried again."""
+    import types
+
+    closed = []
+
+    class Device:
+        def close(self):
+            closed.append("device")
+
+    class Pipeline:
+        def stop(self):
+            closed.append("pipeline")
+
+    oak.let_go({"device": Device(), "pipeline": Pipeline()})
+    time.sleep(0.3)
+    assert sorted(closed) == ["device", "pipeline"]
+    oak.let_go({})                                  # nothing opened: nothing to do
+
+    # the module's loop: the first bring-up hangs after opening, the second works
+    tries, hung = [], threading.Event()
+    module = object.__new__(oak.OakCamera)
+    module._status, module._stop_event = {"error": None}, threading.Event()
+    module.config = types.SimpleNamespace(device_id=None, width=1280, height=720, fps=15.0, depth_fps=5.0, mjpeg_quality=90)
+
+    def bring_up(dai, config, held, n):
+        tries.append(n)
+        held["device"] = Device()
+        if n == 1:
+            hung.wait(30)                           # stands still, as depthai did
+        return (types.SimpleNamespace(getDeviceName=lambda: "OAK-D-S2", getUsbSpeed=lambda: "UsbSpeed.HIGH"), Pipeline(), "colour queue", "depth queue")
+
+    module._bring_up = bring_up
+    module._depth_loop = lambda *a: None
+    module._color_loop = lambda *a: module._stop_event.set()
+    old_limit, old_settled = oak.BRING_UP_S, oak.settled
+    oak.BRING_UP_S, oak.settled = 0.5, lambda stop: True
+    import sys as _sys
+
+    _sys.modules.setdefault("depthai", types.SimpleNamespace())
+    try:
+        began = time.time()
+        module._run()
+        took = time.time() - began
+    finally:
+        oak.BRING_UP_S, oak.settled = old_limit, old_settled
+        hung.set()
+    assert tries == [1, 2] and module._status["device"] == "OAK-D-S2" and module._status["tries"] == 2, (tries, module._status)
+    assert 4.0 < took < 8.0, f"{took:.1f} s: the hung try was not given up in its time"
+    assert "device" in closed, "what the hung try had opened was not let go"

@@ -71,15 +71,18 @@ def test_T3_plan_with_a_handle_on_the_gripper(planner, dimos):
     handle = page.js("tulip.planner.handlePose().position")
     assert math.dist(handle, start) < 0.01, f"the handle is at {handle}, the tip at {start}"
     assert page.js("tulip.planner.apart() < 0.005 && !tulip.planner.ghost().ghost.root.visible"), "on opening, the ghost is not the arm's own pose or is drawn over it"
-    # drag the handle's arrow with the mouse: the target moves and the ghost arm follows it
-    points = page.js("""(() => { const w = tulip.world(), g = tulip.planner.ghost(), T = THREE; const rect = w.main.domElement.getBoundingClientRect();
-        const to = (v) => { const p = v.clone().project(w.cam); return [rect.left + (p.x + 1) / 2 * rect.width, rect.top + (1 - p.y) / 2 * rect.height] };
-        // the arrow's length on screen follows the camera distance (TransformControls: factor * size / 7)
-        const size = g.handle.position.distanceTo(w.cam.position) * Math.min(1.9 * Math.tan(Math.PI * w.cam.fov / 360) / w.cam.zoom, 7) * 0.8 / 7;
-        const o = g.handle.position.clone(); const up = o.clone().add(new T.Vector3(0, 0.7 * size, 0)); const far = o.clone().add(new T.Vector3(0, 0.7 * size + 0.08, 0));
-        return [to(up), to(far)] })()""")
+    # drag the handle's up arrow with the mouse: the target moves and the ghost arm follows it. Where on the arrow the
+    # mouse takes it is tried in turn: from some poses another part of the handle lies over one spot (2026-11-23,
+    # from the B601's new start pose, the recorded run's first spot moved nothing)
+    from test_planner_drags import arrow_points
+
     ghost_before = page.js("tulip.planner.ghost().q.slice()")
-    page.drag(points[0][0], points[0][1], points[1][0], points[1][1], steps=16)
+    for along in (0.7, 0.92, 0.5, 1.0):
+        a, b = arrow_points(page, 1, 1, along)
+        page.drag(a[0], a[1], b[0], b[1], steps=16)
+        page.wait_js("!tulip.planner.state.evalBusy && tulip.planner.state.feasible !== null", 10)
+        if math.dist(page.js("tulip.planner.handlePose().position"), handle) > 0.005:
+            break
     page.wait_js("!tulip.planner.state.evalBusy && tulip.planner.state.feasible !== null", 10)
     dragged = page.js("tulip.planner.handlePose().position")
     assert math.dist(dragged, handle) > 0.01, f"dragging the handle moved the target from {handle} to {dragged}"
