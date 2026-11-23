@@ -512,6 +512,11 @@ body{font-size:14px}
 .home .hback{display:flex;align-items:center;gap:16px;flex:none;padding:0 0 14px;border-bottom:1px solid var(--line)}
 .home .hback .btn svg{width:12px;height:12px;stroke:currentColor;fill:none;stroke-width:1.6}
 .home .hform{flex:1 1 0;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:12px 0 8px;display:flex;flex-direction:column;gap:12px}
+/* Focus rings need room. The form scrolls (so it clips at its edges) and so do the rows of arm and camera cards
+   (sideways): a field or card at an edge lost the side of its ring that stood outside it. Both get room for a ring
+   (2px + 1px offset) inside them, given back by a negative margin, so nothing moves. */
+.home .hform{padding-left:4px;padding-right:4px;margin-left:-4px;margin-right:-4px}
+.home .hform .arms{padding:4px;margin:-4px}
 .home .hnew footer{flex:none;display:flex;gap:10px;align-items:center;justify-content:space-between;padding:14px 0 0;border-top:1px solid var(--line)}
 @media (max-width:760px){
   .home{padding:0}
