@@ -70,6 +70,14 @@ def _scene_registration(perception: dict[str, Any], real: bool, knows_pose: bool
     )
 
 
+def _saved_poses(project: dict[str, Any]) -> Any:
+    """The agent's tools for the project's saved poses: they read and write the project through the app's server."""
+    from tulipulation.saved_poses import SavedPoses
+
+    api = project.get("project_api") or f"http://127.0.0.1:5575/apps/tulipulation/api/projects/{project.get('id', 'default')}"
+    return SavedPoses.blueprint(project_api=api)
+
+
 def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
     """The same project on the real arm: DimOS's stock connection for the arm in place of the simulator.
 
@@ -134,6 +142,7 @@ def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
             trajectory_parametrization={"backend": "simple_trapezoid"},
         ),
         ManipulationSkills.blueprint(),
+        _saved_poses(project),
     ]
     # The wrist camera, when the launch names a real one (the server looks at what is plugged in): the OAK driver
     # in place of the simulated camera, publishing the same streams in the same frame; where the camera sits comes
@@ -322,6 +331,7 @@ def build(project: dict[str, Any]) -> Blueprint:
             trajectory_parametrization={"backend": "simple_trapezoid"},
         ),
         ManipulationSkills.blueprint(),
+        _saved_poses(project),
     ]
     # Where each camera is, for perception: its calibration once it has one, its mount's numbers until then.
     from tulipulation.camera_pose import CameraPoses

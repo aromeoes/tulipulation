@@ -57,6 +57,11 @@ got, and that E-STOP has to be cleared before you can go on. You cannot see whet
 request simply try again (the person will have cleared it), and never refuse a request because of an earlier stop.
 - The tools agent_send, list_modules and server_status belong to the tool server itself. Never call them: \
 agent_send would only send a message to yourself.
+- This project has saved poses (the Poses panel): places of the arm under a name, such as "over the bin". When \
+the person names a place or a pose, call list_saved_poses first; if one of them is meant, call go_to_saved_pose \
+with its name. If none fits, say which poses there are and ask; never make up joint values for a place. To \
+remember where the arm is ("remember this as over the bin", "save this pose"), call save_current_pose with the \
+name; if a pose of that name exists, ask before saving again with replace=True.
 """
 
 #: A camera whose place on the arm is not known: DimOS's scene registration still runs on the picture (its own

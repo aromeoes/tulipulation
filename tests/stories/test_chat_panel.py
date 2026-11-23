@@ -334,3 +334,42 @@ def test_the_chosen_look_running_a_tool_says_its_name(chrome, stand):
     finally:
         stand.says()
         chrome.close_tab(page.ident)
+
+
+def test_saved_poses_in_the_chat_going_to_a_pose_and_a_pose_saved_by_the_agent_in_the_panel(chrome, stand):
+    """The agent's saved-pose tools in the page: while go_to_saved_pose runs the bubble and the line say where it goes;
+    when the agent has saved a pose, the Poses panel reads the project again and shows it."""
+    talk = [{"n": 0, "kind": "human", "text": "Go over the bin"}, {"n": 1, "kind": "call", "text": "list_saved_poses", "tool": "list_saved_poses", "args": {}},
+            {"n": 2, "kind": "result", "text": "Saved poses of this project:\n- Over the bin: joints [0.1] rad", "tool": "list_saved_poses"},
+            {"n": 3, "kind": "call", "text": "go_to_saved_pose", "tool": "go_to_saved_pose", "args": {"name": "over the bin"}}]
+    working = {"working": True, "doing": {"what": "arm", "tool": "go_to_saved_pose", "for_s": 1.0, "more": 0, "tools": ["go_to_saved_pose"]},
+               "turn": {"n": 1, "seconds": 2.0, "in": 100, "out": 10, "cached": 0, "model_calls": 1, "unknown_calls": 0, "tools": 2, "failed_tools": 0, "tools_in": 0, "tools_out": 0}, "last": None, "session": dict(SESSION)}
+    page = open_chat(chrome, stand, talk, working, [])
+    try:
+        page.wait_js("!!document.querySelector('#chat .arow.thinking')", 5)
+        assert page.js("document.querySelector('#chat .arow.thinking .what').textContent") == "Going to ‘over the bin’"
+        assert line(page)["doing"].startswith("Going to ‘over the bin’"), line(page)
+        assert page.js("tulip.holder().who") == "agent"
+        # the agent saves a pose: the panel reads the project again and lists it
+        project = page.js("tulip.state().project")
+        stand_project = stand.data / "projects" / project / "project.json"
+        stored = json.loads(stand_project.read_text())
+        stored["poses"] = [*stored.get("poses", []), {"name": "Over the bin", "joints": [0.0] * 6, "joint_names": [f"arm/joint{i}" for i in range(1, 7)]}]
+        stand_project.write_text(json.dumps(stored))
+        assert not page.js("!!document.querySelector('#pose-list .prow2[data-pose=\"Over the bin\"]')")
+        saved = {"n": 4, "kind": "result", "text": "Saved the pose 'Over the bin'; it is in the Poses panel.", "tool": "save_current_pose"}
+        stand.rpc("agentchat", "chat_since", results=[{"entries": [saved], "idle": False, "count": 5, "status": working, "ended": []}, {"entries": [], "idle": False, "count": 5, "status": working, "ended": []}])
+        page.wait_js("!!document.querySelector('#pose-list .prow2[data-pose=\"Over the bin\"]')", 6, "the pose in the Poses panel")
+        # the panel refuses a name that is taken
+        if page.js("!!tulip.world() && Object.keys(tulip.live.joints).length > 0"):
+            page.js("window.__notes = []; const real = window.fetch; window.fetch = (u, i) => { if (/ui[/]notifications/.test(String(u))) { window.__notes.push(JSON.parse(i.body)); return Promise.resolve(new Response('{}')) } return real(u, i) }")
+            page.js("document.getElementById('pose-name').value = 'over the BIN'")
+            before = page.js("tulip.ctx.proj.poses.length")
+            page.js("document.getElementById('pose-form').requestSubmit()")
+            page.pump(0.3)
+            assert page.js("tulip.ctx.proj.poses.length") == before, "the panel saved a second pose under a name that is taken"
+            assert any("already saved" in n["body"] for n in page.js("window.__notes")), page.js("window.__notes")
+        # (the stand-in has no live joints: the panel's refusal is then checked in the live check of this story)
+    finally:
+        stand.says()
+        chrome.close_tab(page.ident)

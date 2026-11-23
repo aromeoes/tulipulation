@@ -4,7 +4,7 @@
 (function () {
   'use strict';
   var tulip = window.tulip, C = tulip.ctx, $ = C.$, el = C.el, api = tulip.api, rpc = tulip.rpc;
-  var seen = 0, timer = 0, run = 0, calls = [];
+  var seen = 0, timer = 0, run = 0, calls = [], lastArgs = {};
   var MARK = '<svg class="sym" viewBox="0 0 154.909 64.8349" aria-hidden="true"><use href="#dim-symbol"/></svg>';
   /* The agent's side: its mark in a small tile beside the bubble. `working`: Cobalt, the turn still running. */
   function agentRow(m, working) { var row = el('div', 'arow' + (working ? ' working' : '')), ava = el('span', 'ava'); ava.innerHTML = MARK; row.appendChild(ava); row.appendChild(m); return row; }
@@ -30,7 +30,7 @@
       row = agentRow(m, true); row.classList.add('thinking'); row.setAttribute('role', 'status'); chat.appendChild(row); chat.scrollTop = 1e6;
     }
     var d = st.doing, since = (performance.now() - statusAt) / 1000;
-    var what = d.what === 'thinking' ? 'Thinking' : CAMERA_TOOLS.indexOf(d.tool) >= 0 ? 'Looking with the camera' : 'Running ' + d.tool;
+    var asked = (lastArgs[d.tool] || {}).name, what = d.what === 'thinking' ? 'Thinking' : CAMERA_TOOLS.indexOf(d.tool) >= 0 ? 'Looking with the camera' : d.tool === 'go_to_saved_pose' && asked ? 'Going to \u2018' + asked + '\u2019' : 'Running ' + d.tool;
     row.querySelector('.what').textContent = what; row.querySelector('.secs').textContent = clock(d.for_s + since); row.dataset.tool = d.tool || '';
   }
   function setBusy(b) {
@@ -83,7 +83,7 @@
     var since = (performance.now() - statusAt) / 1000, total = st.session ? st.session.in + st.session.out + st.session.tools_in + st.session.tools_out : 0;
     line.title = st.session && st.session.turns ? 'This session: ' + num(total) + ' tokens in ' + st.session.turns + (st.session.turns === 1 ? ' turn' : ' turns') + ' (' + num(st.session.in) + ' in, ' + num(st.session.out) + ' out' + (st.session.tools_in + st.session.tools_out ? ', ' + num(st.session.tools_in + st.session.tools_out) + ' inside tools' : '') + '). Counted by the model provider; a watch memory, if on, is not included.' : 'Tokens are counted by the model provider, per reply.';
     if (st.working && st.doing) {
-      var d = st.doing, what = d.what === 'thinking' ? 'Thinking' : d.what === 'arm' ? 'Waiting for the arm: ' + d.tool : 'Calling ' + d.tool + (d.more ? ' and ' + d.more + ' more' : '');
+      var d = st.doing, pose = d.tool === 'go_to_saved_pose' && (lastArgs[d.tool] || {}).name, what = d.what === 'thinking' ? 'Thinking' : pose ? 'Going to \u2018' + pose + '\u2019' : d.what === 'arm' ? 'Waiting for the arm: ' + d.tool : 'Calling ' + d.tool + (d.more ? ' and ' + d.more + ' more' : '');
       if (C.estop) what = 'E-STOP is on: ' + (d.tool ? d.tool + ' is stopped' : 'the turn is waiting');
       line.dataset.state = C.estop ? 'stopped' : 'working';
       $('agent-doing').textContent = what + (d.what === 'thinking' ? '' : ' · ' + clock(d.for_s + since));
@@ -122,10 +122,12 @@
       // tools' results said it (the agent does not write these names)
       if (e.parts) { m.classList.add('two'); e.parts.forEach(function (p) { var part = el('div', 'mpart'); part.dataset.kind = p.kind; if (p.kind !== 'text') part.appendChild(tulip.byLabel(p.by, p.kind)); part.appendChild(el('span', 'mtxt', p.text)); m.appendChild(part); }); }
     }
-    else if (e.kind === 'call') { calls.push(e.tool); say('call', e.tool + '(' + fmtArgs(e.args) + ')', { tool: e.tool }); }
+    else if (e.kind === 'call') { calls.push(e.tool); lastArgs[e.tool] = e.args || {}; say('call', e.tool + '(' + fmtArgs(e.args) + ')', { tool: e.tool }); }
     else if (e.kind === 'result') {
       var r = say('result', '→ ' + (e.text.length > 600 ? e.text.slice(0, 600) + '…' : e.text), { tool: e.tool || '' }); if (e.failed || /^Error running tool/.test(e.text)) { r.classList.add('bad'); r.dataset.failed = '1'; }
       if (e.by) { r.dataset.by = e.by; r.insertBefore(tulip.byLabel(e.by, e.kind_of), r.firstChild); }   // who gave this answer
+      // the agent saved a pose: the project's poses are read again, so that it is in the Poses panel at once
+      if (e.tool === 'save_current_pose' && tulip.reloadPoses) tulip.reloadPoses();
     }
     // what really happened, looked up by the app after a pick or a place (not something the agent said)
     else if (e.kind === 'check') { var c = say('result', (e.ok ? '✓ ' : '✗ ') + e.text, { tool: e.tool || '', check: e.ok ? 'ok' : 'bad' }); c.classList.add('check'); c.classList.add(e.ok ? 'good' : 'bad'); }

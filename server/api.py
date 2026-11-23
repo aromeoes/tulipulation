@@ -419,6 +419,8 @@ def activate(project_id: str, body: dict) -> dict:
         # segmenter DimOS's scene registration uses (a project setting)
         "trust_mount": trust_mount(project),
         "perception": perception(project),
+        # where the run reads and writes the project while it runs (the agent's saved-pose tools)
+        "project_api": f"{CONFIG.desktop_url.rstrip('/')}/apps/tulipulation/api/projects/{project['id']}",
     }
     real = real_launch(project, body)
     if real is not None:
