@@ -107,7 +107,10 @@ input::placeholder,textarea::placeholder{color:var(--faint)}
 .panel.min > :not(.ph){display:none}
 .panel.min .ph{border-bottom:0;cursor:pointer}
 .panel.min .ph:hover{background:var(--raise)}
-.hgap{flex:0 0 1px;background:var(--line)}
+/* every separator between stacked panels is the same 5 px .hs, in every column and layout; one beside a minimised
+   panel cannot be dragged */
+.hs.fixed{cursor:default}
+.hs.fixed:hover{background:var(--line)}
 .ph{display:flex;align-items:center;gap:6px;height:30px;padding:0 4px 0 9px;border-bottom:1px solid var(--line);cursor:grab;user-select:none;touch-action:none;flex:none}
 .ph .t{font-weight:500;white-space:nowrap;flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}   /* gives way last: the note beside it shrinks 1000 times faster */
 .ph .s[hidden]{display:none}

@@ -756,7 +756,7 @@
       var open = c.items.reduce(function (t, it) { return t + (it.min && !maxId ? 0 : it.f); }, 0) || 1;
       c.items.forEach(function (it, ii) {
         if (ii && !it.min && !c.items[ii - 1].min) { var hs = el('div', 'hs'); col.appendChild(hs); splitter(hs, ci, ii); }
-        else if (ii) col.appendChild(el('div', 'hgap'));
+        else if (ii) col.appendChild(el('div', 'hs fixed'));   // beside a minimised panel: the same separator, not one to drag
         P[it.id].classList.toggle('min', !!it.min && !maxId); P[it.id].style.flex = it.min && !maxId ? '0 0 30px' : (it.f / open) + ' 1 0'; col.appendChild(P[it.id]);
       });
       dock.appendChild(col);
