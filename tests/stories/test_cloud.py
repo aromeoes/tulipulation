@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 import time
 
-from conftest import SCREENS, api, call, open_project, point, story_project, wait_until
+from conftest import OUT, SCREENS, api, call, open_project, point, story, story_project, wait_until
 
 
 def cloud_page(page, dimos):
@@ -188,6 +188,9 @@ def test_C3_view_in_cloud(page, dimos):
     page = cloud_page(page, dimos)
     project = page.js("tulip.state().project")
     episode = api("GET", f"projects/{project}/episodes")["episodes"][0]
+    api("PUT", f"projects/{project}/episodes/{episode['id']}", {"cloud": None})     # nothing kept from an earlier run of this check
+    page.js("tulip.loadEpisodes()")
+    page.pump(1.0)
     page.js("(() => { const s = document.getElementById('r-task'); s.value = 'all'; s.dispatchEvent(new Event('change')) })()")
     signed = {"loggedIn": True, "email": "owner@example.invalid", "login": {"state": "idle", "url": None, "urlComplete": None, "code": None, "expiresAt": None, "email": None, "error": None}}
     more = f'.rrow[data-episode="{episode["id"]}"] [data-act="more"]'
@@ -197,6 +200,7 @@ def test_C3_view_in_cloud(page, dimos):
     page.click(more)
     # uploaded: the cloud gave this upload an id, DimOS's gateway gives the console's data page. The link is the
     # console's address of THIS recording, as DimOS's own command prints it after an upload (console/data?open=<id>)
+    row_before = page.rect(f'.rrow[data-episode="{episode["id"]}"]')["h"]     # the row's height while its episode is not in the cloud
     data_page = "https://console.example.invalid/console/data"
     exact = "https://console.example.invalid/console/data?open=abc123"
     freeze(page, signed, by_path={episode["path"]: {"path": episode["path"], "uploadId": "abc123", "size": 1, "mtimeMs": 1, "uploadedAt": 1, "link": data_page, "changed": False}})
@@ -209,8 +213,7 @@ def test_C3_view_in_cloud(page, dimos):
     # green; the row keeps its height; it takes the keyboard's focus
     looks = page.js(f"(() => {{ const b = document.querySelector('{mark}'), row = b.closest('.rrow'), play = row.querySelector('[data-act=replay]'), icon = b.querySelector('svg'), ne = b.querySelector('.ne'); const r = e => e.getBoundingClientRect(); b.focus(); return {{icon: r(icon).width, other: r(play.querySelector('svg')).width, arrow: !!ne, arrow_top_right: !!ne && r(ne).right >= r(icon).right - 1 && r(ne).top <= r(icon).top + 3, same_green: !!ne && getComputedStyle(ne).stroke === getComputedStyle(icon).stroke, row: Math.round(r(row).height), focus: document.activeElement === b, role: b.getAttribute('role'), click: [Math.round(r(b).width), Math.round(r(b).height)]}} }})()")
     assert looks["icon"] >= looks["other"] + 3 and looks["arrow"] and looks["arrow_top_right"] and looks["same_green"] and looks["focus"] and looks["role"] == "link" and min(looks["click"]) >= 26, looks
-    plain_row = page.js("(() => { const r = [...document.querySelectorAll('#rlist .rrow')].find(r => !r.querySelector('.ib.linked')); return r ? Math.round(r.getBoundingClientRect().height) : null })()")
-    assert plain_row is None or abs(plain_row - looks["row"]) <= 1, f"the row with the link is {looks['row']} px high, another {plain_row}"
+    assert abs(row_before - looks["row"]) <= 1, f"the row is {looks['row']} px high with the link and was {row_before} px without"
     assert page.js("document.querySelectorAll('#rlist .rrow [data-act=upload]:not(.linked) .ne').length") == 0, "a mark that is not a link carries the arrow"
     box = page.rect(mark)
     page.shot(SCREENS / "recordings" / "cloud-link-stand-in.png")
@@ -238,3 +241,53 @@ def test_C3_view_in_cloud(page, dimos):
     assert fallback == {"link": other, "exact": "", "title": "In Dimensional Cloud: opens your data page in the console (there is no address for this one recording)"}, fallback
     api("PUT", f"projects/{project}/episodes/{episode['id']}", {"cloud": None})   # the check's own trace off the episode
     page.js("tulip.cloud.frozen = false; tulip.cloud.refresh()")
+
+
+def test_C3_the_mark_of_an_episode_that_really_is_in_the_cloud_opens_that_recording(page, dimos):
+    """With the cloud's real answer, nothing put into the page: an episode that was uploaded from this machine (DimOS's
+    gateway remembers it by its file) carries the green link mark, and the mark opens the console's address of that
+    recording, built from the id the cloud gave that upload. Nothing is uploaded by the check, and the console's page
+    is not opened (the address is what is checked; the owner confirmed on 2026-11-22 that it opens the recording)."""
+    import re
+
+    known = (call("GET", "gateways/dimos/cloud/uploads").get("byPath") or {})
+    projects = api("GET", "projects")["projects"]
+    found = None
+    for project in projects:
+        for episode in api("GET", f"projects/{project['id']}/episodes")["episodes"]:
+            entry = known.get(episode["path"])
+            if entry and episode["exists"] and not entry.get("changed"):
+                found = (project, episode, entry)
+    if found is None:
+        pytest.skip("no episode on this machine is in the cloud (none was uploaded, or its file changed since)")
+    project, episode, entry = found
+    open_project(page, dimos, project)
+    page.js("(() => { const s = document.getElementById('r-task'); s.value = 'all'; s.dispatchEvent(new Event('change')) })()")
+    mark = f'.rrow[data-episode="{episode["id"]}"] [data-act="upload"]'
+    page.wait_js(f"(() => {{ const b = document.querySelector('{mark}'); return !!b && b.dataset.cloud === 'done' }})()", 30, "the uploaded episode's mark")
+    page.js(f"document.querySelector('{mark}').scrollIntoView({{block: 'center'}})")
+    page.pump(0.5)
+    shown = page.js(f"(() => {{ const b = document.querySelector('{mark}'); return {{link: b.dataset.link, exact: b.dataset.exact, title: b.title, linked: b.classList.contains('linked'), arrow: !!b.querySelector('.ne'), off: b.disabled, role: b.getAttribute('role')}} }})()")
+    want = f"https://console.dimensional.org/console/data?open={entry['uploadId']}"
+    assert shown == {"link": want, "exact": "1", "title": "In Dimensional Cloud: opens this recording in the console", "linked": True, "arrow": True, "off": False, "role": "link"}, shown
+    assert re.fullmatch(r"[0-9a-f]{32}", entry["uploadId"]), entry["uploadId"]
+    page.js("window.__opened = []; window.open = (u) => { window.__opened.push(u); return null }")
+    story("C3")
+    point(page, mark, 4.0, "in the cloud: a link to this recording")
+    page.click(mark)
+    assert page.js("window.__opened") == [want], "the green mark did not open this recording"
+    # the id is kept with the episode
+    wait_until(lambda: (next(e for e in api("GET", f"projects/{project['id']}/episodes")["episodes"] if e["id"] == episode["id"]).get("cloud") or {}).get("upload_id") == entry["uploadId"], 8, "the upload's id kept with the episode")
+    # a close look at the mark, for the stories page
+    box = page.rect(f'.rrow[data-episode="{episode["id"]}"]')
+    whole = SCREENS / "recordings" / "cloud-link-page.png"
+    page.shot(whole)
+    from PIL import Image
+
+    picture = Image.open(whole)
+    scale = picture.width / page.js("innerWidth")
+    crop = picture.crop((int((box["x"] + box["w"] - 420) * scale), int((box["y"] - 8) * scale), int((box["x"] + box["w"] + 4) * scale), int((box["y"] + box["h"] + 8) * scale)))
+    crop.resize((crop.width * 2, crop.height * 2), Image.LANCZOS).save(SCREENS / "recordings" / "cloud-link.png")
+    whole.unlink()
+    (OUT / "C3_real_upload.json").write_text(json.dumps({"project": project["name"], "episode": episode["name"], "upload_id": entry["uploadId"], "link": want}, indent=1))
+    story()

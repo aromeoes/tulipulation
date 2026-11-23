@@ -334,7 +334,7 @@ def test_E7_recording_saves_all_available_data(clean, dimos):
     published = {s["name"] for s in call("GET", "gateways/dimos/active/streams")["streams"] if s["direction"] == "out"}
     cameras = len(api("GET", f"projects/{page.js('tulip.state().project')}")["cameras"])
     unused = {f"cam{i}_{kind}" for i in range(cameras, 4) for kind in ("color_image", "camera_info")}   # ports of cameras this project does not have
-    missing = published - set(counts) - unused - {"pointcloud", "imu", "odom", "depth_camera_info", "detections_2d", "detections_3d", "objects", "human_input"}
+    missing = published - set(counts) - unused - {"pointcloud", "imu", "odom", "depth_camera_info", "detections_2d", "detections_3d", "objects", "human_input", "answered_by"}   # answered_by: who answered a look, a label for the chat, not data of an episode
     # not recordable or not used: the agent's LangChain messages, the left controller, button edges, body tracking
     missing -= {"agent", "agent_idle", "left_controller_output", "left_gripper_command", "right_gripper_command", "right_controller_output", "button_pressed", "button_released", "body_tracking"}
     # the JPEG copies of the pictures made for the page (preview.py): the pictures themselves are recorded, raw
