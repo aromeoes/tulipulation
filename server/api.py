@@ -301,6 +301,23 @@ def create_project(body: dict) -> dict:
     return public(project)
 
 
+def taught_grasps(given: object) -> dict:
+    """The grasps taught from the arm's pose, one per thing (taught_grasp.py), checked."""
+    if not isinstance(given, dict):
+        raise ApiError(400, "taught grasps are one per thing")
+    out = {}
+    for thing, taught in given.items():
+        try:
+            out[str(thing).strip().lower()] = {
+                **{key: float(taught[key]) for key in ("tilt_deg", "heading_deg", "roll_deg")},
+                "offset_m": [float(v) for v in taught["offset_m"]][:3],
+                **{key: taught[key] for key in ("object_size_cm", "from", "taught_at") if key in taught},
+            }
+        except (KeyError, TypeError, ValueError):
+            raise ApiError(400, f"the taught grasp for {thing!r} is not complete") from None
+    return out
+
+
 def calibration_target(given: object) -> dict | None:
     """A project's calibration target as the page sends it, checked: the bench's AprilTag (simulation), or a printed
     chessboard with its inner corners (long side, short side) and its measured square edge in metres."""
@@ -328,6 +345,8 @@ def update_project(project_id: str, body: dict) -> dict:
         for key in ("name", "cameras", "tasks", "task", "poses", "layout", "calibration", "headset", "watch", "trust_mount", "perception", "software_sim"):
             if key in body:
                 project[key] = body[key]
+        if "taught_grasps" in body:
+            project["taught_grasps"] = taught_grasps(body["taught_grasps"])
         if "calibration_target" in body:
             project["calibration_target"] = calibration_target(body["calibration_target"])
         if isinstance(body.get("perception"), dict):

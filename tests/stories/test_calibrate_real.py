@@ -32,6 +32,7 @@ REAL_MODULES = [
     {"id": "manipulationmodule", "class": "PlannerDoor", "rpcs": [{"name": n} for n in ("plan_to_joints", "door_status", "door_plan_joints", "door_execute", "door_cancel")]},
     {"id": "handeyecalibration", "class": "HandEyeCalibration", "rpcs": [{"name": n} for n in ("calibration_capture", "calibration_look", "calibration_reset", "calibration_solve")]},
     {"id": "oakcamera", "class": "OakCamera", "rpcs": [{"name": "oak_status"}]},
+    {"id": "taughtgrasps", "class": "TaughtGrasps", "rpcs": [{"name": "teach_now"}]},
     {"id": "cameraposes", "class": "CameraPoses", "rpcs": [{"name": "camera_poses"}]},
 ]
 INTRINSICS = {"fx": 1030.0, "fy": 1030.0, "cx": 641.0, "cy": 362.0, "width": 1280, "height": 720}
@@ -220,18 +221,6 @@ def test_the_real_calibration_step_from_first_look_to_use(calib_page, stand):
     page.shot(SHOTS / "saved.png")
 
 
-def test_the_step_s_e_stop_is_the_page_s(calib_page, stand):
-    page = calib_page
-    page.click("#calib-no") if page.js("!document.getElementById('calib').hidden") else None
-    page.click("#calb0")
-    stand.rpc("controlcoordinator", "set_estop", {"ok": True})
-    stand.calls()
-    page.click("#calib-estop")
-    page.pump(0.5)
-    asked = [c for c in stand.calls() if c["module"] == "controlcoordinator" and c["name"] == "set_estop"]
-    assert asked and asked[-1]["args"] == [True], asked
-
-
 def temps(hottest: int) -> dict:
     motors = [{"motor": f"joint{k}", "joint": f"joint{k}", "mos_c": 35 + k, "rotor_c": 33 + k} for k in range(1, 7)]
     motors.append({"motor": "gripper_motor", "joint": "gripper", "mos_c": hottest, "rotor_c": hottest - 4})
@@ -250,3 +239,37 @@ def test_the_teleop_panel_shows_the_hottest_motor(calib_page, stand, hottest, co
     assert "joint4: MOSFET 39 °C, rotor 37 °C" in line["title"] and "thresholds chosen by Tulipulation" in line["title"], line
     if colour == "hot":
         page.shot(SHOTS / "motor-temps-hot.png")
+
+
+def test_the_perception_row_teaches_a_grasp_and_shows_it(calib_page, stand):
+    """The Perception panel's row: Teach (from the arm's pose, taught_grasp.TaughtGrasps.teach_now) and, once there is
+    one, "taught grasp: 70°, from the arm" under the thing's name; a refusal says why."""
+    page = calib_page
+    page.js("(() => { const p = tulip.ctx.proj; p.perception = Object.assign({}, p.perception, {look_for: {real: ['cup', 'red box']}}); p.taught_grasps = {}; tulip.perception.render(); })()")
+    page.wait_js("document.querySelectorAll('#perc-list .prw [data-act=teach]').length === 2", 5, "a Teach button on each row")
+    stand.rpc("taughtgrasps", "teach_now", {"ok": False, "why": "The gripper's tip is 14 cm from the cup's centre (at most 6 cm): put the fingers around it first."})
+    stand.calls()
+    assert page.js("(() => { const b = document.querySelector('#perc-list .prw[data-word=\\'cup\\'] [data-act=teach]'); b.click(); return b.textContent })()") == "Teaching…"
+    page.pump(0.8)
+    asked = [c for c in stand.calls() if c["name"] == "teach_now"]
+    assert asked and asked[-1]["args"] == ["cup"], asked
+    assert page.js("!document.querySelector('#perc-list .prw[data-word=\\'cup\\'] .ptaught')"), "a refused teach showed a taught grasp"
+    taught = {"tilt_deg": 69.8, "heading_deg": -0.43, "roll_deg": 0.4, "offset_m": [0.004, -0.003, -0.002], "from": "arm", "taught_at": 1795540000}
+    stand.rpc("taughtgrasps", "teach_now", {"ok": True, "thing": "cup", "taught": taught, "says": "taught grasp: 70 degrees, from the arm"})
+    page.js("(() => { document.querySelector('#perc-list .prw[data-word=\\'cup\\'] [data-act=teach]').click(); return 1 })()")   # the panel may be closed in this layout
+    page.wait_js("!!document.querySelector('#perc-list .prw[data-word=\\'cup\\'] .ptaught')", 5, "the taught line")
+    line = page.js("({text: document.querySelector('#perc-list .prw[data-word=\\'cup\\'] .ptaught').textContent, title: document.querySelector('#perc-list .prw[data-word=\\'cup\\'] .ptaught').title})")
+    assert line["text"] == "taught grasp: 70°, from the arm" and "70° from vertical" in line["title"] and "tries it first" in line["title"], line
+
+
+# last: it leaves the page in E-STOP, where nothing can be taught or moved
+def test_the_step_s_e_stop_is_the_page_s(calib_page, stand):
+    page = calib_page
+    page.click("#calib-no") if page.js("!document.getElementById('calib').hidden") else None
+    page.click("#calb0")
+    stand.rpc("controlcoordinator", "set_estop", {"ok": True})
+    stand.calls()
+    page.click("#calib-estop")
+    page.pump(0.5)
+    asked = [c for c in stand.calls() if c["module"] == "controlcoordinator" and c["name"] == "set_estop"]
+    assert asked and asked[-1]["args"] == [True], asked

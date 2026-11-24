@@ -53,6 +53,7 @@
         if (has('pick_object')) mods.pick = m.id;
         if (has('oak_status')) mods.oak = m.id;
         if (has('motor_temperatures')) mods.motors = m.id;
+        if (has('teach_now')) mods.teach = m.id;
         if (has('preview_grasps')) mods.grasps = m.id;
         if (has('get_detected_objects')) mods.scene = m.id;
         if (has('scene_path')) mods.sim = m.id;
