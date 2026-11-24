@@ -28,7 +28,7 @@ NAMES = [f"arm/joint{k}" for k in range(1, 7)]
 HERE = [0.0, -0.62, -1.20, 1.33, 0.0, 0.0]       # the B601 at its Home pose, where the person put it for the first look
 REAL_MODULES = [
     {"id": "controlcoordinator", "class": "DamiaoTwistCoordinator", "rpcs": [{"name": "set_estop"}, {"name": "task_invoke"}]},
-    {"id": "b601dmconnection", "class": "B601DMConnection", "rpcs": []},
+    {"id": "b601dmconnection", "class": "B601DMConnection", "rpcs": [{"name": "motor_temperatures"}]},
     {"id": "manipulationmodule", "class": "PlannerDoor", "rpcs": [{"name": n} for n in ("plan_to_joints", "door_status", "door_plan_joints", "door_execute", "door_cancel")]},
     {"id": "handeyecalibration", "class": "HandEyeCalibration", "rpcs": [{"name": n} for n in ("calibration_capture", "calibration_look", "calibration_reset", "calibration_solve")]},
     {"id": "oakcamera", "class": "OakCamera", "rpcs": [{"name": "oak_status"}]},
@@ -230,3 +230,23 @@ def test_the_step_s_e_stop_is_the_page_s(calib_page, stand):
     page.pump(0.5)
     asked = [c for c in stand.calls() if c["module"] == "controlcoordinator" and c["name"] == "set_estop"]
     assert asked and asked[-1]["args"] == [True], asked
+
+
+def temps(hottest: int) -> dict:
+    motors = [{"motor": f"joint{k}", "joint": f"joint{k}", "mos_c": 35 + k, "rotor_c": 33 + k} for k in range(1, 7)]
+    motors.append({"motor": "gripper_motor", "joint": "gripper", "mos_c": hottest, "rotor_c": hottest - 4})
+    return {"ok": True, "motors": motors}
+
+
+@pytest.mark.parametrize("hottest, colour", [(48, ""), (66, "warm"), (79, "hot")])
+def test_the_teleop_panel_shows_the_hottest_motor(calib_page, stand, hottest, colour):
+    """The real arm's motor temperatures (b601_connection.py), read every 2 s: the hottest motor in a line of the
+    Teleop panel, every motor in its tooltip, amber above 60 and red above 75 degrees C (our thresholds)."""
+    page = calib_page
+    stand.rpc("b601dmconnection", "motor_temperatures", temps(hottest))
+    page.wait_js(f"document.getElementById('motor-temps').textContent === 'Hottest motor: gripper {hottest} °C'", 8, "the temperature line")
+    line = page.js("({cls: document.getElementById('motor-temps').className, title: document.getElementById('motor-temps').title, hidden: document.getElementById('motor-temps').hidden})")
+    assert not line["hidden"] and line["cls"] == ("mtemp " + colour).strip(), line
+    assert "joint4: MOSFET 39 °C, rotor 37 °C" in line["title"] and "thresholds chosen by Tulipulation" in line["title"], line
+    if colour == "hot":
+        page.shot(SHOTS / "motor-temps-hot.png")

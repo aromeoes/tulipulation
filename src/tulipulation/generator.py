@@ -134,7 +134,8 @@ def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
         connection_class: Any = MockJointConnection
         connection = MockJointConnection.blueprint(source="arm", model=B601_DM.model, initial_positions=mock_initial_positions(B601_DM))
     else:
-        from dimos.robot.manipulators.seeed_b601_dm.connection import B601DMConnection
+        # DimOS's connection, with the motors' temperatures readable (b601_connection.py; the same class name)
+        from tulipulation.b601_connection import B601DMConnection
 
         connection_class = B601DMConnection
         connection = B601DMConnection.blueprint(source="arm", can_port=str(asked["can_port"]))

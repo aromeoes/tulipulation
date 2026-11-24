@@ -128,6 +128,24 @@ class PlannerDoor(ManipulationModule):
         }
 
     @rpc
+    def door_reach(self, poses: list[dict[str, Any]]) -> list[bool]:
+        """For each tip pose (world frame): does the arm reach it? Inverse kinematics only, no collision check: a
+        grasp pose lies inside its object's mapped cells, which the pick leaves out only once it starts. For ranking
+        grasp candidates (standing_grasp.py)."""
+        group = self._group()
+        out = []
+        for pose in poses:
+            x, y, z = (float(v) for v in pose["position"])
+            qx, qy, qz, qw = (float(v) for v in pose["orientation"])
+            target = PoseStamped(frame_id=self.config.world_frame, position=Vector3(x, y, z), orientation=Quaternion(qx, qy, qz, qw))
+            try:
+                result = self.inverse_kinematics({group: target}, check_collision=False)
+                out.append(bool(result.is_success() and result.joint_state is not None))
+            except Exception:
+                out.append(False)
+        return out
+
+    @rpc
     def door_evaluate_pose(self, pose: dict[str, Any], seed: list[float] | None = None) -> dict[str, Any]:
         """Is this tip pose (world frame) reachable without collision? Answers the joint solution too."""
         group = self._group()

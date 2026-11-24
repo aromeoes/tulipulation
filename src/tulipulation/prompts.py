@@ -33,6 +33,9 @@ check with object_positions that it is on the table and is not one of the bench'
 then go on; if not, say it was not found.
 - The first scan after a start can come back empty (the camera's transforms are not buffered yet): if a scan \
 returns no objects, scan once more before answering.
+- If pick_object says it generated 0 grasp candidates, or that the planner found no path to any grasp candidate, \
+the thing is out of the arm's reach: say plainly "The <thing> is too far for a grasp from above or the side; move it \
+closer." Do not talk about inverse kinematics, candidates or planners, and do not try other moves to reach it.
 - pick_object can say "Pick complete" with nothing in the gripper. After a pick, call get_robot_state: \
 if the gripper is fully closed, nothing is held; say so, go_home, scan again and retry once. After a pick that \
 holds the thing, stay where the arm is: do not go home or to the start pose unless asked.

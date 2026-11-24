@@ -52,6 +52,7 @@
         if (has('go_home') && has('move_to_joints')) mods.skills = m.id;
         if (has('pick_object')) mods.pick = m.id;
         if (has('oak_status')) mods.oak = m.id;
+        if (has('motor_temperatures')) mods.motors = m.id;
         if (has('preview_grasps')) mods.grasps = m.id;
         if (has('get_detected_objects')) mods.scene = m.id;
         if (has('scene_path')) mods.sim = m.id;
@@ -1432,6 +1433,25 @@
     }).catch(function () {}).then(function () { followBusy = false; });
   }
   setInterval(followActive, 1500);
+  /* The real arm's motor temperatures (b601_connection.py): the hottest motor in a line of the Teleop panel, every
+     motor in its tooltip. Amber above 60, red above 75 degrees C: thresholds chosen by this app. */
+  var TEMP_WARM = 60, TEMP_HOT = 75;
+  function motorLine(r) {
+    var e = $('motor-temps'), ms = (r && r.ok && r.motors) || [];
+    if (!ms.length) { e.hidden = !(r && tulip.real === 'real'); e.textContent = r && !r.ok ? 'Motor temperatures: ' + (r.why || 'not read') : ''; e.className = 'mtemp'; return; }
+    var top = null;
+    ms.forEach(function (m) { var t = Math.max(m.mos_c == null ? -99 : m.mos_c, m.rotor_c == null ? -99 : m.rotor_c); if (!top || t > top.t) top = { m: m, t: t }; });
+    var zero = ms.every(function (m) { return !m.mos_c && !m.rotor_c; });
+    e.hidden = false;
+    e.textContent = zero ? 'Motor temperatures: all read as 0 °C' : 'Hottest motor: ' + top.m.joint + ' ' + top.t + ' °C';
+    e.className = 'mtemp' + (top.t > TEMP_HOT ? ' hot' : top.t > TEMP_WARM ? ' warm' : '');
+    e.title = ms.map(function (m) { return m.joint + ': MOSFET ' + m.mos_c + ' °C, rotor ' + m.rotor_c + ' °C'; }).join('\n') + '\nAmber above ' + TEMP_WARM + ' °C, red above ' + TEMP_HOT + ' °C: thresholds chosen by Tulipulation, not Damiao\'s limits.';
+  }
+  tulip.motorLine = motorLine;
+  setInterval(function () {
+    if (!mods.motors || tulip.real !== 'real' || document.hidden) { if (!mods.motors) $('motor-temps').hidden = true; return; }
+    rpc('motors', 'motor_temperatures').then(motorLine).catch(function () {});
+  }, 2000);
   tulip.modsAll = function () { return classes; };
   tulip.smooth = smooth;
   /** The arm cards' models as drawn: joint values and how often each was drawn (for checks). */
