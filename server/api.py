@@ -142,6 +142,7 @@ def _current(project: dict) -> dict:
             if mount.get("parent") == "gripper" and all(abs(float(mount.get(k, 0.0)) - v) < 0.06 for k, v in _B601_WRIST_BEFORE.items()):
                 camera["mount"] = dict(WRIST_MOUNT["b601"])
                 camera["calibration"] = None   # it was made with the picture turned
+                camera.pop("calibration_real", None)
     return project
 
 
@@ -300,12 +301,35 @@ def create_project(body: dict) -> dict:
     return public(project)
 
 
+def calibration_target(given: object) -> dict | None:
+    """A project's calibration target as the page sends it, checked: the bench's AprilTag (simulation), or a printed
+    chessboard with its inner corners (long side, short side) and its measured square edge in metres."""
+    if given is None:
+        return None
+    if not isinstance(given, dict) or given.get("type") not in ("apriltag", "chessboard"):
+        raise ApiError(400, "the calibration target is an AprilTag or a chessboard")
+    if given["type"] == "apriltag":
+        return {"type": "apriltag"}
+    try:
+        inner = [int(v) for v in given.get("inner") or (9, 6)]
+        square = float(given.get("square_m") or 0.024)
+    except (TypeError, ValueError):
+        raise ApiError(400, "the chessboard's corners and square size are numbers") from None
+    if len(inner) != 2 or min(inner) < 2 or max(inner) > 30 or inner[0] == inner[1]:
+        raise ApiError(400, "a chessboard needs two different numbers of inner corners, such as 9 x 6")
+    if not 0.005 <= square <= 0.2:
+        raise ApiError(400, f"a square edge of {square * 1000:.1f} mm is not a printed board's (5 to 200 mm)")
+    return {"type": "chessboard", "inner": sorted(inner, reverse=True), "square_m": round(square, 5)}
+
+
 def update_project(project_id: str, body: dict) -> dict:
     with _lock:
         project = load_project(project_id)
         for key in ("name", "cameras", "tasks", "task", "poses", "layout", "calibration", "headset", "watch", "trust_mount", "perception", "software_sim"):
             if key in body:
                 project[key] = body[key]
+        if "calibration_target" in body:
+            project["calibration_target"] = calibration_target(body["calibration_target"])
         if isinstance(body.get("perception"), dict):
             # the settings the page does not send (a measurement's single overrides) stay
             stored = load_project(project_id).get("perception") or {}

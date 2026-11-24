@@ -1,4 +1,4 @@
-"""Camera calibration against the arm from a fixed AprilTag.
+"""Camera calibration against the arm from a fixed target: an AprilTag, or a printed chessboard.
 
 The solver and the capture step are seeed-arm-web's (`seeed_arm_web/hand_eye.py`, copied
 here: DimOS has the marker detection, `dimos.perception.fiducial`, but no hand-eye solver).
@@ -7,6 +7,12 @@ the camera to calibrate is chosen per call, a fixed camera is calibrated too (fr
 known place on the bench), and the result is returned to the app, which stores it with the
 project. The same module and the same steps serve simulation and hardware: in simulation the
 tag is the one in the scene and the picture is the simulated camera's.
+
+A chessboard (added 2026-11-24, for the owner's printed board: 10 x 7 squares, 9 x 6 inner corners) is found
+with OpenCV's chessboard finder, all of its inner corners or none, and its pose solved against the camera's own
+intrinsics (camera_info), as the tag's is. A board with an even and an odd number of squares along its sides has
+differently coloured squares at the two ends of a diagonal, so the corners are put in one order for every view:
+the board's frame is the same whatever side the camera sees it from (see `board_order`).
 """
 
 from __future__ import annotations
@@ -30,6 +36,116 @@ from dimos.perception.fiducial.marker_pose import (
 )
 
 MIN_SAMPLES = 6
+#: a solved calibration passes when its views agree on the target's place within this (mm) ...
+PASS_SPREAD_MM = 5.0
+#: ... and the target's corners land within this of where they were seen (RMS, pixels)
+PASS_REPROJECTION_PX = 2.0
+#: a chessboard view is not used when its own pose leaves the corners further than this from where they were seen
+VIEW_REPROJECTION_PX = 3.0
+
+
+def board_points(inner: tuple[int, int], square_m: float) -> np.ndarray:
+    """A chessboard's inner corners in its own frame (N x 3): x along the rows of `inner[0]` corners, y across them,
+    z = x cross y (into the board when it is seen from the front); the origin is the inner corner next to a black
+    corner square."""
+    columns, rows = int(inner[0]), int(inner[1])
+    return np.array([[i * square_m, j * square_m, 0.0] for j in range(rows) for i in range(columns)], dtype=np.float64)
+
+
+def board_outline(inner: tuple[int, int], square_m: float) -> np.ndarray:
+    """The printed squares' outer corners in the board's frame (4 x 3): one square beyond the inner corners."""
+    columns, rows = int(inner[0]), int(inner[1])
+    x0, y0, x1, y1 = -square_m, -square_m, columns * square_m, rows * square_m
+    return np.array([[x0, y0, 0.0], [x1, y0, 0.0], [x1, y1, 0.0], [x0, y1, 0.0]])
+
+
+def board_order(gray: np.ndarray, corners: np.ndarray, inner: tuple[int, int]) -> np.ndarray:
+    """The found inner corners (N x 2, OpenCV's order) in the board's own order (see `board_points`).
+
+    OpenCV may start at any of the four ends of the grid. Two of those orders are mirror images of the other two
+    in the picture: the rows are put so that, as seen, y turns from x the way the picture's own axes do. The two
+    left are a half turn apart, and the colour of the corner squares tells them apart: the origin is the end whose
+    outer corner square is the darker one. With an even number of squares along one side and an odd number along
+    the other (10 x 7 here), the corner squares at the two ends of a diagonal differ in colour.
+    """
+    import cv2
+
+    columns, rows = int(inner[0]), int(inner[1])
+    grid = np.asarray(corners, dtype=np.float64).reshape(rows, columns, 2)
+    a, b = grid[0, 1] - grid[0, 0], grid[1, 0] - grid[0, 0]
+    if a[0] * b[1] - a[1] * b[0] < 0:
+        grid = grid[::-1].copy()
+    # squares' centres through the board's homography (square units -> picture), sampled on a small patch
+    units = np.array([[i, j] for j in range(rows) for i in range(columns)], dtype=np.float64)
+    homography, _ = cv2.findHomography(units, grid.reshape(-1, 2))
+
+    def shade(centre: tuple[float, float]) -> float:
+        offsets = np.linspace(-0.3, 0.3, 5)
+        points = np.array([[centre[0] + dx, centre[1] + dy] for dx in offsets for dy in offsets], dtype=np.float64)
+        seen = cv2.perspectiveTransform(points.reshape(-1, 1, 2), homography).reshape(-1, 2)
+        height, width = gray.shape[:2]
+        values = [float(gray[int(round(y)), int(round(x))]) for x, y in seen if 0 <= round(x) < width and 0 <= round(y) < height]
+        return float(np.mean(values)) if values else 128.0
+
+    if shade((-0.5, -0.5)) > shade((columns - 0.5, rows - 0.5)):
+        grid = grid[::-1, ::-1].copy()
+    return grid.reshape(-1, 2)
+
+
+def find_board(gray: np.ndarray, inner: tuple[int, int]) -> np.ndarray:
+    """All of a chessboard's inner corners in the picture, in the board's order, or RuntimeError: a board of which
+    some corners are hidden or outside the picture is not used."""
+    import cv2
+
+    size = (int(inner[0]), int(inner[1]))
+    found, corners = cv2.findChessboardCornersSB(gray, size, flags=cv2.CALIB_CB_NORMALIZE_IMAGE | cv2.CALIB_CB_EXHAUSTIVE | cv2.CALIB_CB_ACCURACY)
+    if not found:
+        found, corners = cv2.findChessboardCorners(gray, size, flags=cv2.CALIB_CB_ADAPTIVE_THRESH | cv2.CALIB_CB_NORMALIZE_IMAGE)
+        if found:
+            corners = cv2.cornerSubPix(gray, corners, (5, 5), (-1, -1), (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 40, 0.01))
+    if not found or corners is None or len(corners) != size[0] * size[1]:
+        raise RuntimeError(f"The whole chessboard is not in view: not all of its {size[0]} x {size[1]} inner corners were found")
+    return board_order(gray, corners.reshape(-1, 2), size)
+
+
+def board_pose(image_points: np.ndarray, object_points: np.ndarray, camera_matrix: np.ndarray, dist: np.ndarray | None) -> tuple[np.ndarray, float]:
+    """camera <- board (4x4) from its corners, and the RMS distance (px) between them and the pose's projection."""
+    import cv2
+
+    dist = np.zeros(5) if dist is None else dist
+    ok, rvec, tvec = cv2.solvePnP(object_points, image_points, camera_matrix, dist, flags=cv2.SOLVEPNP_IPPE)
+    if not ok:
+        raise RuntimeError("The chessboard's pose could not be solved")
+    ok, rvec, tvec = cv2.solvePnP(object_points, image_points, camera_matrix, dist, rvec, tvec, useExtrinsicGuess=True, flags=cv2.SOLVEPNP_ITERATIVE)
+    projected, _ = cv2.projectPoints(object_points, rvec, tvec, camera_matrix, dist)
+    error = float(np.sqrt(np.mean(np.sum((projected.reshape(-1, 2) - image_points) ** 2, axis=1))))
+    return _matrix(cv2.Rodrigues(rvec)[0], tvec), error
+
+
+def target_of(given: dict[str, Any] | None, config: Any) -> dict[str, Any]:
+    """The target a call names, completed from the module's settings: {"type": "apriltag", "size_m"} or
+    {"type": "chessboard", "inner": [columns, rows], "square_m"}."""
+    given = dict(given or {})
+    if given.get("type") == "chessboard":
+        inner = [int(v) for v in (given.get("inner") or config.board_inner)]
+        square = float(given.get("square_m") or config.board_square_m)
+        if len(inner) != 2 or min(inner) < 2 or inner[0] == inner[1]:
+            raise RuntimeError("A chessboard needs two different numbers of inner corners, such as 9 x 6")
+        if not 0.005 <= square <= 0.2:
+            raise RuntimeError(f"A square edge of {square * 1000:.1f} mm is not a printed board's")
+        return {"type": "chessboard", "inner": inner, "square_m": square}
+    return {"type": "apriltag", "size_m": float(given.get("size_m") or config.marker_length_m)}
+
+
+def verdict(samples: int, spread_mm: float, pixels: float | None) -> tuple[bool, str]:
+    """Whether a solved calibration is good enough to use, and why (a sentence for the person)."""
+    if samples < MIN_SAMPLES:
+        return False, f"Only {samples} views were usable; at least {MIN_SAMPLES} are needed."
+    if spread_mm > PASS_SPREAD_MM:
+        return False, f"The views disagree on where the target is by {spread_mm:.1f} mm (more than {PASS_SPREAD_MM:.0f}): check the measured square size, that the board lies flat and did not move."
+    if pixels is not None and pixels > PASS_REPROJECTION_PX:
+        return False, f"The target's corners land {pixels:.1f} px from where they were seen (more than {PASS_REPROJECTION_PX:.0f}): the camera's own calibration or the square size is off."
+    return True, f"The views agree within {spread_mm:.1f} mm" + (f" and the corners land within {pixels:.1f} px." if pixels is not None else ".")
 
 
 def _matrix(rotation: np.ndarray, translation: np.ndarray) -> np.ndarray:
@@ -58,20 +174,26 @@ def solve_hand_eye(samples: list[tuple[np.ndarray, np.ndarray]]) -> tuple[np.nda
     return hand_T_camera, float(np.linalg.norm(tag_positions.std(axis=0)) * 1000.0)
 
 
-def refine(samples, views, hand_T_camera: np.ndarray, marker_length: float) -> tuple[np.ndarray, float]:
+def refine(samples, views, hand_T_camera: np.ndarray, marker_length: float | None = None) -> tuple[np.ndarray, float]:
     """Refine hand <- camera on the pictures themselves.
 
     OpenCV's closed-form hand-eye works on one tag pose per view, and a small flat tag's pose is noisy in depth.
     Here the camera's pose on the hand and the tag's pose in the world are adjusted together so that the tag's
     four corners, projected into every view, land on the corners that were detected (least squares, robust to a
     bad view). Returns the refined transform and the RMS reprojection error in pixels.
+
+    Each view is (corners seen, camera matrix, distortion) for a tag of `marker_length`, or (corners seen, camera
+    matrix, distortion, the target's corners in its own frame) for any target (a chessboard's inner corners).
     """
     import cv2
     from scipy.optimize import least_squares
     from scipy.spatial.transform import Rotation
 
-    half = marker_length / 2.0
-    corners_tag = np.array([[-half, half, 0.0], [half, half, 0.0], [half, -half, 0.0], [-half, -half, 0.0]])  # OpenCV's ArUco order
+    def target_corners(view) -> np.ndarray:
+        if len(view) > 3:
+            return np.asarray(view[3], dtype=np.float64)
+        half = float(marker_length) / 2.0
+        return np.array([[-half, half, 0.0], [half, half, 0.0], [half, -half, 0.0], [-half, -half, 0.0]])  # OpenCV's ArUco order
     world_T_tag = np.mean([hand @ hand_T_camera @ tag for hand, tag in samples], axis=0)
     world_T_tag[:3, :3] = (samples[0][0] @ hand_T_camera @ samples[0][1])[:3, :3]
 
@@ -84,10 +206,12 @@ def refine(samples, views, hand_T_camera: np.ndarray, marker_length: float) -> t
     def residuals(params: np.ndarray) -> np.ndarray:
         x, w = unpack(params[:6]), unpack(params[6:])
         out = []
-        for (hand, _), (corners, camera_matrix, dist) in zip(samples, views, strict=True):
+        for (hand, _), view in zip(samples, views, strict=True):
+            corners, camera_matrix, dist = view[0], view[1], view[2]
+            points = target_corners(view)
             camera_T_tag = np.linalg.inv(hand @ x) @ w
-            projected, _ = cv2.projectPoints(corners_tag, cv2.Rodrigues(camera_T_tag[:3, :3])[0], camera_T_tag[:3, 3], camera_matrix, dist)
-            out.append((projected.reshape(4, 2) - corners).ravel())
+            projected, _ = cv2.projectPoints(points, cv2.Rodrigues(camera_T_tag[:3, :3])[0], camera_T_tag[:3, 3], camera_matrix, dist)
+            out.append((projected.reshape(-1, 2) - corners).ravel())
         return np.concatenate(out)
 
     start = np.concatenate([pack(hand_T_camera), pack(world_T_tag)])
@@ -100,8 +224,60 @@ def refine(samples, views, hand_T_camera: np.ndarray, marker_length: float) -> t
     return unpack(solved.x[:6]), float(np.sqrt(np.mean(residuals(solved.x) ** 2)))
 
 
+def solve(samples: list[tuple[np.ndarray, np.ndarray]], views: list, arm: str, hand_frame: str) -> dict[str, Any]:
+    """hand <- camera from (world <- hand, camera <- target) samples and their views (see `refine`)."""
+    from scipy.spatial.transform import Rotation
+
+    hand_T_camera, spread_mm = solve_hand_eye(samples)
+    pixels = None
+    if len(views) == len(samples):
+        try:
+            hand_T_camera, pixels = refine(samples, views, hand_T_camera)
+            places = np.array([(hand @ hand_T_camera @ tag)[:3, 3] for hand, tag in samples])
+            spread_mm = float(np.linalg.norm(places.std(axis=0)) * 1000.0)
+        except Exception:  # keep the closed-form answer
+            pixels = None
+    # A flat tag seen at a slant can be solved "flipped": such a view puts the tag somewhere else than the
+    # others do. Drop the view that disagrees most, as long as that helps and enough views remain.
+    dropped = 0
+    while pixels is None and len(samples) > MIN_SAMPLES and spread_mm > 3.0:
+        places = np.array([(hand @ hand_T_camera @ tag)[:3, 3] for hand, tag in samples])
+        worst = int(np.argmax(np.linalg.norm(places - np.median(places, axis=0), axis=1)))
+        trial = samples[:worst] + samples[worst + 1 :]
+        trial_T, trial_spread = solve_hand_eye(trial)
+        if trial_spread > spread_mm * 0.85:
+            break
+        samples, hand_T_camera, spread_mm, dropped = trial, trial_T, trial_spread, dropped + 1
+    tag_world = np.mean([(hand @ hand_T_camera @ tag)[:3, 3] for hand, tag in samples], axis=0)
+    mount = None
+    try:
+        from tulipulation import mounts
+
+        mount = mounts.mount_of_hand(arm, hand_T_camera[:3, 3], Rotation.from_matrix(hand_T_camera[:3, :3]).as_quat())
+    except Exception:  # the pose itself is the result; the mount wording is a convenience
+        mount = None
+    passed, why = verdict(len(samples), spread_mm, pixels)
+    return {
+        "ok": True,
+        "pass": passed,
+        "why": why,
+        "mount": mount,
+        "parent": hand_frame,
+        "samples": len(samples),
+        "dropped": dropped,
+        "reprojection_px": None if pixels is None else round(pixels, 2),
+        "error_mm": round(spread_mm, 2),
+        "translation_xyz": [round(float(v), 5) for v in hand_T_camera[:3, 3]],
+        "rotation_xyzw": [round(float(v), 6) for v in Rotation.from_matrix(hand_T_camera[:3, :3]).as_quat()],
+        "tag_world": [round(float(v), 4) for v in tag_world],
+    }
+
+
 class HandEyeCalibrationConfig(ModuleConfig):
     marker_length_m: float = 0.06  # the tag's black square edge
+    #: a chessboard's inner corners (along its long side, along its short side) and square edge, when a call names one
+    board_inner: tuple[int, int] = (9, 6)
+    board_square_m: float = 0.024
     aruco_dictionary: str = "DICT_APRILTAG_36h11"
     world_frame: str = "world"
     hand_frame: str = "tcp"
@@ -134,7 +310,9 @@ class HandEyeCalibration(Module):
         self._samples: dict[int, list[tuple[np.ndarray, np.ndarray]]] = {}
         # per camera, per sample: the tag's four corners in the picture, the camera matrix, the distortion
         self._views: dict[int, list[tuple[np.ndarray, np.ndarray, np.ndarray | None]]] = {}
-        self._last_view: tuple[np.ndarray, np.ndarray, np.ndarray | None] | None = None
+        self._last_view: tuple[np.ndarray, np.ndarray, np.ndarray | None, np.ndarray] | None = None
+        self._last_size: tuple[int, int] = (0, 0)
+        self._last_matrix: np.ndarray = np.eye(3)
         self.tfbuffer  # start buffering transforms now, not at the first capture
         for index, prefix in enumerate(("", "cam1_", "cam2_", "cam3_")):
             image_port: In[Image] = getattr(self, f"{prefix}color_image")
@@ -142,38 +320,83 @@ class HandEyeCalibration(Module):
             self.register_disposable(Disposable(image_port.subscribe(lambda image, i=index: self._images.__setitem__(i, image))))
             self.register_disposable(Disposable(info_port.subscribe(lambda info, i=index: self._infos.__setitem__(i, info))))
 
-    def _tag(self, camera: int) -> tuple[np.ndarray, Image, int]:
-        """camera optical <- tag (4x4) in the camera's latest picture."""
+    def _tag(self, camera: int, target: dict[str, Any] | None = None) -> tuple[np.ndarray, Image, Any]:
+        """camera optical <- target (4x4) in the camera's latest picture: the one tag, or the whole chessboard."""
         import cv2
 
         image, info = self._images.get(camera), self._infos.get(camera)
         if image is None or info is None:
             raise RuntimeError("No camera image or camera info yet")
+        target = target_of(target, self.config)
         camera_matrix, dist_coeffs = camera_info_to_cv_matrices(info)
+        matrix = np.asarray(camera_matrix, dtype=np.float64)
+        dist = None if dist_coeffs is None else np.asarray(dist_coeffs, dtype=np.float64)
+        gray = image.to_grayscale().as_numpy()
+        self._last_size = (int(gray.shape[1]), int(gray.shape[0]))
+        self._last_matrix = matrix
+        if target["type"] == "chessboard":
+            seen = find_board(gray, tuple(target["inner"]))
+            points = board_points(tuple(target["inner"]), target["square_m"])
+            pose, error = board_pose(seen, points, matrix, dist)
+            if error > VIEW_REPROJECTION_PX:
+                raise RuntimeError(f"The chessboard's corners do not fit one flat board ({error:.1f} px): is it bent, or moving?")
+            self._last_view = (seen, matrix, dist, points)
+            return pose, image, f"{target['inner'][0]} x {target['inner'][1]}"
         detector = create_aruco_detector(self.config.aruco_dictionary)
-        corners, ids, _ = detector.detectMarkers(image.to_grayscale().as_numpy())
+        corners, ids, _ = detector.detectMarkers(gray)
         if ids is None or len(ids) != 1:
             raise RuntimeError(f"Need exactly one tag in view, saw {0 if ids is None else len(ids)}")
-        pose = estimate_marker_pose(corners[0], self.config.marker_length_m, camera_matrix, dist_coeffs, distortion_model=info.distortion_model)
+        pose = estimate_marker_pose(corners[0], target["size_m"], camera_matrix, dist_coeffs, distortion_model=info.distortion_model)
         if pose is None:
             raise RuntimeError("Tag pose could not be solved")
         rvec, tvec = pose
-        self._last_view = (np.asarray(corners[0], dtype=np.float64).reshape(4, 2), np.asarray(camera_matrix, dtype=np.float64), None if dist_coeffs is None else np.asarray(dist_coeffs, dtype=np.float64))
+        half = target["size_m"] / 2.0
+        self._last_view = (np.asarray(corners[0], dtype=np.float64).reshape(4, 2), matrix, dist, np.array([[-half, half, 0.0], [half, half, 0.0], [half, -half, 0.0], [-half, -half, 0.0]]))
         return _matrix(cv2.Rodrigues(rvec)[0], tvec), image, int(ids[0][0])
 
+    def _hand(self, image: Image) -> np.ndarray | None:
+        hand = self.tfbuffer.get(self.config.world_frame, self.config.hand_frame, image.ts, 0.2, forward_tolerance=0.2)
+        return None if hand is None else hand.to_matrix()
+
     @rpc
-    def calibration_capture(self, camera: int = 0) -> dict[str, Any]:
-        """One sample for a camera on the gripper: the hand's pose and the tag as the camera sees it. Hold still first."""
+    def calibration_look(self, camera: int = 0, target: dict[str, Any] | None = None) -> dict[str, Any]:
+        """One look from where the arm is now, moving nothing: is the whole target in view, where is it from the
+        camera, where is the hand, and the picture's intrinsics, for choosing the views around it."""
         try:
-            tag, image, ident = self._tag(int(camera))
+            seen, image, ident = self._tag(int(camera), target)
+        except RuntimeError as error:
+            return {"ok": False, "message": str(error)}
+        hand = self._hand(image)
+        if hand is None:
+            return {"ok": False, "message": f"No {self.config.world_frame} -> {self.config.hand_frame} transform at the picture's time"}
+        target = target_of(target, self.config)
+        outline = board_outline(tuple(target["inner"]), target["square_m"]) if target["type"] == "chessboard" else None
+        width, height = self._last_size
+        m = self._last_matrix
+        return {
+            "ok": True,
+            "target": target,
+            "seen": ident,
+            "distance_m": round(float(np.linalg.norm(seen[:3, 3])), 4),
+            "camera_T_target": [[round(float(v), 6) for v in row] for row in seen],
+            "world_T_hand": [[round(float(v), 6) for v in row] for row in hand],
+            "outline": None if outline is None else [[round(float(v), 4) for v in row] for row in outline],
+            "intrinsics": {"fx": float(m[0, 0]), "fy": float(m[1, 1]), "cx": float(m[0, 2]), "cy": float(m[1, 2]), "width": width, "height": height},
+        }
+
+    @rpc
+    def calibration_capture(self, camera: int = 0, target: dict[str, Any] | None = None) -> dict[str, Any]:
+        """One sample for a camera on the gripper: the hand's pose and the target as the camera sees it. Hold still first."""
+        try:
+            tag, image, ident = self._tag(int(camera), target)
         except RuntimeError as error:
             return {"ok": False, "message": str(error), "samples": len(self._samples.get(int(camera), []))}
-        hand = self.tfbuffer.get(self.config.world_frame, self.config.hand_frame, image.ts, 0.2, forward_tolerance=0.2)
+        hand = self._hand(image)
         if hand is None:
             return {"ok": False, "message": f"No {self.config.world_frame} -> {self.config.hand_frame} transform at the picture's time", "samples": len(self._samples.get(int(camera), []))}
         with self._lock:
             samples = self._samples.setdefault(int(camera), [])
-            samples.append((hand.to_matrix(), tag))
+            samples.append((hand, tag))
             self._views.setdefault(int(camera), []).append(self._last_view)
             count = len(samples)
         return {"ok": True, "samples": count, "needed": max(0, MIN_SAMPLES - count), "tag": ident, "distance_m": float(np.linalg.norm(tag[:3, 3]))}
@@ -187,54 +410,14 @@ class HandEyeCalibration(Module):
 
     @rpc
     def calibration_solve(self, camera: int = 0) -> dict[str, Any]:
-        """The gripper camera's pose on the hand from the captured samples: hand <- camera optical, and the tag's spread in mm."""
-        from scipy.spatial.transform import Rotation
-
+        """The gripper camera's pose on the hand from the captured samples: hand <- camera optical, the target's
+        spread in mm, and whether it passes (with the reason)."""
         with self._lock:
             samples = list(self._samples.get(int(camera), []))
             views = list(self._views.get(int(camera), []))
         if len(samples) < MIN_SAMPLES:
-            return {"ok": False, "message": f"Need at least {MIN_SAMPLES} samples, have {len(samples)}"}
-        hand_T_camera, spread_mm = solve_hand_eye(samples)
-        pixels = None
-        if len(views) == len(samples):
-            try:
-                hand_T_camera, pixels = refine(samples, views, hand_T_camera, self.config.marker_length_m)
-                places = np.array([(hand @ hand_T_camera @ tag)[:3, 3] for hand, tag in samples])
-                spread_mm = float(np.linalg.norm(places.std(axis=0)) * 1000.0)
-            except Exception:  # keep the closed-form answer
-                pixels = None
-        # A flat tag seen at a slant can be solved "flipped": such a view puts the tag somewhere else than the
-        # others do. Drop the view that disagrees most, as long as that helps and enough views remain.
-        dropped = 0
-        while pixels is None and len(samples) > MIN_SAMPLES and spread_mm > 3.0:
-            places = np.array([(hand @ hand_T_camera @ tag)[:3, 3] for hand, tag in samples])
-            worst = int(np.argmax(np.linalg.norm(places - np.median(places, axis=0), axis=1)))
-            trial = samples[:worst] + samples[worst + 1 :]
-            trial_T, trial_spread = solve_hand_eye(trial)
-            if trial_spread > spread_mm * 0.85:
-                break
-            samples, hand_T_camera, spread_mm, dropped = trial, trial_T, trial_spread, dropped + 1
-        tag_world = np.mean([(hand @ hand_T_camera @ tag)[:3, 3] for hand, tag in samples], axis=0)
-        mount = None
-        try:
-            from tulipulation import mounts
-
-            mount = mounts.mount_of_hand(self.config.arm, hand_T_camera[:3, 3], Rotation.from_matrix(hand_T_camera[:3, :3]).as_quat())
-        except Exception:  # the pose itself is the result; the mount wording is a convenience
-            mount = None
-        return {
-            "ok": True,
-            "mount": mount,
-            "parent": self.config.hand_frame,
-            "samples": len(samples),
-            "dropped": dropped,
-            "reprojection_px": None if pixels is None else round(pixels, 2),
-            "error_mm": round(spread_mm, 2),
-            "translation_xyz": [round(float(v), 5) for v in hand_T_camera[:3, 3]],
-            "rotation_xyzw": [round(float(v), 6) for v in Rotation.from_matrix(hand_T_camera[:3, :3]).as_quat()],
-            "tag_world": [round(float(v), 4) for v in tag_world],
-        }
+            return {"ok": False, "pass": False, "message": f"Need at least {MIN_SAMPLES} samples, have {len(samples)}", "why": f"Only {len(samples)} views were usable; at least {MIN_SAMPLES} are needed."}
+        return solve(samples, views, self.config.arm, self.config.hand_frame)
 
     @rpc
     def calibration_fixed(self, camera: int) -> dict[str, Any]:

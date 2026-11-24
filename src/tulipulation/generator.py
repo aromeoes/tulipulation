@@ -78,6 +78,14 @@ def _saved_poses(project: dict[str, Any]) -> Any:
     return SavedPoses.blueprint(project_api=api)
 
 
+def real_calibration(camera: dict[str, Any], tip_frame: str) -> dict[str, Any] | None:
+    """The camera's calibration made on the real arm, when it passed and is for the hand it sits on."""
+    known = camera.get("calibration_real") or {}
+    if known.get("ok") and known.get("pass", True) and known.get("parent") == tip_frame and (camera.get("mount") or {}).get("parent") == "gripper":
+        return known
+    return None
+
+
 def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
     """The same project on the real arm: DimOS's stock connection for the arm in place of the simulator.
 
@@ -149,13 +157,21 @@ def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
     # from the project's mount, for the 3D view only. A real camera's place is never trusted for picking: DimOS's
     # scene registration runs in the camera's own frame (names of what is in the picture, no positions).
     cameras = mounts.resolve(arm.arm, list(project.get("cameras") or []))[:1]
+    # A calibration made on this real arm (calibrate.js, with the printed chessboard) places the camera; one made on
+    # the simulated bench says nothing about the real camera and is not used here.
+    known = real_calibration(cameras[0], arm.tip_frame) if cameras else None
+    sees = False
     if asked.get("camera") == "oak" and cameras and (cameras[0].get("mount") or {}).get("parent") == "gripper":
         from tulipulation.camera_pose import CameraPoses
+        from tulipulation.hand_eye import HandEyeCalibration
         from tulipulation.oak_camera import OakCamera
         from tulipulation.preview import PicturePreview
 
         name = bench.CAMERA_NAMES[0]
-        translation, rotation = mounts.optical_in_hand(arm.arm, cameras[0]["mount"])
+        if known:
+            translation, rotation = known["translation_xyz"], known["rotation_xyzw"]
+        else:
+            translation, rotation = mounts.optical_in_hand(arm.arm, cameras[0]["mount"])
         poses = [
             {"frame": frame, "parent": arm.tip_frame, "translation_xyz": list(translation), "rotation_xyzw": list(rotation)}
             for frame in (f"{name}_color_optical_frame", f"{name}_depth_optical_frame")
@@ -164,9 +180,36 @@ def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
             OakCamera.blueprint(frame_id=f"{name}_color_optical_frame"),
             CameraPoses.blueprint(cameras=poses),
             PicturePreview.blueprint(),
+            # the guided calibration against the real arm (calibrate.js): it only looks; the page moves the arm
+            # through the planner, one view per press
+            HandEyeCalibration.blueprint(hand_frame=arm.tip_frame, arm=arm.arm),
         ]
         features = {**DEFAULT_FEATURES, **(project.get("features") or {})}
-        if features["perception"]:
+        sees = bool(known and features["perception"] and not asked.get("camera_only"))
+        if sees:
+            # Calibrated on this arm: the same seeing and pick skills as the simulated bench's, in the world frame.
+            from dimos.manipulation.pick_and_place_module import PickAndPlaceModule
+
+            from tulipulation.grasp_preview import GraspPreview
+            from tulipulation.scene_facts import SceneFacts
+            from tulipulation.standing_grasp import StandingGrasp
+
+            seen_with = project.get("perception") or {}
+            parts += [
+                GraspPreview.blueprint(),
+                SceneFacts.blueprint(),
+                PickAndPlaceModule.blueprint(planning_frame="world", robot=arm.model),
+                StandingGrasp.blueprint(instance_name="HeuristicGraspModule", **arm.grasp_aim),
+                _scene_registration(
+                    seen_with, real=True, knows_pose=True,
+                    target_frame="world",
+                    distance_threshold=0.05,
+                    detect_on_request=True,
+                    max_distance=float(seen_with.get("max_distance") or 0.8),
+                    min_detections_for_permanent=1,
+                ),
+            ]
+        elif features["perception"]:
             from dimos.perception.experimental.object_scene_registration import ObjectSceneRegistrationModule
 
             from tulipulation.scene_facts import PictureFacts
@@ -196,10 +239,10 @@ def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
         from tulipulation.agent_chat import AgentChat
         from tulipulation.prompts import system_prompt
 
-        picture = bool(has_camera and features["perception"])
+        picture = bool(has_camera and features["perception"])   # with `sees`, the seeing notes instead
         parts += [
             McpServer.blueprint(port=MCP_PORT),
-            Agent.blueprint(system_prompt=system_prompt(arm, sees=False, cameras=1 if has_camera else 0, picture=picture, look_for=seeing.look_for(project.get("perception"), None), real=True, stand_in=bool(asked.get("camera_only")))),
+            Agent.blueprint(system_prompt=system_prompt(arm, sees=sees, cameras=1 if has_camera else 0, picture=picture and not sees, look_for=seeing.look_for(project.get("perception"), None), real=True, stand_in=bool(asked.get("camera_only")))),
             # a real bench: the list is only what the user said is on it (it starts empty), never the simulated bench's words
             AgentChat.blueprint(objects={}, bin_inner=[[0.0, 0.0], [0.0, 0.0]], look_for=seeing.look_for(project.get("perception"), None)),
         ]

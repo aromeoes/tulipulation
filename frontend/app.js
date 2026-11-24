@@ -736,8 +736,8 @@
         var n = document.createElement('input'); n.type = 'number'; n.step = f[2]; n.value = m[f[0]]; n.dataset.field = f[0]; n.addEventListener('input', function () { var v = parseFloat(n.value); if (isFinite(v)) { m[f[0]] = v; dirty = true; ap.disabled = false; } }); row(f[1], n);
       });
       var ap = el('button', 'btn pri', 'Apply and restart'); ap.type = 'button'; ap.dataset.act = 'apply'; ap.disabled = !mountMenu.pending; ap.style.justifyContent = 'center';
-      ap.addEventListener('click', function () { closeMenu(); mountMenu.pending = false; proj.cameras[i].mount = m; delete proj.cameras[i].draft; delete proj.cameras[i].calibration;   // a moved camera is not calibrated any more
-        saveProject({ cameras: proj.cameras.map(function (c) { return { type: c.type, mount: c.mount, calibration: c.calibration || null }; }) }).then(function () { tulip.relaunch(); }); });
+      ap.addEventListener('click', function () { closeMenu(); mountMenu.pending = false; proj.cameras[i].mount = m; delete proj.cameras[i].draft; delete proj.cameras[i].calibration; delete proj.cameras[i].calibration_real;   // a moved camera is not calibrated any more
+        saveProject({ cameras: (proj.whole || proj).cameras.map(function (c) { return { type: c.type, mount: c.mount, calibration: c.calibration || null, calibration_real: c.calibration_real || null }; }) }).then(function () { tulip.relaunch(); }); });
       pop.appendChild(ap);
       var rs = el('button', '', 'Reset to the default'); rs.type = 'button'; rs.addEventListener('click', function () { closeMenu(); mountMenu2(i, anchor, defMount(grip ? 0 : (i || 1))); }); pop.appendChild(rs);
       pop.appendChild(el('span', 'muted', 'Changing a mount restarts the project.'));

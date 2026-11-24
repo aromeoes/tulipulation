@@ -89,6 +89,11 @@ no objects, or seen_things says nothing was seen, call detect once more and then
 """
 
 #: On real hardware.
+#: the real arm once its camera is calibrated: the bench notes above were written for the simulated bench
+REAL_SEEING_NOTE = """- On the real arm the note above wins over the bench notes: do not go_home before a pick unless asked; scan \
+from where the arm is. There is no bin on the real desk unless the person names a place to put a thing.
+"""
+
 REAL_NOTE = """
 - This is the real arm on the person's desk, not a simulation. Every tool that moves the arm or the gripper moves \
 it for real. Do exactly the movement that was asked for, one tool call, and nothing more: never move the arm to \
@@ -222,4 +227,4 @@ def system_prompt(arm: arms.ArmSpec, sees: bool = True, cameras: int = 1, watch:
             answer = "I cannot see: this project has no camera."
         return MANIPULATION_AGENT_SYSTEM_PROMPT + BLIND_NOTES.format(arm_name=name, dof=len(arm.arm_joints), why=why, answer=answer, watching=WATCHING if watch else "") + real_note + TOOLS_NOTE
     home = ", ".join(f"{value:g}" for value in arm.view_joints)
-    return MANIPULATION_AGENT_SYSTEM_PROMPT + BENCH_NOTES.format(arm_name=name, dof=len(arm.arm_joints), bin_x=bench.BIN_CENTRE[0], bin_y=bench.BIN_CENTRE[1], what_to_scan_for=what_to_scan_for, things_words=_things_words(things), container=full_bench, home_joints=home, two_answers=two_answers, no_motion=no_motion) + TOOLS_NOTE
+    return MANIPULATION_AGENT_SYSTEM_PROMPT + BENCH_NOTES.format(arm_name=name, dof=len(arm.arm_joints), bin_x=bench.BIN_CENTRE[0], bin_y=bench.BIN_CENTRE[1], what_to_scan_for=what_to_scan_for, things_words=_things_words(things), container=full_bench, home_joints=home, two_answers=two_answers, no_motion=no_motion) + (real_note + REAL_SEEING_NOTE if real else "") + TOOLS_NOTE

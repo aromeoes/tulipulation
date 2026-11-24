@@ -4,7 +4,7 @@ Status on 2026-11-19, evening. A Seeed B601-DM project runs on the real arm from
 arm: connect, enable, gripper calibration, E-STOP, Clear, keyboard jog, the Planner. Built since and run only on
 DimOS's mock connection plus the real OAK camera, not yet on the arm: opening straight into real hardware, the
 launch overlay, the wrist camera, recording, the agent, the 2.0 rad/s joint speed bound of the jog. Not built: the
-headset on the real arm, calibrating the real camera, pick and place on the real arm.
+headset on the real arm, pick and place on the real arm. Calibrating the real camera: built on 2026-11-24 (below), not run on the arm yet.
 **The app's author has never opened the arm's port: every connection and every movement is the owner's.**
 
 ## How to start it
@@ -35,6 +35,37 @@ whether or not the arm's bridge is.
 
 Check: `test_real_mode.py::test_S7_camera_only_runs_the_real_camera_with_no_arm` (with the OAK plugged in; skipped
 without one). Screens: `screens/real/camera-only-choice.png`, `screens/real/camera-only.png`.
+
+## Calibrating the wrist camera on the real arm (built 2026-11-24, not yet run on the arm)
+
+With the printed chessboard the owner has on his desk: 10 x 7 squares, so 9 x 6 inner corners, squares measured at
+24 mm (48 mm across two squares; the sheet's header says 25 mm, it was printed at about 96 percent). These are the
+defaults of the project setting `calibration_target`; another measurement is typed in the calibration step.
+
+| Step | What happens | What moves |
+|---|---|---|
+| Press the camera's badge ("Not calibrated") | The step opens at the side of the page: the page's E-STOP, the camera's picture and the 3D view stay in view and usable; the step has its own E-STOP too | Nothing |
+| Lay the board flat in front of the arm; jog the arm until the whole board is in the picture | | The person's jog |
+| First look | All 54 inner corners must be found, or it says so and asks again; the board's place in the world comes from this look and the camera's mount estimate; the views are chosen around it (camera at least 18 cm above the table, looking down, board 25 to 60 cm away and wholly in the picture with a 7 percent margin, joints within about half a radian of the first look's pose), in the order that keeps each move short. The first look is the first sample | Nothing |
+| Next view (one press per view) | DimOS's planner plans to the view and executes it at its normal speed (no speed of ours); 0.9 s after it arrives one picture is taken with the hand's pose | The arm, one planned move |
+| Stop (shown during a move) | The planner's cancel; Next view goes on from the next view | The arm stops |
+| Solve (after 6 views or more; on its own after the last) | The hand-eye solve, refined on all corners of all views; a pass when the views agree on the board's place within 5 mm and the corners land within 2 px, else a fail with the reason | Nothing |
+| Use this calibration (on a pass only) | Stored with the project as the camera's real calibration (`calibration_real`, beside the simulated one); the step says: put the arm at rest, Close project and open it again. Nothing relaunches by itself | Nothing |
+
+At the next start a passed real calibration places the camera (instead of the mount), and the run gets the same
+seeing and pick skills as the simulated bench, in the world frame (`generator.build_real`). The agent keeps the
+real arm's rules (one movement as asked; no go_home before a pick unless asked). Camera only never gets them: the
+camera is not on the arm there, and a calibration rehearsed in Camera only cannot pass.
+
+How the board's frame is kept the same in every view: OpenCV may start the 9 x 6 grid at any of its ends. The rows
+are put so that the grid turns the way the picture's axes do, and of the two orders left (a half turn apart) the
+origin is the end whose outer corner square is darker. On a 10 x 7 board the corner squares at the two ends of a
+diagonal differ in colour, so this is never ambiguous (`hand_eye.board_order`).
+
+Checked: offline on synthetic pictures of the board (the solver recovers a known camera pose on the hand within
+2 mm and 0.5 degrees; the same board frame at any turn of the camera; a board partly hidden or partly outside the
+picture is refused), and the page's real-mode step on a stand-in (`test_calibrate_real.py`). Not checked yet: on
+DimOS's mock connection, and on the real arm (the first real run is the owner's).
 
 ## What a real run has
 
