@@ -125,7 +125,7 @@ def test_the_real_calibration_step_from_first_look_to_use(calib_page, stand):
     page.click("#calib-go")
     page.wait_js("/^Next view \\(1 of \\d+\\)$/.test(document.getElementById('calib-go').textContent)", 20, "the views around the board")
     chosen = page.js("tulip.calibrate.state.views.map(v => v.q)")
-    assert 4 <= len(chosen) <= 10, f"{len(chosen)} views"
+    assert 4 <= len(chosen) <= 12, f"{len(chosen)} views"
     assert len(moves(stand)) == before, "choosing the views moved the arm"
     captured = [c for c in stand.calls() if c["name"] == "calibration_capture"]
     assert captured and captured[-1]["args"][1] == {"type": "chessboard", "inner": [9, 6], "square_m": 0.024}, captured[-1:]

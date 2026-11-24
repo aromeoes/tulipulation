@@ -23,8 +23,9 @@
     var lim = names.map(function (n) { var J = G.ghost.joints[n] || G.ghost.joints[n.split('/').pop()]; return J ? [J.j.lower, J.j.upper] : [-3, 3]; });
     var far = [];
     for (var k = 0; k < 8000; k++) {
-      // on the real arm the views stay near the pose the person chose for the first look: shorter moves, fewer surprises
-      var q = home.map(function (v, j) { var span = real ? (j === 0 ? 0.45 : j >= home.length - 3 ? 0.55 : 0.4) : j === 0 ? 0.9 : j >= home.length - 3 ? 0.7 : 0.8; return Math.min(lim[j][1] - 0.05, Math.max(lim[j][0] + 0.05, v + (random() * 2 - 1) * span)); });
+      // the same reach around the first look on the real arm as in simulation: on 2026-11-24 views within half a radian
+      // of it (all 44 to 50 cm from the board, turned little) left the camera's place on the hand uncertain by 2 cm
+      var q = home.map(function (v, j) { var span = j === 0 ? 0.9 : j >= home.length - 3 ? 0.7 : 0.8; return Math.min(lim[j][1] - 0.05, Math.max(lim[j][0] + 0.05, v + (random() * 2 - 1) * span)); });
       names.forEach(function (n, j) { G.ghost.setQ(G.ghost.joints[n] ? n : n.split('/').pop(), q[j]); });
       G.ghost.root.updateMatrixWorld(true);
       m.copy(W.world.matrixWorld).invert().multiply(G.gtcp.matrixWorld).multiply(handFromCamera);   // world <- camera optical
@@ -33,16 +34,16 @@
       if (p.z < 0.25 || p.z > 0.6 || down < 0.45) continue;
       if (real ? !real.inside(inv) : Math.abs(p.x / p.z) > 0.42 || Math.abs(p.y / p.z) > 0.30) continue;   // the whole board in the picture, with a margin
       if (new T.Vector3().setFromMatrixPosition(m).z < 0.18) continue;                            // keep the camera off the table
-      (p.z < 0.42 ? found : far).push({ q: q, z: new T.Vector3(e[8], e[9], e[10]), x: new T.Vector3(e[0], e[1], e[2]) });   // near views first: the tag is small
+      (p.z < 0.42 || real ? found : far).push({ q: q, z: new T.Vector3(e[8], e[9], e[10]), x: new T.Vector3(e[0], e[1], e[2]), d: p.z });   // near views first: the tag is small
     }
     if (found.length < 30) found = found.concat(far);
     if (keep) keepNames.forEach(function (n, j) { G.ghost.setQ(G.ghost.joints[n] ? n : n.split('/').pop(), keep[j]); });
     // greedy: each next view is the one furthest (in viewing direction and roll) from those already chosen
     var chosen = [];
-    while (chosen.length < (real ? 10 : 18) && found.length) {
+    while (chosen.length < (real ? 12 : 18) && found.length) {
       var best = -1, bestD = -1;
       found.forEach(function (f, idx) {
-        var dmin = chosen.length ? Math.min.apply(null, chosen.map(function (c) { return Math.acos(Math.min(1, f.z.dot(c.z))) + Math.acos(Math.min(1, Math.abs(f.x.dot(c.x)))) * 0.7; })) : 1 - Math.abs(f.q[0] - home[0]);
+        var dmin = chosen.length ? Math.min.apply(null, chosen.map(function (c) { return Math.acos(Math.min(1, f.z.dot(c.z))) + Math.acos(Math.min(1, Math.abs(f.x.dot(c.x)))) * 0.7 + (real ? Math.abs(f.d - c.d) * 3 : 0); })) : real ? -f.d : 1 - Math.abs(f.q[0] - home[0]);   // on the real arm: near and far views as well, the nearest first
         if (dmin > bestD) { bestD = dmin; best = idx; }
       });
       chosen.push(found.splice(best, 1)[0]);
