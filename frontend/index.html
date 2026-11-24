@@ -352,6 +352,9 @@ button.chip:hover{color:var(--ink);border-color:var(--faint)}
 .calib-verdict{margin-top:8px;padding:8px 10px;border-radius:6px;font-size:12.5px}
 .calib-verdict.pass{background:#E3F5E8;color:#14502A}
 .calib-verdict.fail{background:#FBE3E8;color:#6B1027}
+.calib-rough-row{display:flex;gap:10px;align-items:center;margin-top:6px}
+.calib-rough-row:has(> [hidden] + [hidden]){display:none}
+.calib-rough-say{flex:1;font-size:12px;color:var(--muted)}
 .calib-saved{margin-top:8px;padding:8px 10px;border-radius:6px;font-size:12.5px;background:#F9EDD4;color:#4E3415}
 .btn.calib-estop{background:#F52C54;color:#fff;border-color:#F52C54;font-weight:600}
 .modal header{display:flex;align-items:center;justify-content:space-between;padding:12px 16px 0}
@@ -1006,6 +1009,7 @@ details.adv .in{display:flex;flex-direction:column;gap:14px;padding-top:12px}
         <div class="logt" id="calib-log" style="max-height:150px;border:1px solid var(--line);padding:8px 10px"></div>
         <div id="calib-result" hidden class="facts" style="grid-template-columns:minmax(0,2fr) minmax(0,1fr)"><div class="fact"><small>Camera pose</small><b id="calib-pose" style="font-family:var(--sans);font-size:12.5px"></b></div><div class="fact"><small>Error</small><b id="calib-err"></b></div></div>
         <div id="calib-verdict" class="calib-verdict" hidden></div>
+        <div class="calib-rough-row"><span id="calib-rough-say" class="calib-rough-say" hidden></span><button class="btn quiet" id="calib-rough" type="button" hidden>Use anyway</button></div>
         <div id="calib-saved" class="calib-saved" hidden>Saved with the project. The pick skills come with the next start: put the arm at rest, Close project and open it again.</div>
       </div>
       <footer><button class="btn quiet" id="calib-no">Close</button><button class="btn calib-estop" id="calib-estop" hidden title="Stops the arm and holds it, as the E-STOP in the top bar">E-STOP</button><span class="sp"></span><button class="btn" id="calib-stop" hidden>Stop</button><button class="btn" id="calib-solve" hidden>Solve</button><button class="btn" id="calib-go">Start</button><button class="btn pri" id="calib-use" hidden>Use this calibration</button></footer>

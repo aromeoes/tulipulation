@@ -202,6 +202,8 @@ def test_the_real_build_takes_the_real_calibration_and_only_then_the_pick_skills
     assert poses[0]["translation_xyz"] == real["translation_xyz"] and poses[0]["parent"] == "tcp", poses[0]
     names, _ = built({"type": "oak", "mount": mount, "calibration_real": {**real, "pass": False}})
     assert "PickAndPlaceModule" not in names, "a calibration that failed brought the pick skills"
+    names, _ = built({"type": "oak", "mount": mount, "calibration_real": {**real, "pass": False, "rough": True}})
+    assert "PickAndPlaceModule" in names, "a rough calibration the person chose to use did not bring the pick skills"
     names, _ = built({"type": "oak", "mount": mount, "calibration_real": real}, {"connection": "mock", "camera": "oak", "camera_only": True})
     assert "PickAndPlaceModule" not in names, "Camera only has the pick skills"
 

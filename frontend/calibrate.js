@@ -84,7 +84,8 @@
   function cam(i) { return C.proj.cameras[i]; }
   // a calibration made on the simulated bench says nothing about the real camera, and the other way round: each
   // is kept with the camera (calibration, calibration_real) and counts only where it was made
-  function calibrated(i) { var c = cam(i); if (!c) return false; var k = tulip.real ? c.calibration_real : c.calibration; return !!(k && k.ok && k.pass !== false); }
+  function calibrated(i) { var c = cam(i); if (!c) return false; var k = tulip.real ? c.calibration_real : c.calibration; return !!(k && k.ok && (k.pass !== false || k.rough)); }
+  function rough(i) { var c = cam(i), k = c && c.calibration_real; return !!(tulip.real && k && k.ok && k.rough); }
   function real() { return !!tulip.real; }
   /* The calibration target: on the real arm a printed chessboard by default (the owner's: 10 x 7 squares, so 9 x 6
      inner corners, squares measured at 24 mm), in simulation the bench's tag. A project setting. */
@@ -109,8 +110,8 @@
       b.disabled = false;
       if (tulip.real) {
         var k = c.calibration_real;
-        b.textContent = calibrated(i) ? 'Calibrated' : 'Not calibrated'; b.classList.toggle('pri', !calibrated(i)); delete b.dataset.mount;
-        b.title = calibrated(i) ? 'Calibrated on this arm ' + new Date(k.date * 1000).toLocaleString() + ', error ' + k.error_mm + ' mm. Press to calibrate again' : tulip.cameraOnly ? 'In Camera only the camera is not on a moving arm: the steps can be rehearsed, but the result cannot pass' : 'A real camera is never placed by its mount. Press to calibrate it against this arm with a printed chessboard: until then the agent names what is in the picture, without positions';
+        b.textContent = rough(i) ? 'Roughly calibrated' : calibrated(i) ? 'Calibrated' : 'Not calibrated'; b.classList.toggle('pri', !calibrated(i)); delete b.dataset.mount;
+        b.title = rough(i) ? 'Roughly calibrated on this arm ' + new Date(k.date * 1000).toLocaleString() + ': the views disagreed by ' + k.error_mm + ' mm (' + (k.reprojection_px == null ? '' : k.reprojection_px + ' px, ') + k.samples + ' views), so picks may miss by about that much. Press to calibrate again' : calibrated(i) ? 'Calibrated on this arm ' + new Date(k.date * 1000).toLocaleString() + ', error ' + k.error_mm + ' mm. Press to calibrate again' : tulip.cameraOnly ? 'In Camera only the camera is not on a moving arm: the steps can be rehearsed, but the result cannot pass' : 'A real camera is never placed by its mount. Press to calibrate it against this arm with a printed chessboard: until then the agent names what is in the picture, without positions';
         continue;
       }
       var mount = !calibrated(i) && !!C.proj.trust_mount; b.textContent = calibrated(i) ? 'Calibrated' : mount ? 'Pose from mount (simulation)' : 'Not calibrated'; b.classList.toggle('pri', !calibrated(i) && !mount); if (mount) b.dataset.mount = '1'; else delete b.dataset.mount;
@@ -171,7 +172,7 @@
     var mine = ++run, t;
     try { t = typedTarget(); } catch (e) { line(e.message, 'bad'); return; }
     state = { camera: i, samples: 0, result: null, running: true, look: null, views: null, k: 0, target: t }; tulip.calibration = state;
-    $('calib-log').innerHTML = ''; $('calib-result').hidden = true; $('calib-use').hidden = true; $('calib-saved').hidden = true;
+    $('calib-log').innerHTML = ''; $('calib-result').hidden = true; $('calib-use').hidden = true; $('calib-saved').hidden = true; $('calib-rough').hidden = true; $('calib-rough-say').hidden = true;
     var saved = JSON.stringify(C.proj.calibration_target || null) === JSON.stringify(t) ? Promise.resolve() : C.saveProject({ calibration_target: t }).then(function () { C.proj.calibration_target = t; });
     line('Looking for the ' + (t.type === 'chessboard' ? t.inner[0] + ' x ' + t.inner[1] + ' chessboard' : 'tag') + ' from where the arm is now…');
     realButtons(); $('calib-go').disabled = true;
@@ -231,6 +232,10 @@
       if (!r.ok) { line('Calibration failed: ' + (r.why || r.message), 'bad'); realButtons(); return; }
       shownResult(r, true);
       if (r.pass === false) line('Not good enough to use: ' + r.why, 'bad');
+      // a fail can still be used, knowingly: never the default button, with what it means
+      var roughOk = r.pass === false && !tulip.cameraOnly && r.samples >= 6;
+      $('calib-rough').hidden = !roughOk; $('calib-rough-say').hidden = !roughOk;
+      if (roughOk) $('calib-rough-say').textContent = 'Rough: the views disagree by ' + r.error_mm.toFixed(0) + ' mm; picks may miss by about that much.';
       if (tulip.cameraOnly && r.pass !== false) { r.pass = false; r.why = 'In Camera only the camera is not on the arm: this was a rehearsal.'; shownResult(r, true); }
       $('calib-use').hidden = r.pass === false;
       realButtons(); $('calib-go').hidden = true;
@@ -282,7 +287,7 @@
     $('calib-target').hidden = !real(); if (real()) shownTarget();
     $('calib').classList.toggle('side', real());   // on the real arm the dialog leaves the page (E-STOP, the camera's picture, the arm) in view
     $('calib-log').innerHTML = ''; $('calib-result').hidden = true; $('calib-use').hidden = true; $('calib-saved').hidden = true; $('calib-go').hidden = false; $('calib-go').disabled = false; $('calib-go').textContent = 'Start';
-    $('calib-stop').hidden = true; $('calib-estop').hidden = !real(); $('calib-solve').hidden = true;
+    $('calib-stop').hidden = true; $('calib-estop').hidden = !real(); $('calib-solve').hidden = true; $('calib-rough').hidden = true; $('calib-rough-say').hidden = true;
     if (real()) realButtons();
     $('calib').hidden = false; $('calib').dataset.camera = i;
   }
@@ -292,6 +297,16 @@
   $('calib-estop').addEventListener('click', function () { if (!tulip.estop) $('stop').click(); run++; if (state) state.moving = false; setTimeout(function () { if (real() && !$('calib').hidden) realButtons(); }, 300); });
   $('calib-t-type').addEventListener('change', function () { $('calib-t-board').hidden = $('calib-t-type').value !== 'chessboard'; });
   $('calib-no').addEventListener('click', function () { var moving = state && (state.running || state.moving); run++; if (moving) rpc('planner', 'door_cancel').catch(function () {}); $('calib').hidden = true; });
+  $('calib-rough').addEventListener('click', function () {
+    var i = +$('calib').dataset.camera, r = state.result; if (!real() || !r || !r.ok || r.pass !== false || tulip.cameraOnly) return;
+    var made = { ok: true, pass: false, rough: true, why: r.why || '', parent: r.parent, translation_xyz: r.translation_xyz, rotation_xyzw: r.rotation_xyzw, error_mm: r.error_mm, reprojection_px: r.reprojection_px == null ? null : r.reprojection_px, samples: r.samples, mount: r.mount || null, date: Date.now() / 1000, target: state.target };
+    cam(i).calibration_real = made;
+    var cams = (C.proj.whole || C.proj).cameras.map(function (c) { return { type: c.type, mount: c.mount, calibration: c.calibration || null, calibration_real: c.calibration_real || null }; });
+    C.saveProject({ cameras: cams }).then(function () {
+      $('calib-rough').hidden = true; $('calib-saved').hidden = false; badge();
+      line('Saved with the project, marked rough.');
+    });
+  });
   $('calib-use').addEventListener('click', function () {
     var i = +$('calib').dataset.camera, r = state.result; if (!r || !r.ok || (real() && r.pass === false)) return;
     var made = { ok: true, pass: r.pass !== false, why: r.why || '', parent: r.parent, translation_xyz: r.translation_xyz, rotation_xyzw: r.rotation_xyzw, error_mm: r.error_mm, reprojection_px: r.reprojection_px == null ? null : r.reprojection_px, samples: r.samples, mount: r.mount || null, date: Date.now() / 1000 };

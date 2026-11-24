@@ -79,9 +79,10 @@ def _saved_poses(project: dict[str, Any]) -> Any:
 
 
 def real_calibration(camera: dict[str, Any], tip_frame: str) -> dict[str, Any] | None:
-    """The camera's calibration made on the real arm, when it passed and is for the hand it sits on."""
+    """The camera's calibration made on the real arm, when it passed (or the person chose to use a rough one, which
+    the page then marks `rough`) and is for the hand it sits on."""
     known = camera.get("calibration_real") or {}
-    if known.get("ok") and known.get("pass", True) and known.get("parent") == tip_frame and (camera.get("mount") or {}).get("parent") == "gripper":
+    if known.get("ok") and (known.get("pass", True) or known.get("rough")) and known.get("parent") == tip_frame and (camera.get("mount") or {}).get("parent") == "gripper":
         return known
     return None
 

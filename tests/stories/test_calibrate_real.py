@@ -175,6 +175,17 @@ def test_the_real_calibration_step_from_first_look_to_use(calib_page, stand):
     verdict = page.js("({text: document.getElementById('calib-verdict').textContent, cls: document.getElementById('calib-verdict').className, use: document.getElementById('calib-use').hidden})")
     assert verdict["text"].startswith("Fails: The views disagree") and "fail" in verdict["cls"] and verdict["use"], verdict
     page.shot(SHOTS / "fails.png")
+    # a fail can be used knowingly: "Use anyway" beside the verdict (not the default button), stored marked rough
+    rough = page.js("({btn: !document.getElementById('calib-rough').hidden, cls: document.getElementById('calib-rough').className, say: document.getElementById('calib-rough-say').textContent})")
+    assert rough["btn"] and "pri" not in rough["cls"] and rough["say"] == "Rough: the views disagree by 8 mm; picks may miss by about that much.", rough
+    page.click("#calib-rough")
+    page.wait_js("!document.getElementById('calib-saved').hidden", 10, "the rough calibration saved")
+    stored = stand_api(stand, "GET", f"projects/{page.project['id']}")["cameras"][0].get("calibration_real") or {}
+    assert stored.get("rough") and stored.get("pass") is False and stored.get("error_mm") == 8.2 and stored.get("samples") == 6, stored
+    page.pump(0.6)
+    badge = page.js("({text: document.getElementById('calb0').textContent, title: document.getElementById('calb0').title})")
+    assert badge["text"] == "Roughly calibrated" and "disagreed by 8.2 mm" in badge["title"], badge
+    page.shot(SHOTS / "rough.png")
 
     # again from the first look, to a pass: Use stores it as the real calibration and says what to do; nothing relaunches
     page.click("#calib-no")
