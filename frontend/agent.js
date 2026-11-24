@@ -162,15 +162,20 @@
     if (tulip.mods().agent) {
       agentOn(true); suggest(); poll(run);
     } else {
-      agentOn(false, p.has_key ? 'This project has a key, but its blueprint was started without the agent. Paste the key again to restart with it.' : 'This project has no API key. Paste one to use the agent. It stays on this machine.');
+      agentOn(false, p.has_key ? (tulip.real === 'real' ? REAL_LATER : 'This project has a key, but its blueprint was started without the agent. Paste the key again to restart with it.') : 'This project has no API key. Paste one to use the agent. It stays on this machine.');
     }
   }
+  var REAL_LATER = 'Key saved. The agent starts the next time this project opens: put the arm in its resting position, then Close project and open it again in Real hardware.';
   $('keyask').addEventListener('submit', function (e) {
     e.preventDefault(); var key = $('key-in').value.trim(); if (!key) { $('key-err').hidden = false; $('key-err').textContent = 'Paste a key first.'; return; }
     var p = C.proj; $('key-in').value = '';
     api.post('projects/' + p.id + '/key', { api_key: key }).then(function () {
-      p.has_key = true; $('key-why').textContent = 'Restarting the project with the agent…';
-      tulip.relaunch();   // the agent is a module of the blueprint: it starts with it
+      p.has_key = true;
+      // the agent is a module of the blueprint: it starts with it. On the real arm the app never restarts on its own
+      // (the motors would switch off and the arm would drop), so the person reopens the project from rest.
+      if (tulip.real === 'real') { $('key-why').textContent = REAL_LATER; return; }
+      $('key-why').textContent = 'Restarting the project with the agent…';
+      tulip.relaunch();
     }).catch(function (x) { $('key-err').hidden = false; $('key-err').textContent = x.status === 400 ? x.message : 'Could not save the key: ' + x.message; });
   });
   $('say').addEventListener('submit', function (e) { e.preventDefault(); var v = $('say-in').value; $('say-in').value = ''; ask(v); });
