@@ -21,7 +21,11 @@
     function random() { rnd = (rnd * 1103515245 + 12345) & 0x7fffffff; return rnd / 0x7fffffff; }
     var keep = G.q ? G.q.slice() : null, keepNames = G.names, tagV = new T.Vector3().fromArray(tag), m = new T.Matrix4(), inv = new T.Matrix4(), p = new T.Vector3();
     var lim = names.map(function (n) { var J = G.ghost.joints[n] || G.ghost.joints[n.split('/').pop()]; return J ? [J.j.lower, J.j.upper] : [-3, 3]; });
-    var far = [];
+    var far = [], worldInv = new T.Matrix4().copy(W.world.matrixWorld).invert(), lp = new T.Vector3();
+    // on the real arm no link may come near the table: the links low at the first look (the base) are left out of this
+    function heights() { var out = {}; for (var n in G.ghost.links) { lp.setFromMatrixPosition(G.ghost.links[n].matrixWorld).applyMatrix4(worldInv); out[n] = lp.z; } return out; }
+    var low = {};
+    if (real) { names.forEach(function (n, j) { G.ghost.setQ(G.ghost.joints[n] ? n : n.split('/').pop(), home[j]); }); G.ghost.root.updateMatrixWorld(true); var h0 = heights(); for (var n0 in h0) if (h0[n0] < 0.08) low[n0] = true; }
     for (var k = 0; k < 8000; k++) {
       // the same reach around the first look on the real arm as in simulation: on 2026-11-24 views within half a radian
       // of it (all 44 to 50 cm from the board, turned little) left the camera's place on the hand uncertain by 2 cm
@@ -34,6 +38,7 @@
       if (p.z < 0.25 || p.z > 0.6 || down < 0.45) continue;
       if (real ? !real.inside(inv) : Math.abs(p.x / p.z) > 0.42 || Math.abs(p.y / p.z) > 0.30) continue;   // the whole board in the picture, with a margin
       if (new T.Vector3().setFromMatrixPosition(m).z < 0.18) continue;                            // keep the camera off the table
+      if (real) { var hs = heights(), near = false; for (var ln in hs) if (!low[ln] && hs[ln] < 0.05) { near = true; break; } if (near) continue; }
       (p.z < 0.42 || real ? found : far).push({ q: q, z: new T.Vector3(e[8], e[9], e[10]), x: new T.Vector3(e[0], e[1], e[2]), d: p.z });   // near views first: the tag is small
     }
     if (found.length < 30) found = found.concat(far);
