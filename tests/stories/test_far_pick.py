@@ -24,15 +24,22 @@ def bench(page, dimos):
     ensure_calibrated(page, dimos, project)
     dimos.rpc("manipulationmodule", "door_clear_obstacles")
     # DimOS's pick module may still believe it holds something from an earlier pick: put that down first
-    for z in (0.08, 0.10):
-        said = json.dumps(dimos.rpc("pickandplacemodule", "place_at", 0.17, 0.0, z))
-        if "Place complete" in said or "not holding" in said.lower() or "no object" in said.lower():
-            break
+    put_down(dimos)
     dimos.rpc("mujocosimmodule", "reset")
     dimos.rpc("manipulationskills", "go_home")
     time.sleep(2.0)
     yield page
     dimos.rpc("mujocosimmodule", "reset")
+
+
+def put_down(dimos) -> dict:
+    said: dict = {}
+    for x, y, z in ((0.46, -0.03, 0.05), (0.46, -0.03, 0.07), (0.17, 0.0, 0.08), (0.40, 0.10, 0.06)):
+        said = dimos.rpc("pickandplacemodule", "place_at", x, y, z)
+        text = json.dumps(said)
+        if "Place complete" in text or "Not holding" in text:
+            break
+    return said
 
 
 def scan_for(dimos, word: str) -> dict:
@@ -61,13 +68,9 @@ def test_a_can_beyond_the_top_down_reach_is_picked_from_the_side(bench, dimos):
     assert "Pick complete" in json.dumps(picked), picked
     lifted = dimos.bodies()["can_small"]
     assert lifted[2] > can[2] + 0.02, f"the can did not leave the table: {lifted}"
-    # put it down (in the bin, as the agent's notes say), or DimOS's pick module goes on believing it holds it
-    placed = None
-    for z in (0.08, 0.07, 0.09, 0.10):
-        placed = dimos.rpc("pickandplacemodule", "place_at", 0.17, 0.0, z)
-        if "Place complete" in json.dumps(placed):
-            break
-    assert "Place complete" in json.dumps(placed), placed
+    # put it down, or DimOS's pick module goes on believing it holds it. place_at keeps the grasp's angle: from the
+    # side the bin by the base is out of reach (2026-11-24, "IK failed"), a place farther out is not
+    assert "Place complete" in json.dumps(put_down(dimos)), "the can could not be put down"
 
 
 def test_a_can_out_of_all_reach_gets_no_grasp_and_nothing_moves(bench, dimos):

@@ -36,6 +36,8 @@ returns no objects, scan once more before answering.
 - If pick_object says it generated 0 grasp candidates, or that the planner found no path to any grasp candidate, \
 the thing is out of the arm's reach: say plainly "The <thing> is too far for a grasp from above or the side; move it \
 closer." Do not talk about inverse kinematics, candidates or planners, and do not try other moves to reach it.
+- place_at keeps the gripper's angle from the grasp. After a pick from the side, a place near the arm's base (the \
+bin) can find no way there: then say so, and offer a place farther out (35 to 45 cm in front of the arm) instead.
 - pick_object can say "Pick complete" with nothing in the gripper. After a pick, call get_robot_state: \
 if the gripper is fully closed, nothing is held; say so, go_home, scan again and retry once. After a pick that \
 holds the thing, stay where the arm is: do not go home or to the start pose unless asked.
