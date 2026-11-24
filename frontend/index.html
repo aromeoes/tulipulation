@@ -836,10 +836,10 @@ details.adv .in{display:flex;flex-direction:column;gap:14px;padding-top:12px}
     </section>
     <section class="panel" data-id="agent" data-title="Agent">
       <div class="ph"><span class="t">Agent</span><span class="s" id="agent-state">idle</span><span class="sp"></span></div>
-      <form class="keyask" id="keyask">
+      <form class="keyask" id="keyask" autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore="true" data-form-type="other">
         <b>The agent is off</b>
         <span class="muted" id="key-why">This project has no API key. Paste one to use the agent. It stays on this machine.</span>
-        <input type="password" id="key-in" placeholder="sk-…" aria-label="API key" autocomplete="off">
+        <input type="password" id="key-in" placeholder="sk-…" aria-label="API key" autocomplete="new-password" data-1p-ignore data-lpignore="true" data-bwignore="true" data-form-type="other">
         <button class="btn pri" type="submit">Start the agent</button>
         <span class="muted" id="key-err" hidden>Paste a key first.</span>
       </form>
@@ -848,7 +848,7 @@ details.adv .in{display:flex;flex-direction:column;gap:14px;padding-top:12px}
       <!-- what the agent is doing now, for how long, and the tokens the provider reported; then the turn's summary -->
       <div class="aline" id="agent-line" hidden><span class="adot" aria-hidden="true"></span><span id="agent-doing"></span><span class="sp"></span><span id="agent-fig" class="afig"></span><button class="btn pmini" type="button" id="agent-stop" hidden title="Stop waiting for tools that have not answered: the turn ends. To halt the arm use E-STOP.">Stop</button></div>
       <div class="sugg" id="sugg" hidden></div>
-      <form class="sayf" id="say" hidden><input id="say-in" type="text" placeholder="Ask or tell the robot" aria-label="Message to the agent" autocomplete="off"><button class="btn pri" type="submit">Send</button></form>
+      <form class="sayf" id="say" hidden autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore="true" data-form-type="other"><input id="say-in" type="text" placeholder="Ask or tell the robot" aria-label="Message to the agent" autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore="true" data-form-type="other"><button class="btn pri" type="submit">Send</button></form>
     </section>
     <section class="panel" data-id="perception" data-title="Perception">
       <div class="ph"><span class="t">Perception</span><span class="s" id="perc-sub"></span><span class="sp"></span></div>
