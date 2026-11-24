@@ -56,6 +56,13 @@ def test_a_can_beyond_the_top_down_reach_is_picked_from_the_side(bench, dimos):
     assert "Pick complete" in json.dumps(picked), picked
     lifted = dimos.bodies()["can_small"]
     assert lifted[2] > can[2] + 0.02, f"the can did not leave the table: {lifted}"
+    # put it down (in the bin, as the agent's notes say), or DimOS's pick module goes on believing it holds it
+    placed = None
+    for z in (0.08, 0.07, 0.09, 0.10):
+        placed = dimos.rpc("pickandplacemodule", "place_at", 0.17, 0.0, z)
+        if "Place complete" in json.dumps(placed):
+            break
+    assert "Place complete" in json.dumps(placed), placed
 
 
 def test_a_can_out_of_all_reach_gets_no_grasp_and_nothing_moves(bench, dimos):
