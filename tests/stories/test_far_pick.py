@@ -23,6 +23,11 @@ def bench(page, dimos):
     open_project(page, dimos, project)
     ensure_calibrated(page, dimos, project)
     dimos.rpc("manipulationmodule", "door_clear_obstacles")
+    # DimOS's pick module may still believe it holds something from an earlier pick: put that down first
+    for z in (0.08, 0.10):
+        said = json.dumps(dimos.rpc("pickandplacemodule", "place_at", 0.17, 0.0, z))
+        if "Place complete" in said or "not holding" in said.lower() or "no object" in said.lower():
+            break
     dimos.rpc("mujocosimmodule", "reset")
     dimos.rpc("manipulationskills", "go_home")
     time.sleep(2.0)
