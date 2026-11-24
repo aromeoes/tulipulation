@@ -133,16 +133,27 @@ class PlannerDoor(ManipulationModule):
         grasp pose lies inside its object's mapped cells, which the pick leaves out only once it starts. For ranking
         grasp candidates (standing_grasp.py)."""
         group = self._group()
-        out = []
+        # The inverse kinematics is local: from the arm's present joints it can miss a pose that is reachable (seen
+        # 2026-11-24 in simulation: the same grasps reachable in one run, not in the next). So it starts from the
+        # present joints, then from each joint preset (home, init), then from the answer of the pose before.
+        info = self.get_state().groups[group]
+        names = list(info.joints.name)
+        seeds: list[JointState | None] = [None] + [JointState({"name": names, "position": list(js.position)}) for js in (info.joint_presets or {}).values()]
+        out, last = [], None
         for pose in poses:
             x, y, z = (float(v) for v in pose["position"])
             qx, qy, qz, qw = (float(v) for v in pose["orientation"])
             target = PoseStamped(frame_id=self.config.world_frame, position=Vector3(x, y, z), orientation=Quaternion(qx, qy, qz, qw))
-            try:
-                result = self.inverse_kinematics({group: target}, check_collision=False)
-                out.append(bool(result.is_success() and result.joint_state is not None))
-            except Exception:
-                out.append(False)
+            ok = False
+            for seed in seeds + ([last] if last is not None else []):
+                try:
+                    result = self.inverse_kinematics({group: target}, seed=seed, check_collision=False)
+                except Exception:
+                    continue
+                if result.is_success() and result.joint_state is not None:
+                    ok, last = True, result.joint_state
+                    break
+            out.append(ok)
         return out
 
     @rpc
