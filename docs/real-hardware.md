@@ -62,6 +62,31 @@ are put so that the grid turns the way the picture's axes do, and of the two ord
 origin is the end whose outer corner square is darker. On a 10 x 7 board the corner squares at the two ends of a
 diagonal differ in colour, so this is never ambiguous (`hand_eye.board_order`).
 
+### First runs on the real arm (2026-11-24, with the owner's authorisation)
+
+Four whole runs of the step on the real B601, each from First look to Solve, through the page (`tests/manual/
+real_calibration_run.py`). Every view was one planned move at the planner's speed: press to "board seen" took 3.1 to
+7.3 s, a view the planner refuses is skipped in 0.3 to 0.4 s. No calibration passed, so none was stored.
+
+| Run | Views | Skipped | Spread | Reprojection | Camera on the hand |
+|---|---|---|---|---|---|
+| Views within 0.45 rad of the first look, 24 mm | 8 of 10 | 3 (no plan) | 3.1 mm | 4.3 px | (8.8, 0.6, -6.8) cm |
+| The same, 25 mm | 10 of 10 | 1 (no plan) | 2.9 mm | 3.6 px | (10.4, -0.7, -8.5) cm |
+| The simulated bench's reach, near and far, 24 mm | 12 of 12 | 1 (no plan) | 7.1 mm | 9.3 px | |
+| The same, pictures kept for the offline look | 11 of 12 | 1 (board not whole) | 12.4 mm | 14.0 px | (9.2, -4.1, -9.9) cm |
+
+What the offline look found (`tests/manual/real_calibration_analyse.py` on the last run's pictures and hand poses):
+each picture on its own fits one flat board within 0.5 to 1.0 px, so the camera's intrinsics (fx 980 at 1280 x 720)
+and the board are fine. A free square size (25.7 mm) or a free focal length does not help (14.0 to 13.8 px). Freeing
+the arm model's joint zeros does: joint 4 about 4 to 5 degrees off brings it to 7 px, all six to 6.8 px. So the hand
+poses DimOS computes from the joints do not match where the hand is by several millimetres and degrees: the B601's
+joint zeros (or its model) are off, joint 4 most. Narrow views hide this (a few mm of spread, but the camera's place
+moved by 2 cm between two such runs); wide views show it. A hand-eye calibration cannot be better than the arm's own
+kinematics: the arm's joint zeros need checking first (Seeed's zeroing procedure), then calibrate again.
+
+Also seen: stopping a real run with the gateway's stop escalated to SIGKILL and left this Desktop's dimos gateway
+not answering; a Desktop restart (`desktop/run.sh stop`, `start`) brought it back.
+
 Checked: offline on synthetic pictures of the board (the solver recovers a known camera pose on the hand within
 2 mm and 0.5 degrees; the same board frame at any turn of the camera; a board partly hidden or partly outside the
 picture is refused), and the page's real-mode step on a stand-in (`test_calibrate_real.py`). Not checked yet: on
