@@ -5,7 +5,7 @@ phase launch: open Real Demo in Real hardware from the page (the page's hold con
 phase calib:   the page's calibration step: First look, Next view for every view, Solve, Use if it passes. A watchdog
                reads the joints every 0.2 s and presses E-STOP if the arm leaves the views' envelope.
 phase home:    plan and execute to the rest pose (all zeros).
-Writes /tmp/claude-1000/session/real-calib/out.json and screenshots there.
+Writes OUT_DIR/out.json (default tests/out/real-calibration) and screenshots there. Needs TULIP_CHECKS_TOKEN set to the token the run was launched with.
 """
 from __future__ import annotations
 
