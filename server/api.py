@@ -323,6 +323,10 @@ def check_key(key: str) -> bool | None:
     import urllib.error
     import urllib.request
 
+    # a key is plain ASCII with no spaces: a "…" means it was cut short when copied. Asking OpenAI with it fails before
+    # the request leaves (UnicodeEncodeError is a ValueError) and used to keep the key as "unchecked".
+    if not key.isascii() or any(c.isspace() for c in key):
+        return False
     request = urllib.request.Request("https://api.openai.com/v1/models", headers={"Authorization": f"Bearer {key}"})
     try:
         with urllib.request.urlopen(request, timeout=10) as answer:

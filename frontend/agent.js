@@ -168,6 +168,9 @@
   var REAL_LATER = 'Key saved. The agent starts the next time this project opens: put the arm in its resting position, then Close project and open it again in Real hardware.';
   $('keyask').addEventListener('submit', function (e) {
     e.preventDefault(); var key = $('key-in').value.trim(); if (!key) { $('key-err').hidden = false; $('key-err').textContent = 'Paste a key first.'; return; }
+    // a key is plain ASCII with no spaces; a "…" means it was cut short when copied from a page or a terminal
+    var odd = key.search(/[^\x21-\x7e]/);
+    if (odd >= 0) { $('key-err').hidden = false; $('key-err').textContent = (key.charAt(odd) === '…' ? 'This key was cut short when it was copied (it has "…" in it). ' : 'This key has a character a key never has, at position ' + (odd + 1) + '. ') + 'Copy it again, whole, and paste it here.'; return; }
     var p = C.proj; $('key-in').value = '';
     api.post('projects/' + p.id + '/key', { api_key: key }).then(function () {
       p.has_key = true;
