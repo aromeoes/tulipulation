@@ -124,11 +124,15 @@
   }
   function line(text, cls) { var d = el('div', cls || '', text); $('calib-log').appendChild(d); $('calib-log').scrollTop = 1e6; return d; }
   function waitJoints(target, seconds) {
-    var t0 = performance.now();
+    // Arrived = the planner is no longer executing and the arm has stopped moving, near the target. A real arm settles
+    // a few hundredths of a radian off its command under gravity, so an exact match never comes; the capture reads the
+    // hand's measured pose at the picture's time, so where it settles is what counts, not the commanded joints.
+    var t0 = performance.now(), last = null;
     return (function poll() {
       return rpc('planner', 'door_status').then(function (s) {
-        var off = Math.max.apply(null, s.joints.position.map(function (v, k) { return Math.abs(v - target[k]); }));
-        if (off < 0.02 && s.state !== 'EXECUTING') return true;
+        var q = s.joints.position, off = Math.max.apply(null, q.map(function (v, k) { return Math.abs(v - target[k]); }));
+        var still = last && Math.max.apply(null, q.map(function (v, k) { return Math.abs(v - last[k]); })) < 0.002; last = q.slice();
+        if (s.state !== 'EXECUTING' && (off < 0.02 || (still && off < 0.15))) return true;
         if (performance.now() - t0 > seconds * 1000) return false;
         return C.wait(300).then(poll);
       });
