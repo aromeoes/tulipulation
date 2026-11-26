@@ -42,6 +42,52 @@ PASS_SPREAD_MM = 5.0
 PASS_REPROJECTION_PX = 2.0
 #: a chessboard view is not used when its own pose leaves the corners further than this from where they were seen
 VIEW_REPROJECTION_PX = 3.0
+#: A camera whose lens is not known (a USB camera: DimOS's webcam driver guesses a 60 degree field of view) has its
+#: lens measured from the same chessboard views first (OpenCV's calibrateCamera): it needs more views, spread over the
+#: picture, and passes when the board's corners land this close (RMS, pixels) to where they were seen.
+LENS_MIN_SAMPLES = 10
+PASS_LENS_PX = 1.0
+
+
+def measure_lens(views: list, size: tuple[int, int], guess: np.ndarray) -> dict[str, Any]:
+    """The camera's lens from chessboard views: each view is (corners seen, camera matrix, distortion, the board's
+    corners in its own frame). OpenCV's calibrateCamera from `guess` (the camera matrix the camera reported), with the
+    plumb-bob model's k1, k2, p1, p2 (k3 fixed at 0: a few flat views cannot tell it from k1 and k2)."""
+    import cv2
+
+    objects = [np.asarray(view[3], dtype=np.float32).reshape(-1, 3) for view in views]
+    corners = [np.asarray(view[0], dtype=np.float32).reshape(-1, 1, 2) for view in views]
+    rms, matrix, dist, _, _ = cv2.calibrateCamera(objects, corners, size, np.asarray(guess, dtype=np.float64).copy(), np.zeros(5), flags=cv2.CALIB_USE_INTRINSIC_GUESS | cv2.CALIB_FIX_K3)
+    matrix, dist = np.asarray(matrix, dtype=np.float64), np.asarray(dist, dtype=np.float64).reshape(-1)
+    return {
+        "width": int(size[0]), "height": int(size[1]), "rms_px": round(float(rms), 3),
+        "fx": round(float(matrix[0, 0]), 3), "fy": round(float(matrix[1, 1]), 3), "cx": round(float(matrix[0, 2]), 3), "cy": round(float(matrix[1, 2]), 3),
+        "distortion": [round(float(v), 6) for v in dist[:5]], "model": "plumb_bob",
+        "matrix": matrix, "dist": dist,
+    }
+
+
+def lens_matrix(lens: dict[str, Any]) -> tuple[np.ndarray, np.ndarray]:
+    return np.array([[lens["fx"], 0.0, lens["cx"]], [0.0, lens["fy"], lens["cy"]], [0.0, 0.0, 1.0]]), np.asarray(lens["distortion"], dtype=np.float64)
+
+
+def solve_with_lens(samples: list[tuple[np.ndarray, np.ndarray]], views: list, size: tuple[int, int], arm: str, hand_frame: str) -> dict[str, Any]:
+    """Lens first, then the camera on the hand: the lens from all the views, each view's board pose again with that
+    lens, then the same hand-eye solve as for a camera whose lens is known. The result carries `lens`, and fails when
+    the lens does not fit its own views."""
+    if len(samples) < LENS_MIN_SAMPLES:
+        return {"ok": False, "pass": False, "message": f"Need at least {LENS_MIN_SAMPLES} views to measure the lens, have {len(samples)}",
+                "why": f"Only {len(samples)} views were usable; measuring this camera's lens needs at least {LENS_MIN_SAMPLES}."}
+    lens = measure_lens(views, size, views[0][1])
+    matrix, dist = lens.pop("matrix"), lens.pop("dist")
+    again = [(hand, board_pose(np.asarray(view[0], dtype=np.float64), np.asarray(view[3], dtype=np.float64), matrix, dist)[0]) for (hand, _), view in zip(samples, views)]
+    result = solve(again, [(view[0], matrix, dist, view[3]) for view in views], arm, hand_frame)
+    result["lens"] = lens
+    if lens["rms_px"] > PASS_LENS_PX:
+        result["pass"], result["why"] = False, f"The measured lens leaves the board's corners {lens['rms_px']:.1f} px from where they were seen (more than {PASS_LENS_PX:.0f}): the board moved, is not flat, or the picture was blurred."
+    else:
+        result["why"] = f"Lens measured ({lens['rms_px']:.2f} px). " + str(result.get("why") or "")
+    return result
 
 
 def board_points(inner: tuple[int, int], square_m: float) -> np.ndarray:
@@ -285,6 +331,9 @@ class HandEyeCalibrationConfig(ModuleConfig):
     tag_position: tuple[float, float, float] = (0.17, -0.21, 0.001)
     #: the arm, to say the result in mount terms as well
     arm: str = "b601"
+    #: the camera's lens is not known (a USB camera): the views are kept whatever the reported lens makes of them, and
+    #: the solve measures the lens from them first (`solve_with_lens`). A printed chessboard only.
+    estimate_lens: bool = False
 
 
 class HandEyeCalibration(Module):
@@ -328,6 +377,8 @@ class HandEyeCalibration(Module):
         if image is None or info is None:
             raise RuntimeError("No camera image or camera info yet")
         target = target_of(target, self.config)
+        if self.config.estimate_lens and target["type"] != "chessboard":
+            raise RuntimeError("This camera's lens has to be measured, which needs the printed chessboard (a tag has too few corners)")
         camera_matrix, dist_coeffs = camera_info_to_cv_matrices(info)
         matrix = np.asarray(camera_matrix, dtype=np.float64)
         dist = None if dist_coeffs is None else np.asarray(dist_coeffs, dtype=np.float64)
@@ -338,7 +389,8 @@ class HandEyeCalibration(Module):
             seen = find_board(gray, tuple(target["inner"]))
             points = board_points(tuple(target["inner"]), target["square_m"])
             pose, error = board_pose(seen, points, matrix, dist)
-            if error > VIEW_REPROJECTION_PX:
+            # with a lens still to be measured the reported one cannot judge a view: the lens's own fit decides later
+            if error > VIEW_REPROJECTION_PX and not self.config.estimate_lens:
                 raise RuntimeError(f"The chessboard's corners do not fit one flat board ({error:.1f} px): is it bent, or moving?")
             self._last_view = (seen, matrix, dist, points)
             return pose, image, f"{target['inner'][0]} x {target['inner'][1]}"
@@ -382,6 +434,9 @@ class HandEyeCalibration(Module):
             "world_T_hand": [[round(float(v), 6) for v in row] for row in hand],
             "outline": None if outline is None else [[round(float(v), 4) for v in row] for row in outline],
             "intrinsics": {"fx": float(m[0, 0]), "fy": float(m[1, 1]), "cx": float(m[0, 2]), "cy": float(m[1, 2]), "width": width, "height": height},
+            # the page plans more views, spread over the picture, when the lens is measured too
+            "measures_lens": bool(self.config.estimate_lens),
+            "min_views": LENS_MIN_SAMPLES if self.config.estimate_lens else MIN_SAMPLES,
         }
 
     @rpc
@@ -399,7 +454,8 @@ class HandEyeCalibration(Module):
             samples.append((hand, tag))
             self._views.setdefault(int(camera), []).append(self._last_view)
             count = len(samples)
-        return {"ok": True, "samples": count, "needed": max(0, MIN_SAMPLES - count), "tag": ident, "distance_m": float(np.linalg.norm(tag[:3, 3]))}
+        least = LENS_MIN_SAMPLES if self.config.estimate_lens else MIN_SAMPLES
+        return {"ok": True, "samples": count, "needed": max(0, least - count), "tag": ident, "distance_m": float(np.linalg.norm(tag[:3, 3]))}
 
     @rpc
     def calibration_reset(self, camera: int = 0) -> dict[str, Any]:
@@ -415,6 +471,8 @@ class HandEyeCalibration(Module):
         with self._lock:
             samples = list(self._samples.get(int(camera), []))
             views = list(self._views.get(int(camera), []))
+        if self.config.estimate_lens:
+            return solve_with_lens(samples, views, self._last_size, self.config.arm, self.config.hand_frame)
         if len(samples) < MIN_SAMPLES:
             return {"ok": False, "pass": False, "message": f"Need at least {MIN_SAMPLES} samples, have {len(samples)}", "why": f"Only {len(samples)} views were usable; at least {MIN_SAMPLES} are needed."}
         return solve(samples, views, self.config.arm, self.config.hand_frame)

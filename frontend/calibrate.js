@@ -16,7 +16,9 @@
      page: one is kept if, with the camera where the project believes it is (its mount, or an earlier calibration), the
      tag would be well inside the picture. From those, the ones whose viewing directions differ most are visited: the
      solver needs views that are tilted and rolled against each other, not only shifted. */
-  function views(tag, handFromCamera, home, names, real) {
+  /* `lens`: the camera's lens is measured from the same views (a USB camera): more views, and the board's place in the
+     picture spread too (the lens's distortion shows towards the edges and corners). */
+  function views(tag, handFromCamera, home, names, real, lens) {
     var G = tulip.planner.ghost(), W = tulip.world(), found = [], rnd = 12345;
     function random() { rnd = (rnd * 1103515245 + 12345) & 0x7fffffff; return rnd / 0x7fffffff; }
     var keep = G.q ? G.q.slice() : null, keepNames = G.names, tagV = new T.Vector3().fromArray(tag), m = new T.Matrix4(), inv = new T.Matrix4(), p = new T.Vector3();
@@ -39,16 +41,16 @@
       if (real ? !real.inside(inv) : Math.abs(p.x / p.z) > 0.42 || Math.abs(p.y / p.z) > 0.30) continue;   // the whole board in the picture, with a margin
       if (new T.Vector3().setFromMatrixPosition(m).z < 0.18) continue;                            // keep the camera off the table
       if (real) { var hs = heights(), near = false; for (var ln in hs) if (!low[ln] && hs[ln] < 0.05) { near = true; break; } if (near) continue; }
-      (p.z < 0.42 || real ? found : far).push({ q: q, z: new T.Vector3(e[8], e[9], e[10]), x: new T.Vector3(e[0], e[1], e[2]), d: p.z });   // near views first: the tag is small
+      (p.z < 0.42 || real ? found : far).push({ q: q, z: new T.Vector3(e[8], e[9], e[10]), x: new T.Vector3(e[0], e[1], e[2]), d: p.z, uv: [p.x / p.z, p.y / p.z] });   // near views first: the tag is small
     }
     if (found.length < 30) found = found.concat(far);
     if (keep) keepNames.forEach(function (n, j) { G.ghost.setQ(G.ghost.joints[n] ? n : n.split('/').pop(), keep[j]); });
     // greedy: each next view is the one furthest (in viewing direction and roll) from those already chosen
     var chosen = [];
-    while (chosen.length < (real ? 12 : 18) && found.length) {
+    while (chosen.length < (real ? (lens ? 15 : 12) : 18) && found.length) {
       var best = -1, bestD = -1;
       found.forEach(function (f, idx) {
-        var dmin = chosen.length ? Math.min.apply(null, chosen.map(function (c) { return Math.acos(Math.min(1, f.z.dot(c.z))) + Math.acos(Math.min(1, Math.abs(f.x.dot(c.x)))) * 0.7 + (real ? Math.abs(f.d - c.d) * 3 : 0); })) : real ? -f.d : 1 - Math.abs(f.q[0] - home[0]);   // on the real arm: near and far views as well, the nearest first
+        var dmin = chosen.length ? Math.min.apply(null, chosen.map(function (c) { return Math.acos(Math.min(1, f.z.dot(c.z))) + Math.acos(Math.min(1, Math.abs(f.x.dot(c.x)))) * 0.7 + (real ? Math.abs(f.d - c.d) * 3 : 0) + (lens ? Math.hypot(f.uv[0] - c.uv[0], f.uv[1] - c.uv[1]) * 4 : 0); })) : real ? -f.d : 1 - Math.abs(f.q[0] - home[0]);   // on the real arm: near and far views as well, the nearest first
         if (dmin > bestD) { bestD = dmin; best = idx; }
       });
       chosen.push(found.splice(best, 1)[0]);
@@ -152,6 +154,7 @@
     $('calib-result').hidden = false; var m = result.mount;
     $('calib-pose').textContent = m ? (grip ? 'On the gripper: ' : 'On the table: ') + m.fwd + ' cm ahead, ' + m.left + ' cm left, ' + m.up + ' cm above · tilt ' + m.tilt + '°, pan ' + m.pan + '°, roll ' + m.roll + '°' : 'x ' + result.translation_xyz.map(function (v) { return (v * 100).toFixed(1); }).join(' cm, ') + ' cm from the ' + (grip ? 'fingertips' : 'arm\'s base');
     $('calib-err').textContent = result.error_mm.toFixed(1) + ' mm over ' + result.samples + ' views' + (result.reprojection_px != null ? ', ' + result.reprojection_px.toFixed(1) + ' px' : '') + (result.dropped ? ' (' + result.dropped + ' left out)' : '');
+    if (result.lens) $('calib-err').textContent += ' · lens measured: ' + result.lens.rms_px.toFixed(2) + ' px, focal ' + Math.round(result.lens.fx) + ' px';
     var v = $('calib-verdict'); v.hidden = result.pass == null; v.className = 'calib-verdict ' + (result.pass === false ? 'fail' : 'pass');
     v.textContent = (result.pass === false ? 'Fails: ' : 'Passes: ') + (result.why || '');
   }
@@ -162,11 +165,28 @@
     $('calib-estop').hidden = false;
     var go = $('calib-go');
     go.disabled = moving || !!s.solving || C.blocked();
-    go.textContent = moving ? 'Moving to view ' + s.k + '…' : !s.look ? 'First look' : s.k < n ? 'Next view (' + (s.k + 1) + ' of ' + n + ')' : 'Solve';
-    $('calib-solve').hidden = !s.look || moving || s.k >= n || s.samples < 6;
+    go.textContent = moving ? 'Moving to view ' + s.k + ' of ' + n + '…' : !s.look ? 'First look' : s.k < n ? (automatic() && s.k > 0 ? 'Continue from view ' : 'Next view (') + (s.k + 1) + ' of ' + n + (automatic() && s.k > 0 ? '' : ')') : 'Solve';
+    $('calib-solve').hidden = !s.look || moving || s.k >= n || s.samples < (s.minViews || 6);
     $('calib-solve').textContent = 'Solve with ' + s.samples + ' views';
     $('calib-solve').disabled = !!s.solving;
-    $('calib-target').querySelectorAll('input,select').forEach(function (x) { x.disabled = !!s.look; });
+    // the target is fixed once the first look found it; how the views are visited may change at any time
+    $('calib-target').querySelectorAll('input,select').forEach(function (x) { x.disabled = !!s.look && x.id !== 'calib-t-steps'; });
+  }
+  /* How the views are visited on the real arm: one after the other by themselves (the default), or one per press of
+     Next view. Kept in this browser. Stop or E-STOP halts the automatic round; Continue goes on from there. */
+  var STEPS_KEY = 'tulipulation.calibration.steps';
+  function automatic() { return $('calib-t-steps').value !== 'manual'; }
+  try { var kept = window.localStorage.getItem(STEPS_KEY); if (kept === 'manual' || kept === 'auto') $('calib-t-steps').value = kept; } catch (e) { /* no storage: automatic */ }
+  $('calib-t-steps').addEventListener('change', function () {
+    try { window.localStorage.setItem(STEPS_KEY, $('calib-t-steps').value); } catch (e) { /* not kept */ }
+    realButtons();
+  });
+  /* After a view (taken or skipped): the next one by itself in the automatic round, unless it was stopped, the arm is
+     held (E-STOP), or the round is over (then the solve). */
+  function afterView(i, mine) {
+    var s = state; if (!s || mine !== run) return;
+    if (s.k >= s.views.length) { solveReal(i); return; }
+    if (automatic() && !C.blocked()) setTimeout(function () { if (mine === run && state === s && !s.moving) nextView(i); }, 300);
   }
   function firstLook(i) {
     var mine = ++run, t;
@@ -189,15 +209,19 @@
       var centre = new T.Vector3().setFromMatrixPosition(wb);
       if (look.outline) { centre = look.outline.reduce(function (a, c) { return a.add(new T.Vector3().fromArray(c)); }, new T.Vector3()).multiplyScalar(1 / look.outline.length).applyMatrix4(wb); }
       var here = st.joints.position.slice(), names = st.joints.name || (st.presets.home && st.presets.home.name);
-      var chosen = views(centre.toArray(), hc, here, names, boardTest(look, wb));
-      state.look = look; state.board = wb; state.views = chosen; state.k = 0;
-      line('Board found, ' + Math.round(look.distance_m * 100) + ' cm from the camera. ' + chosen.length + ' views chosen around it.');
+      var chosen = views(centre.toArray(), hc, here, names, boardTest(look, wb), !!look.measures_lens);
+      state.look = look; state.board = wb; state.views = chosen; state.k = 0; state.minViews = look.min_views || 6;
+      line('Board found, ' + Math.round(look.distance_m * 100) + ' cm from the camera. ' + chosen.length + ' views chosen around it.'
+        + (look.measures_lens ? ' This camera\'s lens is measured from the same views first (at least ' + state.minViews + ' are needed), then its place on the hand.' : ''));
       if (!chosen.length) { line('No view around the board passes the safety rules (camera at least 18 cm above the table, looking down, board 25 to 60 cm away and wholly in the picture). Move the board nearer the middle of the arm\'s reach and press First look again.', 'bad'); state.look = null; realButtons(); return; }
       // the first look is the first sample: the arm has not moved
       return rpc('calibration', 'calibration_capture', [i, t]).then(function (c) {
         if (c.ok) { state.samples = c.samples; line('View 0 (where the arm was): board seen (' + c.samples + ' view)'); }
-        line('Each press of Next view moves the arm to one view through DimOS\'s planner. E-STOP stays in reach; Stop halts a move.');
+        line(automatic()
+          ? 'The arm now goes through the views by itself, one move at a time through DimOS\'s planner, and solves at the end. E-STOP stays in reach; Stop halts it, and Continue goes on from there.'
+          : 'Each press of Next view moves the arm to one view through DimOS\'s planner. E-STOP stays in reach; Stop halts a move.');
         realButtons();
+        if (automatic() && mine === run) afterView(i, mine);
       });
     }).catch(function (e) { if (mine !== run) return; state.running = false; line('The first look failed: ' + e.message, 'bad'); realButtons(); });
   }
@@ -207,21 +231,25 @@
     s.moving = true; realButtons();
     moveTo(v.q).then(function (ok) {
       if (mine !== run) return;
-      if (!ok) { s.moving = false; row.textContent = 'View ' + n + ': ' + (C.blocked() ? 'stopped' : 'the planner found no way there, or the move did not finish') + ', skipped'; realButtons(); return; }
+      if (!ok) {
+        s.moving = false; row.textContent = 'View ' + n + ': ' + (C.blocked() ? 'stopped' : 'the planner found no way there, or the move did not finish') + ', skipped'; realButtons();
+        if (!C.blocked()) afterView(i, mine);   // the automatic round goes on with the next view; a held arm stops it
+        return;
+      }
       return C.wait(900).then(function () { return rpc('calibration', 'calibration_capture', [i, s.target]); }).then(function (c) {
         if (mine !== run) return;
         s.moving = false;
         if (c.ok) { s.samples = c.samples; row.textContent = 'View ' + n + ': board seen at ' + (c.distance_m * 100).toFixed(0) + ' cm (' + c.samples + ' views)'; }
         else row.textContent = 'View ' + n + ': ' + c.message + ', skipped';
         realButtons();
-        if (s.k >= s.views.length) solveReal(i);
+        afterView(i, mine);
       });
     }).catch(function (e) { if (mine !== run) return; s.moving = false; row.textContent = 'View ' + n + ': ' + e.message; realButtons(); });
   }
   function stopMove() {
     run++; if (state) { state.moving = false; }
     rpc('planner', 'door_cancel').catch(function () {});
-    line('Stopped. The arm stays where it is; Next view goes on from here.');
+    line('Stopped. The arm stays where it is; ' + (automatic() ? 'Continue' : 'Next view') + ' goes on from here.');
     realButtons();
   }
   function solveReal(i) {
@@ -299,7 +327,7 @@
   $('calib-no').addEventListener('click', function () { var moving = state && (state.running || state.moving); run++; if (moving) rpc('planner', 'door_cancel').catch(function () {}); $('calib').hidden = true; });
   $('calib-rough').addEventListener('click', function () {
     var i = +$('calib').dataset.camera, r = state.result; if (!real() || !r || !r.ok || r.pass !== false || tulip.cameraOnly) return;
-    var made = { ok: true, pass: false, rough: true, why: r.why || '', parent: r.parent, translation_xyz: r.translation_xyz, rotation_xyzw: r.rotation_xyzw, error_mm: r.error_mm, reprojection_px: r.reprojection_px == null ? null : r.reprojection_px, samples: r.samples, mount: r.mount || null, date: Date.now() / 1000, target: state.target };
+    var made = { ok: true, pass: false, rough: true, why: r.why || '', parent: r.parent, translation_xyz: r.translation_xyz, rotation_xyzw: r.rotation_xyzw, error_mm: r.error_mm, reprojection_px: r.reprojection_px == null ? null : r.reprojection_px, samples: r.samples, mount: r.mount || null, date: Date.now() / 1000, target: state.target, lens: r.lens || null };
     cam(i).calibration_real = made;
     var cams = (C.proj.whole || C.proj).cameras.map(function (c) { return { type: c.type, mount: c.mount, calibration: c.calibration || null, calibration_real: c.calibration_real || null }; });
     C.saveProject({ cameras: cams }).then(function () {
@@ -309,7 +337,7 @@
   });
   $('calib-use').addEventListener('click', function () {
     var i = +$('calib').dataset.camera, r = state.result; if (!r || !r.ok || (real() && r.pass === false)) return;
-    var made = { ok: true, pass: r.pass !== false, why: r.why || '', parent: r.parent, translation_xyz: r.translation_xyz, rotation_xyzw: r.rotation_xyzw, error_mm: r.error_mm, reprojection_px: r.reprojection_px == null ? null : r.reprojection_px, samples: r.samples, mount: r.mount || null, date: Date.now() / 1000 };
+    var made = { ok: true, pass: r.pass !== false, why: r.why || '', parent: r.parent, translation_xyz: r.translation_xyz, rotation_xyzw: r.rotation_xyzw, error_mm: r.error_mm, reprojection_px: r.reprojection_px == null ? null : r.reprojection_px, samples: r.samples, mount: r.mount || null, date: Date.now() / 1000, lens: r.lens || null };
     // the project's whole camera list: on real hardware the page runs with the wrist camera alone (proj.whole has them all)
     var cams = function () { return (C.proj.whole || C.proj).cameras.map(function (c) { return { type: c.type, mount: c.mount, calibration: c.calibration || null, calibration_real: c.calibration_real || null }; }); };
     if (real()) {

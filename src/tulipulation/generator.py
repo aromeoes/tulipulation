@@ -120,6 +120,24 @@ def real_open_cap(project: dict[str, Any], arm: Any) -> float:
     return float(arm.real_open_cap)
 
 
+def lens_usable(known: dict[str, Any] | None) -> bool:
+    """A lens measured by the calibration (hand_eye.solve_with_lens) for the size the camera runs at."""
+    lens = (known or {}).get("lens") or {}
+    return bool(lens.get("fx") and lens.get("fy") and (lens.get("width"), lens.get("height")) == WEBCAM_SIZE and len(lens.get("distortion") or []) >= 4)
+
+
+def lens_info(lens: dict[str, Any], frame_id: str) -> Any:
+    """DimOS's CameraInfo for a measured lens (plumb bob, no rectification)."""
+    from dimos.msgs.sensor_msgs.CameraInfo import CameraInfo
+
+    fx, fy, cx, cy = (float(lens[k]) for k in ("fx", "fy", "cx", "cy"))
+    return CameraInfo(
+        height=int(lens["height"]), width=int(lens["width"]), distortion_model="plumb_bob", D=[float(v) for v in lens["distortion"]],
+        K=[fx, 0.0, cx, 0.0, fy, cy, 0.0, 0.0, 1.0], R=[1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0], P=[fx, 0.0, cx, 0.0, 0.0, fy, cy, 0.0, 0.0, 0.0, 1.0, 0.0],
+        frame_id=frame_id,
+    )
+
+
 def real_calibration(camera: dict[str, Any], tip_frame: str) -> dict[str, Any] | None:
     """The camera's calibration made on the real arm, when it passed (or the person chose to use a rough one, which
     the page then marks `rough`) and is for the hand it sits on."""
@@ -253,20 +271,27 @@ def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
         else:
             # A USB camera on the wrist, as DimOS's OpenYAM blueprints run the OpenYAM's own (learning_collection.py,
             # learning_rollout.py): DimOS's WebcamModule, here at the size the recorder and the page use. It publishes
-            # no transform of its own (`transform=None`): CameraPoses places its frame from the project's mount. It has
-            # no depth and no calibration: no hand-eye calibration, and the scene registration below on colour alone.
+            # no transform of its own (`transform=None`): CameraPoses places its frame from the project's mount, or from
+            # its calibration. It has no depth: the scene registration below runs on colour alone. Its lens is not
+            # known until the calibration measures it (with the camera's place on the hand, from the same chessboard
+            # views); a measured lens kept with the project is what the camera reports from then on.
             from dimos.hardware.sensors.camera.module import WebcamModule
             from dimos.hardware.sensors.camera.webcam import WebcamConfig
 
             parts += [
                 WebcamModule.blueprint(
                     instance_name="WristCamera",
-                    hardware=WebcamConfig(camera_index=str(asked["camera_device"]), width=WEBCAM_SIZE[0], height=WEBCAM_SIZE[1], fps=WEBCAM_FPS, frame_id_prefix=WEBCAM_FRAME_PREFIX),
+                    hardware=WebcamConfig(
+                        camera_index=str(asked["camera_device"]), width=WEBCAM_SIZE[0], height=WEBCAM_SIZE[1], fps=WEBCAM_FPS, frame_id_prefix=WEBCAM_FRAME_PREFIX,
+                        **({"camera_info": lens_info(known["lens"], f"{WEBCAM_FRAME_PREFIX}/camera_optical")} if lens_usable(known) else {}),
+                    ),
                     frame_id=f"{WEBCAM_FRAME_PREFIX}/camera_optical",
                     transform=None,
                 ),
                 CameraPoses.blueprint(cameras=poses),
                 PicturePreview.blueprint(),
+                # the guided calibration against the real arm, measuring the lens first (hand_eye.solve_with_lens)
+                HandEyeCalibration.blueprint(hand_frame=arm.tip_frame, arm=arm.arm, estimate_lens=True),
             ]
         features = {**DEFAULT_FEATURES, **(project.get("features") or {})}
         sees = bool(camera_kind == "oak" and known and features["perception"] and not asked.get("camera_only"))

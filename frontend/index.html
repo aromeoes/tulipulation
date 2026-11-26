@@ -1008,6 +1008,7 @@ details.adv .in{display:flex;flex-direction:column;gap:14px;padding-top:12px}
         <span id="calib-say"></span>
         <div id="calib-target" class="calib-target" hidden>
           <label>Target <select id="calib-t-type" aria-label="Calibration target"><option value="chessboard">Printed chessboard</option><option value="apriltag">AprilTag</option></select></label>
+          <label>Views <select id="calib-t-steps" aria-label="How the arm goes through the views" title="Automatic: the arm goes through all the views by itself and solves at the end; Stop or E-STOP halts it. One by one: one view per press of Next view."><option value="auto">Automatic</option><option value="manual">One by one</option></select></label>
           <span id="calib-t-board" class="calib-board">
             <label>Inner corners <input id="calib-t-a" type="number" min="2" max="30" step="1" aria-label="Inner corners along the long side"> x <input id="calib-t-b" type="number" min="2" max="30" step="1" aria-label="Inner corners along the short side"></label>
             <label>Square <input id="calib-t-sq" type="text" inputmode="decimal" aria-label="Square edge in millimetres"> mm</label>

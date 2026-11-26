@@ -225,7 +225,9 @@ def test_the_real_openyam_runs_its_usb_wrist_camera_through_dimos_webcam_module(
     bp = generator.build_real(project, {"connection": "openyam", "can_port": "can0", "camera": "uvc", "camera_device": device})
     entries = {entry.module.__name__: entry for entry in bp.blueprints}
     assert {"WebcamModule", "CameraPoses", "PicturePreview", "OpenYamConnection"} <= set(entries), sorted(entries)
-    assert not {"OakCamera", "HandEyeCalibration"} & set(entries), sorted(entries)
+    assert "OakCamera" not in entries, sorted(entries)
+    # the calibration measures this camera's lens first (test_usb_camera_calibration.py)
+    assert entries["HandEyeCalibration"].kwargs["estimate_lens"] is True
     # the Perception panel's tester (the app's scene registration) on the colour picture alone, in the camera's frame
     registration = entries["ObjectSceneRegistrationModule"].kwargs
     assert registration["color_only"] is True and registration["knows_pose"] is False, registration
