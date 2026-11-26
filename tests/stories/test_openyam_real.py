@@ -294,6 +294,20 @@ def test_the_tester_looks_at_the_colour_picture_alone_when_the_camera_has_no_dep
     assert color is picture and depth_m is None and said["width"] == 128 and said["frame"] == "wrist/camera_optical"
 
 
+def test_restart_starts_the_project_again_in_its_mode_and_the_real_arm_asks_again():
+    """The band's Restart: in simulation, mock or Camera only the project starts again in the same mode; on the real
+    arm it warns (the motors switch off and the arm drops) and then asks for the held confirmation, as opening does."""
+    page = (REPO / "frontend" / "app.js").read_text()
+    html = (REPO / "frontend" / "index.html").read_text()
+    assert '<button class="btn" id="restart" hidden' in html and html.index('id="restart"') < html.index('id="to-sim"')
+    assert "$('restart').hidden = busy || !proj || !launched;" in page
+    flow = page[page.index("if (then === 'restart' && proj) {"):]
+    flow = flow[: flow.index("return;\n    }") + len("return;\n    }")]
+    assert "if (tulip.real === 'real') { askReal(rp); return; }" in flow
+    assert "startLaunch(rp, tulip.cameraOnly ? { real: 'camera' } : tulip.real === 'mock' ? { real: 'mock' } : {});" in flow
+    assert "the arm DROPS from where it is" in page[page.index("$('restart').addEventListener"):]
+
+
 def test_the_page_counts_dimos_webcam_module_as_the_real_camera():
     page = (REPO / "frontend" / "app.js").read_text()
     assert "if (has('oak_status') || m['class'] === 'WebcamModule') mods.oak = m.id;" in page
