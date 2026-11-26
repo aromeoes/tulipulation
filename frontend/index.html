@@ -359,6 +359,13 @@ button.chip:hover{color:var(--ink);border-color:var(--faint)}
 .calib-rough-row{display:flex;gap:10px;align-items:center;margin-top:6px}
 .calib-rough-row:has(> [hidden] + [hidden]){display:none}
 .calib-rough-say{flex:1;font-size:12px;color:var(--muted)}
+.calib-lens{display:grid;gap:8px;margin:4px 0 10px}
+.calib-lens-say{margin:0;font-size:12.5px;line-height:1.45;color:var(--ink)}
+.calib-lens-pic{display:block;width:100%;aspect-ratio:16/9;object-fit:contain;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+.calib-lens-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;font-size:12.5px}
+.calib-lens-state{color:var(--muted)}
+.calib-lens-state[data-state=shot],.calib-lens-state[data-state=done]{color:var(--ok)}
+.calib-lens-state[data-state=bad]{color:#A2213C}
 .calib-demo{position:relative;margin:0;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--bg)}
 .calib-demo canvas{display:block;width:100%;aspect-ratio:2/1}
 .calib-demo-count{position:absolute;left:8px;top:8px;padding:2px 7px;border-radius:4px;background:rgba(255,255,255,.86);color:var(--ink);font-size:12px;font-variant-numeric:tabular-nums}
@@ -1023,6 +1030,13 @@ details.adv .in{display:flex;flex-direction:column;gap:14px;padding-top:12px}
           </span>
         </div>
         <!-- what the calibration will do, shown until it starts (calibdemo.js): this project's arm, its camera's cone, the board -->
+        <!-- the lens step of a camera whose lens is not known (a USB camera): the arm stays still, the board is moved by hand -->
+        <section id="calib-lens" class="calib-lens" hidden aria-label="Measure the camera's lens">
+          <p class="calib-lens-say">Step 1 of 2, the lens. The arm stays still. Hold the chessboard under the camera, flat and still, until it counts a shot; then move it to a new spot or tilt it. Cover the whole picture, its corners and edges too, and keep the board clear of the gripper.</p>
+          <img id="calib-lens-pic" class="calib-lens-pic" alt="The camera's picture: the board's corners when it is seen whole, and the parts already covered">
+          <div class="calib-lens-row"><b id="calib-lens-count">Shots 0 of 15</b><span id="calib-lens-cover">Covered 0 %</span><span id="calib-lens-state" class="calib-lens-state"></span></div>
+          <div class="calib-lens-row"><button class="btn pri" id="calib-lens-go" type="button" disabled>Measure the lens</button><button class="btn quiet" id="calib-lens-over" type="button">Start over</button><button class="btn quiet" id="calib-lens-saved" type="button" hidden>Use the saved lens</button></div>
+        </section>
         <figure id="calib-demo" class="calib-demo" hidden>
           <canvas aria-label="The arm looks at the printed chessboard from about ten sides, one picture each; then the lens and the camera's place on the hand are solved" role="img"></canvas>
           <span class="calib-demo-count" id="calib-demo-count">Shots 0 of 10</span>

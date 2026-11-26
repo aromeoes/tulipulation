@@ -183,3 +183,22 @@ def test_a_few_small_moves_give_a_first_place_on_the_hand_good_enough_to_plan_wi
     assert np.degrees(turn.magnitude()) < 2.0
     fake._samples[0] = samples[:2]
     assert hand_eye.HandEyeCalibration.calibration_estimate(fake, 0)["ok"] is False
+
+
+def test_the_page_has_the_lens_step_first_and_the_two_stage_round_after_it():
+    page = (REPO / "frontend" / "calibrate.js").read_text()
+    html = (REPO / "frontend" / "index.html").read_text()
+    for ident in ("calib-lens", "calib-lens-pic", "calib-lens-count", "calib-lens-cover", "calib-lens-state", "calib-lens-go", "calib-lens-over", "calib-lens-saved"):
+        assert f'id="{ident}"' in html, ident
+    assert html.index('id="calib-lens"') < html.index('id="calib-demo"')
+    # opening asks the module; a lens to measure comes first, the demo after it
+    assert "rpc('calibration', 'lens_status', [i])" in page and "if (st && st.needed && !st.measured) { lensStart(i, st); return; }" in page
+    assert "rpc('calibration', 'lens_view', [lens.camera, t])" in page and "if (v.shots >= lens.wanted && !lens.solving) { lensSolve(); return; }" in page
+    assert "rpc('calibration', 'lens_solve', [lens.camera])" in page and "rpc('calibration', 'lens_reset', [lens.camera])" in page and "rpc('calibration', 'lens_use_reported', [lens.camera])" in page
+    done = page[page.index("function lensDone(r) {"): page.index("$('calib-lens-go').addEventListener")]
+    assert "lensStop();" in done and "tulip.calibDemo.show(i)" in done
+    # closing stops the live looks
+    assert "$('calib').hidden = true; lensStop();" in page
+    # the round in two stages once the lens is measured
+    assert "var twoStage = !!look.lens_measured;" in page and "twoStage ? smallMoves(here)" in page
+    assert "if (s.stage === 1) stageTwo(i, mine); else solveReal(i);" in page and "rpc('calibration', 'calibration_estimate', [i])" in page

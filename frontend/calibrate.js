@@ -163,8 +163,8 @@
     var s = state || {}, moving = !!s.moving, n = s.views ? s.views.length : 0;
     $('calib-stop').hidden = !moving;
     var go = $('calib-go');
-    go.disabled = moving || !!s.solving || C.blocked();
-    go.textContent = moving ? 'Moving to view ' + s.k + ' of ' + n + '…' : !s.look ? 'First look' : s.k < n ? (automatic() && s.k > 0 ? 'Continue from view ' : 'Next view (') + (s.k + 1) + ' of ' + n + (automatic() && s.k > 0 ? '' : ')') : 'Solve';
+    go.disabled = moving || !!s.solving || !!s.planning || C.blocked();
+    go.textContent = moving ? 'Moving to view ' + s.k + ' of ' + n + '…' : s.planning ? 'Planning the next views…' : !s.look ? 'First look' : s.k < n ? (automatic() && s.k > 0 ? 'Continue from view ' : 'Next view (') + (s.k + 1) + ' of ' + n + (automatic() && s.k > 0 ? '' : ')') : 'Solve';
     $('calib-solve').hidden = !s.look || moving || s.k >= n || s.samples < (s.minViews || 6);
     $('calib-solve').textContent = 'Solve with ' + s.samples + ' views';
     $('calib-solve').disabled = !!s.solving;
@@ -184,8 +184,34 @@
      held (E-STOP), or the round is over (then the solve). */
   function afterView(i, mine) {
     var s = state; if (!s || mine !== run) return;
-    if (s.k >= s.views.length) { solveReal(i); return; }
+    if (s.k >= s.views.length) { if (s.stage === 1) stageTwo(i, mine); else solveReal(i); return; }
     if (automatic() && !C.blocked()) setTimeout(function () { if (mine === run && state === s && !s.moving) nextView(i); }, 300);
+  }
+  /* Stage 1 of a two-stage round: small moves of the wrist around the first look (about 13 to 20 degrees, a turn
+     about the approach too), so the board stays in the picture whatever the camera's true place on the hand. */
+  var SMALL_MOVES = [[0, 0, 0, 0.22, 0, 0.35], [0, 0, 0, -0.22, 0, -0.35], [0, 0, 0, 0, 0.25, 0], [0.12, 0, 0, 0, -0.25, 0]];
+  var STAGE_TWO_VIEWS = 8;
+  function smallMoves(here) { return SMALL_MOVES.map(function (d) { return { q: here.map(function (v, j) { return v + (d[j] || 0); }) }; }); }
+  /* Stage 2: the camera's place from the views so far (calibration_estimate), the board's place again from it, and
+     the other views planned around the board as for any camera, now with the measured lens and that place. */
+  function stageTwo(i, mine) {
+    var s = state; s.stage = 2; s.planning = true; realButtons();
+    line('Stage 1 done: estimating where the camera sits on the hand…');
+    rpc('calibration', 'calibration_estimate', [i]).then(function (est) {
+      if (mine !== run || state !== s) return;
+      s.planning = false;
+      if (!est.ok) { line('No first estimate (' + est.message + '): solving with the views taken.', 'bad'); solveReal(i); return; }
+      var hc = new T.Matrix4().compose(new T.Vector3().fromArray(est.translation_xyz), new T.Quaternion().fromArray(est.rotation_xyzw), new T.Vector3(1, 1, 1));
+      var wb = m4(s.look.world_T_hand).multiply(hc).multiply(m4(s.look.camera_T_target));
+      var centre = new T.Vector3().setFromMatrixPosition(wb);
+      if (s.look.outline) { centre = s.look.outline.reduce(function (a, c) { return a.add(new T.Vector3().fromArray(c)); }, new T.Vector3()).multiplyScalar(1 / s.look.outline.length).applyMatrix4(wb); }
+      var more = views(centre.toArray(), hc, s.here, s.names, boardTest(s.look, wb), false).slice(0, STAGE_TWO_VIEWS);
+      var t = est.translation_xyz;
+      line('First estimate from ' + est.samples + ' views: the camera sits ' + Math.round(Math.hypot(t[0], t[1], t[2]) * 100) + ' cm from the gripper tip. Stage 2: ' + more.length + ' views planned from it.');
+      if (!more.length) { solveReal(i); return; }
+      s.views = s.views.concat(more); realButtons();
+      if (automatic() && !C.blocked()) nextView(i);
+    }).catch(function (e) { if (mine !== run) return; s.planning = false; line('The first estimate failed: ' + e.message, 'bad'); realButtons(); });
   }
   function firstLook(i) {
     var mine = ++run, t;
@@ -208,9 +234,14 @@
       var centre = new T.Vector3().setFromMatrixPosition(wb);
       if (look.outline) { centre = look.outline.reduce(function (a, c) { return a.add(new T.Vector3().fromArray(c)); }, new T.Vector3()).multiplyScalar(1 / look.outline.length).applyMatrix4(wb); }
       var here = st.joints.position.slice(), names = st.joints.name || (st.presets.home && st.presets.home.name);
-      var chosen = views(centre.toArray(), hc, here, names, boardTest(look, wb), !!look.measures_lens);
+      // with the lens measured in step 1, the round has two stages: small moves first, which keep the board in view
+      // whatever the camera's true place on the hand, and from them a first estimate of that place (stageTwo)
+      var twoStage = !!look.lens_measured;
+      var chosen = twoStage ? smallMoves(here) : views(centre.toArray(), hc, here, names, boardTest(look, wb), !!look.measures_lens);
       state.look = look; state.board = wb; state.views = chosen; state.k = 0; state.minViews = look.min_views || 6;
-      line('Board found, ' + Math.round(look.distance_m * 100) + ' cm from the camera' + (look.lens_scale ? ' (from where it lies on the table: the lens is not measured yet)' : '') + '. ' + chosen.length + ' views chosen around it.'
+      state.stage = twoStage ? 1 : 0; state.here = here; state.names = names;
+      line('Board found, ' + Math.round(look.distance_m * 100) + ' cm from the camera' + (look.lens_scale ? ' (from where it lies on the table: the lens is not measured yet)' : '') + '. '
+        + (twoStage ? 'Stage 1: ' + chosen.length + ' small moves of the wrist around here, to measure roughly where the camera sits on the hand; the other views are planned from that.' : chosen.length + ' views chosen around it.')
         + (look.measures_lens ? ' This camera\'s lens is measured from the same views first (at least ' + state.minViews + ' are needed), then its place on the hand.' : ''));
       if (!chosen.length) { line('No view around the board passes the safety rules (camera at least 18 cm above the table, looking down, board 25 to 60 cm away and wholly in the picture). Move the board nearer the middle of the arm\'s reach and press First look again.', 'bad'); state.look = null; realButtons(); return; }
       // the first look is the first sample: the arm has not moved
@@ -303,6 +334,74 @@
       return next();
     }).catch(function (e) { done({ ok: false, message: e.message }); });
   }
+  /* ---- the lens step: a camera whose lens is not known (a USB camera, hand_eye.py estimate_lens). The arm stays
+     still; the person moves the board under the camera. Each look that finds the whole board held still in a new
+     spot is a shot (lens_view); at `wanted` shots the lens is measured by itself, or with Measure the lens from the
+     least needed. Then step 2, the round of the arm, measures where the camera sits on the hand. */
+  var lens = { on: false, camera: 0, timer: 0, busy: false, solving: false, least: 10, wanted: 15 };
+  var LENS_SAY = {
+    none: 'No whole board in the picture: all of its corners must be seen, clear of the gripper.',
+    moving: 'Board seen: hold it still.',
+    shot: 'Shot taken. Now move it to a new spot, or tilt it.',
+    'seen before': 'This spot is taken already: move the board somewhere new (the corners and edges of the picture too), or tilt it.',
+  };
+  function lensSay(text, kind) { var e = $('calib-lens-state'); e.textContent = text || ''; e.dataset.state = kind || ''; }
+  function lensShow(v) {
+    $('calib-lens-count').textContent = 'Shots ' + v.shots + ' of ' + lens.wanted;
+    $('calib-lens-cover').textContent = 'Covered ' + Math.round((v.coverage || 0) * 100) + ' %';
+    lensSay(LENS_SAY[v.took ? 'shot' : v.state], v.took ? 'shot' : '');
+    var go = $('calib-lens-go'); go.disabled = v.shots < lens.least || lens.solving;
+    go.textContent = v.shots < lens.least ? 'Measure the lens (from ' + lens.least + ' shots)' : 'Measure the lens (' + v.shots + ' shots)';
+  }
+  function lensStart(i, status) {
+    lens.on = true; lens.camera = i; lens.least = status.least || 10; lens.wanted = status.wanted || 15; lens.solving = false;
+    var c = cam(i);
+    $('calib-say').textContent = 'Two steps: first the lens, with the arm still and the board in your hands; then the camera\'s place on the hand, with the board on the table and the arm moving.';
+    $('calib-lens').hidden = false; $('calib-go').hidden = true; $('calib-lens-pic').removeAttribute('src');
+    $('calib-lens-saved').hidden = !(c.calibration_real && c.calibration_real.lens);
+    lensShow({ shots: status.shots || 0, coverage: 0, state: 'none' });
+    lensTick();
+  }
+  function lensStop() { lens.on = false; clearTimeout(lens.timer); $('calib-lens').hidden = true; }
+  function lensTick() {
+    clearTimeout(lens.timer);
+    if (!lens.on || $('calib').hidden) return;
+    if (lens.busy || lens.solving || document.hidden) { lens.timer = setTimeout(lensTick, 400); return; }
+    var t; try { t = typedTarget(); } catch (e) { lensSay(e.message, 'bad'); lens.timer = setTimeout(lensTick, 1000); return; }
+    lens.busy = true;
+    rpc('calibration', 'lens_view', [lens.camera, t]).then(function (v) {
+      lens.busy = false; if (!lens.on) return;
+      if (!v.ok) lensSay(v.message, 'bad');
+      else {
+        if (v.picture) $('calib-lens-pic').src = v.picture;
+        lensShow(v);
+        if (v.shots >= lens.wanted && !lens.solving) { lensSolve(); return; }   // enough shots: measured by itself
+      }
+      lens.timer = setTimeout(lensTick, 300);
+    }).catch(function (e) { lens.busy = false; lensSay('The camera did not answer: ' + e.message, 'bad'); lens.timer = setTimeout(lensTick, 1500); });
+  }
+  function lensSolve() {
+    lens.solving = true; $('calib-lens-go').disabled = true; lensSay('Measuring the lens…');
+    rpc('calibration', 'lens_solve', [lens.camera]).then(lensDone).catch(function (e) { lens.solving = false; lensSay('Measuring failed: ' + e.message, 'bad'); lensTick(); });
+  }
+  function lensDone(r) {
+    var i = lens.camera; lens.solving = false;
+    if (!r.ok || !r.pass) { lensSay((r.why || 'The lens could not be measured.') + ' Start over, or add shots.', 'bad'); lensTick(); return; }
+    lensStop(); $('calib-go').hidden = false;
+    $('calib-say').textContent = 'Step 2 of 2, the camera on the hand: lay the board flat on the table, move the arm so the whole board is in the picture (Planner, Calibration start), and press First look. The arm then goes through its views in two stages.';
+    line('Step 1 done: ' + r.why + (r.lens && r.lens.fx ? ' Focal length ' + Math.round(r.lens.fx) + ' px.' : ''));
+    realButtons();
+    if (tulip.calibDemo) tulip.calibDemo.show(i);   // what the arm is about to do
+  }
+  $('calib-lens-go').addEventListener('click', function () { if (lens.on && !lens.solving) lensSolve(); });
+  $('calib-lens-over').addEventListener('click', function () {
+    if (!lens.on) return;
+    rpc('calibration', 'lens_reset', [lens.camera]).then(function () { $('calib-lens-pic').removeAttribute('src'); lensShow({ shots: 0, coverage: 0, state: 'none' }); });
+  });
+  $('calib-lens-saved').addEventListener('click', function () {
+    if (!lens.on || lens.solving) return; lens.solving = true;
+    rpc('calibration', 'lens_use_reported', [lens.camera]).then(lensDone).catch(function (e) { lens.solving = false; lensSay(e.message, 'bad'); });
+  });
   function open(i) {
     if (!C.proj || C.blocked() || C.agentBusy) return; var c = cam(i), grip = c.mount.parent === 'gripper';
     if (!tulip.mods().calibration) { C.notify('Calibration', 'This project runs without the calibration module.'); return; }
@@ -317,15 +416,24 @@
     $('calib-log').innerHTML = ''; $('calib-result').hidden = true; $('calib-use').hidden = true; $('calib-saved').hidden = true; $('calib-go').hidden = false; $('calib-go').disabled = false; $('calib-go').textContent = 'Start';
     $('calib-stop').hidden = true; $('calib-solve').hidden = true; $('calib-rough').hidden = true; $('calib-rough-say').hidden = true;
     if (real()) realButtons();
+    lensStop();
     $('calib').hidden = false; $('calib').dataset.camera = i;
-    // what the calibration will do, until it starts (calibdemo.js): nothing has started in a step just opened
-    if (tulip.calibDemo) tulip.calibDemo.show(i);
+    // what the calibration will do, until it starts (calibdemo.js): nothing has started in a step just opened. A
+    // camera whose lens is to be measured first has the lens step instead, and the demo after it.
+    if (!real()) { if (tulip.calibDemo) tulip.calibDemo.show(i); return; }
+    var opened = run;
+    rpc('calibration', 'lens_status', [i]).then(function (st) {
+      if (opened !== run || $('calib').hidden) return;
+      if (st && st.needed && !st.measured) { lensStart(i, st); return; }
+      if (st && st.measured) line('The lens was measured in this run' + (st.measured.fx ? ' (focal length ' + Math.round(st.measured.fx) + ' px)' : '') + ': the views use it.');
+      if (tulip.calibDemo) tulip.calibDemo.show(i);
+    }).catch(function () { if (opened === run && tulip.calibDemo) tulip.calibDemo.show(i); });
   }
   $('calib-go').addEventListener('click', function () { start(+$('calib').dataset.camera); });
   $('calib-solve').addEventListener('click', function () { solveReal(+$('calib').dataset.camera); });
   $('calib-stop').addEventListener('click', stopMove);
   $('calib-t-type').addEventListener('change', function () { $('calib-t-board').hidden = $('calib-t-type').value !== 'chessboard'; });
-  $('calib-no').addEventListener('click', function () { var moving = state && (state.running || state.moving); run++; if (moving) rpc('planner', 'door_cancel').catch(function () {}); $('calib').hidden = true; if (tulip.calibDemo) tulip.calibDemo.hide(); });
+  $('calib-no').addEventListener('click', function () { var moving = state && (state.running || state.moving); run++; if (moving) rpc('planner', 'door_cancel').catch(function () {}); $('calib').hidden = true; lensStop(); if (tulip.calibDemo) tulip.calibDemo.hide(); });
   $('calib-rough').addEventListener('click', function () {
     var i = +$('calib').dataset.camera, r = state.result; if (!real() || !r || !r.ok || r.pass !== false || tulip.cameraOnly) return;
     var made = { ok: true, pass: false, rough: true, why: r.why || '', parent: r.parent, translation_xyz: r.translation_xyz, rotation_xyzw: r.rotation_xyzw, error_mm: r.error_mm, reprojection_px: r.reprojection_px == null ? null : r.reprojection_px, samples: r.samples, mount: r.mount || null, date: Date.now() / 1000, target: state.target, lens: r.lens || null };
