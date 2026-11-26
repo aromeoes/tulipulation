@@ -610,13 +610,13 @@
   /* Camera only: the project's real camera with no arm driven (DimOS's mock connection stands in for the arm).
      Offered when the project's wrist camera is plugged in, whether or not the arm is. Nothing can move, so it
      starts without the held confirmation. */
-  function camFor(p) { var c = (p.cameras || [])[0], m = c && (c.mount || defMount(0, p.arm)); return !!armOf(p.arm).real && !!c && c.type === 'oak' && m.parent === 'gripper' && !!camOf('oak').found; }
+  function camFor(p) { var c = (p.cameras || [])[0], m = c && (c.mount || defMount(0, p.arm)); return !!armOf(p.arm).real && !!c && (c.type === 'oak' || c.type === 'uvc') && m.parent === 'gripper' && !!camOf(c.type).found; }
   function openChoice(p) {
     var why = realFor(p), cam = camFor(p);
     if (why && !cam) { startLaunch(p, { note: armOf(p.arm).real ? why : '' }); return; }
     var a = armOf(p.arm), last = p.last_mode === 'real' && !why ? 'real' : p.last_mode === 'camera' && cam ? 'cam' : 'sim';
     $('modeask-h').textContent = 'Open ' + p.name; $('mode-real-say').textContent = 'The ' + a.name + ' on your desk (' + (a.found_how || 'detected') + '). It asks once more before it connects.';
-    $('mode-cam-say').textContent = 'The real ' + camOf('oak').name + ' on your desk. No arm is driven: the drawn arm is a stand-in and nothing can move.';
+    $('mode-cam-say').textContent = 'The real ' + camOf(((p.cameras || [])[0] || {}).type || 'oak').name + ' on your desk. No arm is driven: the drawn arm is a stand-in and nothing can move.';
     $('mode-real').hidden = !!why; $('mode-cam').hidden = !cam;
     $('modeask-note').hidden = !why; $('modeask-note').textContent = why;
     ['sim', 'real', 'cam'].forEach(function (m) { $('mode-' + m).classList.toggle('first', last === m); });
@@ -1384,7 +1384,7 @@
     if (replay) { $('band-what').textContent = 'REPLAY'; $('band-say').textContent = replay.name + ' · ' + replay.task; }
     else if (estop) { $('band-what').textContent = 'E-STOP'; $('band-say').textContent = 'Everything is stopped and the arm is held. Clear E-STOP to continue.'; }
     else if (rec) { $('band-what').textContent = 'RECORDING'; $('band-say').textContent = recording.name + ' · ' + (tasks[cur] ? tasks[cur].name : ''); }
-    else if (tulip.cameraOnly) { $('band-what').textContent = 'CAMERA ONLY'; $('band-say').textContent = 'Real ' + camOf('oak').name + ' · no arm is connected: the drawn arm is a stand-in and nothing on your desk moves'; }
+    else if (tulip.cameraOnly) { $('band-what').textContent = 'CAMERA ONLY'; $('band-say').textContent = 'Real ' + camOf(((proj.cameras || [])[0] || {}).type || 'oak').name + ' · no arm is connected: the drawn arm is a stand-in and nothing on your desk moves'; }
     else if (tulip.real) { $('band-what').textContent = 'REAL'; $('band-say').textContent = tulip.real === 'mock' ? 'Mock connection: no arm is driven' : armOf(proj.arm).name + (tulip.realPort ? ' on ' + tulip.realPort : '') + ' · motors on: stopping or leaving the project switches them off and the arm drops'; }
     else { $('band-what').textContent = 'SIMULATION'; $('band-say').textContent = SIMINFO && SIMINFO.gpu === false ? 'MuJoCo · No GPU on this server: camera pictures are slower' : 'MuJoCo'; }
     $('band-mode').textContent = tulip.cameraOnly ? 'CAMERA ONLY' : tulip.real ? 'REAL' : 'SIMULATION';

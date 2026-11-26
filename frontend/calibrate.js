@@ -366,13 +366,15 @@
      hands needed), or the person, moving the board under the still camera. Kept in this browser. */
   var WHO_KEY = 'tulipulation.calibration.lens-who';
   try { var who = window.localStorage.getItem(WHO_KEY); if (who === 'arm' || who === 'hand') $('calib-lens-who').value = who; } catch (e) { /* no storage: the arm */ }
-  function byArm() { return $('calib-lens-who').value !== 'hand'; }
+  // in Camera only no arm is connected: the drawn arm cannot move the real camera, so the board is moved by hand
+  function byArm() { return !tulip.cameraOnly && $('calib-lens-who').value !== 'hand'; }
   function lensMode() {
     var arm = byArm(), going = !!lens.armRun && lens.arming;
     $('calib-lens-say').textContent = arm
       ? 'Step 1 of 2, the lens. Lay the chessboard flat on the table where the camera sees all of it (Planner, Calibration start). The arm then turns the camera around it in small moves, and every look that sees the whole board held still in a new place is a shot. Keep clear of the arm; the E-STOP in the top bar stays in reach.'
       : 'Step 1 of 2, the lens. The arm stays still. Hold the chessboard under the camera, flat and still, until it counts a shot; then move it to a new spot or tilt it. Cover the whole picture, its corners and edges too, and keep the board clear of the gripper.';
-    $('calib-lens-arm').hidden = !arm || going; $('calib-lens-stop').hidden = !going; $('calib-lens-who').disabled = going;
+    $('calib-lens-arm').hidden = !arm || going; $('calib-lens-stop').hidden = !going; $('calib-lens-who').disabled = going || !!tulip.cameraOnly;
+    if (tulip.cameraOnly) $('calib-lens-who').value = 'hand';
   }
   $('calib-lens-who').addEventListener('change', function () { lens.note = ''; try { window.localStorage.setItem(WHO_KEY, $('calib-lens-who').value); } catch (e) { /* not kept */ } lensMode(); });
   /* The arm's moves for the lens shots, around where the board is seen: the wrist (joints 4 to 6) and the base (joint 1),

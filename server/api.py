@@ -482,12 +482,13 @@ def real_camera(cameras: list[dict], real: dict, body: dict) -> list[dict]:
     Of the project's cameras, the real run has the wrist camera when its driver is here and one is plugged in: an OAK
     (the app's OakCamera module) or a USB camera (DimOS's WebcamModule, the way DimOS's OpenYAM blueprints run the
     OpenYAM's own wrist camera); the others are simulated cameras and stay out. Camera only: the OAK only."""
-    kinds = ("oak",) if real.get("camera_only") else REAL_CAMERAS
+    kinds = REAL_CAMERAS   # Camera only too: the OAK, or a USB camera such as the OpenYAM's own (the arm unplugged)
     wrist = [c for c in cameras[:1] if c.get("type") in kinds and (c.get("mount") or {}).get("parent") == "gripper"]
     scanned = hardware.scan()["cameras"] if real["connection"] != "mock" or body.get("camera") or real.get("camera_only") else {}
     found = bool(wrist) and bool(scanned.get(wrist[0]["type"], {}).get("found"))
     if real.get("camera_only") and not found:
-        raise ApiError(409, "Camera only needs the project's wrist camera: " + ("no OAK camera is plugged into this machine." if wrist else "this project's first camera is not an OAK on the gripper."))
+        kind = ("OAK" if wrist[0]["type"] == "oak" else "USB") if wrist else ""
+        raise ApiError(409, "Camera only needs the project's wrist camera: " + (f"no {kind} camera is plugged into this machine." if wrist else "this project's first camera is not an OAK or a USB camera on the gripper."))
     chosen = wrist if found else []
     real["camera"] = chosen[0]["type"] if chosen else None
     if real["camera"] == "uvc":

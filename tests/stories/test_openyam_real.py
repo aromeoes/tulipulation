@@ -267,9 +267,7 @@ def test_the_server_gives_a_real_run_the_usb_wrist_camera_by_its_stable_name(tmp
     for cameras in ([{**WRIST, "type": "d435i"}], [{**WRIST, "mount": {"parent": "table"}}]):
         real = {"connection": "openyam", "can_port": "can0"}
         assert api.real_camera(cameras, real, {}) == [] and real["camera"] is None
-    # Camera only stays the OAK's
-    with pytest.raises(api.ApiError):
-        api.real_camera([WRIST], {"connection": "mock", "can_port": None, "camera_only": True}, {})
+    # Camera only takes the USB camera too since 2026-11-26 (test_camera_only_runs_the_usb_wrist_camera_with_no_arm)
 
 
 def test_the_tester_looks_at_the_colour_picture_alone_when_the_camera_has_no_depth():
@@ -325,6 +323,32 @@ def test_the_agent_with_the_usb_camera_describes_the_picture_and_does_not_ask_fo
     oak = {e.module.__name__: e for e in generator.build_real({"arm": "openyam", "cameras": [{**WRIST, "type": "oak"}], "features": {"agent": True, "recorder": False, "perception": True}},
                                                               {"connection": "openyam", "can_port": "can0", "camera": "oak"}).blueprints}
     assert prompts.DEPTHLESS_ANSWER not in oak["Agent"].kwargs["system_prompt"]
+
+
+def test_camera_only_runs_the_usb_wrist_camera_with_no_arm(monkeypatch):
+    """Camera only with the OpenYAM's own USB camera (the arm unplugged): DimOS's mock connection and the real camera,
+    the colour-only tester, the agent with the stand-in and no-depth notes; the lens step's board is moved by hand."""
+    import api
+    from tulipulation import prompts
+
+    monkeypatch.setattr(api.hardware, "scan", lambda: {"cameras": {"uvc": {"found": True, "node": "video2"}}})
+    monkeypatch.setattr(api.hardware, "video_device", lambda node: f"/dev/v4l/by-id/cam-{node}")
+    real = {"connection": "mock", "can_port": None, "camera_only": True}
+    assert api.real_camera([WRIST], real, {}) == [WRIST] and real["camera"] == "uvc" and real["camera_device"] == "/dev/v4l/by-id/cam-video2"
+    monkeypatch.setattr(api.hardware, "scan", lambda: {"cameras": {}})
+    with pytest.raises(api.ApiError) as missing:
+        api.real_camera([WRIST], {"connection": "mock", "can_port": None, "camera_only": True}, {})
+    assert "no USB camera is plugged" in missing.value.message
+    monkeypatch.setenv("OPENAI_API_KEY", "not-used-offline")
+    project = {"arm": "openyam", "cameras": [WRIST], "features": {"agent": True, "recorder": False, "perception": True}}
+    entries = {e.module.__name__: e for e in generator.build_real(project, {"connection": "mock", "can_port": None, "camera": "uvc", "camera_device": "/dev/v4l/by-id/cam", "camera_only": True}).blueprints}
+    assert "MockJointConnection" in entries and "OpenYamConnection" not in entries and "WebcamModule" in entries
+    assert entries["ObjectSceneRegistrationModule"].kwargs["color_only"] is True
+    said = entries["Agent"].kwargs["system_prompt"]
+    assert prompts.DEPTHLESS_ANSWER in said and prompts.STAND_IN_NOTE.strip()[:40] in said
+    page = (REPO / "frontend" / "app.js").read_text()
+    assert "(c.type === 'oak' || c.type === 'uvc') && m.parent === 'gripper' && !!camOf(c.type).found" in page
+    assert "function byArm() { return !tulip.cameraOnly &&" in (REPO / "frontend" / "calibrate.js").read_text()
 
 
 def test_the_page_counts_dimos_webcam_module_as_the_real_camera():
