@@ -106,6 +106,10 @@ def test_the_real_calibration_step_from_first_look_to_use(calib_page, stand):
     assert "divide by their count" in seen["how"] and seen["go"] == "First look" and "nothing moves until the board is found" in seen["say"], seen
     page.shot(SHOTS / "open.png")
 
+    # one view per press (the step's "One by one"): what this check follows press by press. The default since
+    # 2026-11-27 is "Automatic" (the views visited by themselves), which this check does not cover.
+    page.js("(() => { const v = document.getElementById('calib-t-steps'); v.value = 'manual'; v.dispatchEvent(new Event('change')); })()")
+
     # a measurement typed in is the project's from now on
     page.js("(() => { const i = document.getElementById('calib-t-sq'); i.value = '24.5'; i.dispatchEvent(new Event('input')) })()")
 
