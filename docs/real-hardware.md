@@ -19,6 +19,25 @@ Only the held button starts a real run: the server stamps that one launch and th
 than three minutes. The checks, the tools and a leftover project file cannot start one, and they refuse to stop or
 start anything while a run has a real connection (`tests/stories/conftest.py`, `tools/gw.py`).
 
+## The OpenYAM on real hardware (added 2026-11-26)
+
+Until 2026-11-26 the real variant refused every arm but the B601-DM. The OpenYAM (Anvil Robotics, Damiao motors) now
+runs the same way, through DimOS's own `OpenYamConnection` and `DamiaoTwistCoordinator` (as
+`dimos/robot/manipulators/openyam/blueprints/`). Checked offline (`tests/stories/test_openyam_real.py`); not yet run
+on the arm from the page.
+
+| | OpenYAM |
+|---|---|
+| Bus | A gs_usb / candleLight USB-CAN adapter (MKS CANable 2.0, USB `1d50:606f`), SocketCAN `can0`. Wiring of the Anvil unit: the thin red wire of the base cable to CANH, black to CANL, GND empty; the adapter's 120 ohm switch on, BOOT off; 24 V into the round DC socket on the same cable |
+| Before a launch | The interface must be up at 1 Mbit/s, which needs root, so the app cannot do it: `sudo ip link set can0 down; sudo ip link set can0 type can bitrate 1000000; sudo ip link set can0 up` once after each plug-in. The server refuses a real launch while it is down, at another bitrate, or BUS-OFF, and says this command |
+| Found as | `server/hardware.py`: the adapter's USB id, its interface from sysfs (`/sys/class/net/can*/device`), its state from `ip -json -details` (read-only) |
+| Connection | `OpenYamConnection(source="arm", can_port="can0")`: DimOS's OPENYAM robot data (gains, gravity compensation, the jaw motor mapped onto `arm/joint7`) |
+| Gripper | DimOS's real gripper task (`open_at: "lower"`) and the URDF's jaw range (0.0108 to 0.0595 m). The simulated bench widens the range from 0 and opens at the upper end; on the real arm that would command the jaw past its travel |
+| Home | The folded rest pose with the elbow 0.02 rad (about 5 mm at the wrist) above its stop: `[0, 0, 0.02, 0, 0, 0]`. Exactly on the stop the planner's collision shapes of the upper arm (`link_2`) and the wrist (`link_4`) touch, so all zeros is refused as a goal. That pair is kept: with the elbow folded it alone stops a plan from tipping the wrist into the upper arm |
+| Joint 1 | DimOS's zero is the folded arm pointing forward. On the owner's unit it was re-zeroed on 2026-10-21 (`openyam-anvil-arm/`); turned by hand it can arrive far from 0: check the reading before a launch |
+| Start from rest | The planner refuses a plan whose start is in collision. At rest the owner's arm read joint 3 at 0.006 rad, just free (the threshold is about 0.006 to 0.008). If a plan from rest is refused as in collision at the start, that is this |
+| Not done | Camera on the real OpenYAM (only an OAK on the wrist is driven by the real variant), motor temperatures (B601 only), the xArm7 (DimOS drives it over the network; none here) |
+
 ## Camera only: the real camera with no arm
 
 For working with the camera away from the arm. Offered when the project's wrist camera (an OAK) is plugged in,
