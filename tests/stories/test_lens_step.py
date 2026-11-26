@@ -202,3 +202,53 @@ def test_the_page_has_the_lens_step_first_and_the_two_stage_round_after_it():
     # the round in two stages once the lens is measured
     assert "var twoStage = !!look.lens_measured;" in page and "twoStage ? smallMoves(here)" in page
     assert "if (s.stage === 1) stageTwo(i, mine); else solveReal(i);" in page and "rpc('calibration', 'calibration_estimate', [i])" in page
+
+
+# ───────── a fisheye lens: the OpenYAM's own wrist camera (barrel-shaped picture, black corners, 2026-11-26) ─────────
+FISH_K = np.array([[340.0, 0.0, 641.0], [0.0, 339.0, 362.0], [0.0, 0.0, 1.0]])
+FISH_D = np.array([0.06, -0.015, 0.004, -0.001])
+FISH_SPOTS = [pose(x, y, z, tx, ty, sp) for x, y, z, tx, ty, sp in [
+    (0.0, 0.0, 0.25, 0, 0, 0), (-0.20, -0.10, 0.22, 20, 0, 0), (0.20, -0.10, 0.22, 0, 20, 0), (-0.22, 0.10, 0.25, -20, 0, 10), (0.22, 0.10, 0.25, 0, -20, -10),
+    (0.0, -0.15, 0.20, 25, 10, 0), (0.0, 0.15, 0.20, -25, -10, 0), (-0.30, 0.0, 0.25, 10, 25, 20), (0.30, 0.0, 0.25, -10, -25, -20), (0.0, 0.0, 0.18, 30, 0, 30),
+    (-0.12, 0.06, 0.20, 0, 30, -20), (0.12, -0.06, 0.20, 0, -30, 20), (0.08, 0.14, 0.24, 18, 18, 0), (-0.08, -0.14, 0.24, -18, -18, 0), (0.0, 0.0, 0.32, 0, 0, 45)]]
+
+
+def fisheye_corners(rvec, tvec):
+    points = hand_eye.board_points(INNER, SQUARE).reshape(-1, 1, 3).astype(np.float64)
+    seen, _ = cv2.fisheye.projectPoints(points, np.asarray(rvec, dtype=np.float64).reshape(1, 1, 3), np.asarray(tvec, dtype=np.float64).reshape(1, 1, 3), FISH_K, FISH_D)
+    return seen.reshape(-1, 2)
+
+
+def plain_shots():
+    points = hand_eye.board_points(INNER, SQUARE)
+    shots = []
+    for rvec, tvec in SPOTS:
+        seen, _ = cv2.projectPoints(points, np.asarray(rvec, dtype=np.float64), np.asarray(tvec, dtype=np.float64), K, DIST)
+        shots.append((seen.reshape(-1, 2), None, None, points))
+    return shots
+
+
+def test_a_fisheye_lens_is_measured_with_the_fisheye_model_and_the_board_measured_through_it():
+    rng = np.random.default_rng(7)
+    points = hand_eye.board_points(INNER, SQUARE)
+    shots = [(fisheye_corners(*spot) + rng.normal(0.0, 0.15, (INNER[0] * INNER[1], 2)), None, None, points) for spot in FISH_SPOTS]
+    lens = hand_eye.measure_lens(shots, SIZE)
+    assert lens["model"] == "equidistant" and lens["rms_px"] < 0.5, {k: v for k, v in lens.items() if k not in ("matrix", "dist")}
+    assert lens["fx"] == pytest.approx(340.0, rel=0.03) and lens["other_model"]["model"] == "plumb_bob"
+    assert lens["other_model"]["rms_px"] * hand_eye.FISHEYE_BETTER >= lens["rms_px"]
+    # the board's pose through the measured fisheye: within a few millimetres of where it is
+    rvec, tvec = FISH_SPOTS[3]
+    ideal = hand_eye.ideal_corners(fisheye_corners(rvec, tvec), lens["matrix"], lens["dist"], lens["model"])
+    found, error = hand_eye.board_pose(ideal, points, lens["matrix"], None)
+    assert np.linalg.norm(found[:3, 3] - np.asarray(tvec)) < 0.004 and error < 1.0, (found[:3, 3], tvec, error)
+    # an ordinary lens keeps the ordinary model
+    plain = hand_eye.measure_lens(plain_shots(), SIZE)
+    assert plain["model"] == "plumb_bob", plain["other_model"]
+
+
+def test_a_saved_fisheye_lens_is_reported_as_one():
+    from tulipulation import generator
+
+    lens = {"width": 1280, "height": 720, "fx": 340.0, "fy": 339.0, "cx": 641.0, "cy": 362.0, "distortion": list(FISH_D), "model": "equidistant", "rms_px": 0.3}
+    info = generator.lens_info(lens, "wrist/camera_optical")
+    assert info.distortion_model == "equidistant" and list(info.D) == list(FISH_D) and generator.lens_usable({"lens": lens})

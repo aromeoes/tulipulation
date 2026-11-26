@@ -70,13 +70,29 @@
   function boardTest(look, worldFromBoard) {
     var K = look.intrinsics, outline = (look.outline || []).map(function (c) { return new T.Vector3().fromArray(c).applyMatrix4(worldFromBoard); }), q = new T.Vector3();
     var mx = K.width * 0.07, my = K.height * 0.07;
+    // a measured fisheye bends the corners towards the middle (OpenCV's equidistant model); a pinhole would put them
+    // too far out and turn good views down
+    var fish = look.lens_model === 'equidistant' && look.lens_distortion ? look.lens_distortion : null;
+    // the parts of the picture the whole board was seen in during the lens step: the gripper hides the others
+    var usable = null, grid = look.grid || [6, 4];
+    if (look.usable_cells && look.usable_cells.length) { usable = {}; look.usable_cells.forEach(function (c) { usable[c[0] + ',' + c[1]] = true; }); }
+    function project(p) {
+      var a = p.x / p.z, b = p.y / p.z;
+      if (fish) {
+        var r = Math.hypot(a, b), th = Math.atan(r), t2 = th * th;
+        var thd = th * (1 + fish[0] * t2 + fish[1] * t2 * t2 + fish[2] * t2 * t2 * t2 + fish[3] * t2 * t2 * t2 * t2), s = r > 1e-9 ? thd / r : 1;
+        a *= s; b *= s;
+      }
+      return [K.fx * a + K.cx, K.fy * b + K.cy];
+    }
     return {
       corners: outline,
       inside: function (cameraFromWorld) {
         for (var n = 0; n < outline.length; n++) {
           q.copy(outline[n]).applyMatrix4(cameraFromWorld); if (q.z < 0.05) return false;
-          var u = K.fx * q.x / q.z + K.cx, v = K.fy * q.y / q.z + K.cy;
+          var uv = project(q), u = uv[0], v = uv[1];
           if (u < mx || u > K.width - mx || v < my || v > K.height - my) return false;
+          if (usable && !usable[Math.min(grid[0] - 1, Math.floor(u / K.width * grid[0])) + ',' + Math.min(grid[1] - 1, Math.floor(v / K.height * grid[1]))]) return false;
         }
         return true;
       },

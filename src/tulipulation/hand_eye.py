@@ -49,25 +49,65 @@ LENS_MIN_SAMPLES = 10
 PASS_LENS_PX = 1.0
 
 
-def measure_lens(views: list, size: tuple[int, int], guess: np.ndarray) -> dict[str, Any]:
+#: a fisheye fit is taken over the ordinary one when its corners land at most this share as far (RMS)
+FISHEYE_BETTER = 0.85
+
+
+def measure_lens(views: list, size: tuple[int, int], guess: np.ndarray | None = None) -> dict[str, Any]:
     """The camera's lens from chessboard views: each view is (corners seen, camera matrix, distortion, the board's
-    corners in its own frame). OpenCV's calibrateCamera from `guess` (the camera matrix the camera reported), with the
-    plumb-bob model's k1, k2, p1, p2 (k3 fixed at 0: a few flat views cannot tell it from k1 and k2)."""
+    corners in its own frame). Two models are fitted and the one the corners fit clearly better is kept:
+    - "plumb_bob": OpenCV's calibrateCamera, k1, k2, p1, p2 (k3 fixed at 0: a few flat views cannot tell it apart);
+    - "equidistant": OpenCV's fisheye model, k1 to k4, for a lens that sees about half the world (the OpenYAM's own
+      wrist camera: barrel-shaped picture, black corners, measured on 2026-11-26).
+    Both start from OpenCV's own estimate, not the reported lens (DimOS's 60 degree guess is far off for a fisheye)."""
     import cv2
 
-    objects = [np.asarray(view[3], dtype=np.float32).reshape(-1, 3) for view in views]
-    corners = [np.asarray(view[0], dtype=np.float32).reshape(-1, 1, 2) for view in views]
-    # OpenCV's own start (from the views' homographies), not the reported lens: DimOS's 60 degree guess can be off by
-    # a factor of two (the owner's USB camera on 2026-11-26), and a start that far off can end in a wrong minimum
     del guess
-    rms, matrix, dist, _, _ = cv2.calibrateCamera(objects, corners, size, None, None, flags=cv2.CALIB_FIX_K3)
-    matrix, dist = np.asarray(matrix, dtype=np.float64), np.asarray(dist, dtype=np.float64).reshape(-1)
+    objects = [np.asarray(view[3], dtype=np.float64).reshape(-1, 3) for view in views]
+    corners = [np.asarray(view[0], dtype=np.float64).reshape(-1, 2) for view in views]
+    rms, matrix, dist, _, _ = cv2.calibrateCamera([o.astype(np.float32) for o in objects], [c.astype(np.float32).reshape(-1, 1, 2) for c in corners], size, None, None, flags=cv2.CALIB_FIX_K3)
+    best = {"model": "plumb_bob", "rms": float(rms), "matrix": np.asarray(matrix, dtype=np.float64), "dist": np.asarray(dist, dtype=np.float64).reshape(-1)[:5]}
+    # OpenCV's fisheye fit needs a start: without one its first step fails (`InitExtrinsics`, OpenCV 4.13). A few
+    # focal lengths (a half-world lens across the width, across the height, the ordinary fit's) and the best kept.
+    width, height = size
+    fisheye = None
+    for focal in (width / np.pi, height / 2.0, float(best["matrix"][0, 0])):
+        start = np.array([[focal, 0.0, width / 2.0], [0.0, focal, height / 2.0], [0.0, 0.0, 1.0]])
+        try:
+            frms, fmatrix, fdist, _, _ = cv2.fisheye.calibrate(
+                [o.reshape(-1, 1, 3) for o in objects], [c.reshape(-1, 1, 2) for c in corners], size, start, np.zeros((4, 1)),
+                flags=cv2.fisheye.CALIB_USE_INTRINSIC_GUESS | cv2.fisheye.CALIB_RECOMPUTE_EXTRINSIC | cv2.fisheye.CALIB_FIX_SKEW,
+                criteria=(cv2.TERM_CRITERIA_COUNT + cv2.TERM_CRITERIA_EPS, 100, 1e-7),
+            )
+        except cv2.error:
+            continue
+        if np.isfinite(frms) and (fisheye is None or frms < fisheye["rms"]):
+            fisheye = {"model": "equidistant", "rms": float(frms), "matrix": np.asarray(fmatrix, dtype=np.float64), "dist": np.asarray(fdist, dtype=np.float64).reshape(-1)[:4]}
+    other = None
+    if fisheye is not None and fisheye["rms"] <= best["rms"] * FISHEYE_BETTER:
+        best, other = fisheye, best
+    else:
+        other = fisheye
+    matrix, dist = best["matrix"], best["dist"]
     return {
-        "width": int(size[0]), "height": int(size[1]), "rms_px": round(float(rms), 3),
+        "width": int(size[0]), "height": int(size[1]), "rms_px": round(best["rms"], 3),
         "fx": round(float(matrix[0, 0]), 3), "fy": round(float(matrix[1, 1]), 3), "cx": round(float(matrix[0, 2]), 3), "cy": round(float(matrix[1, 2]), 3),
-        "distortion": [round(float(v), 6) for v in dist[:5]], "model": "plumb_bob",
+        "distortion": [round(float(v), 6) for v in dist], "model": best["model"],
+        "other_model": None if other is None else {"model": other["model"], "rms_px": round(other["rms"], 3)},
         "matrix": matrix, "dist": dist,
     }
+
+
+def ideal_corners(corners: np.ndarray, matrix: np.ndarray, dist: np.ndarray | None, model: str) -> np.ndarray:
+    """A fisheye lens's corners where an ideal camera with the same focal length and centre would see them (no
+    distortion): from then on the board's pose, the hand-eye solve and the checks in pixels work as for any lens.
+    Other lenses' corners are returned as they are."""
+    import cv2
+
+    points = np.asarray(corners, dtype=np.float64).reshape(-1, 1, 2)
+    if model != "equidistant":
+        return points.reshape(-1, 2)
+    return cv2.fisheye.undistortPoints(points, matrix, np.asarray(dist, dtype=np.float64).reshape(4, 1), P=matrix).reshape(-1, 2)
 
 
 def on_the_table(world_T_camera: np.ndarray, camera_T_target: np.ndarray, centre: np.ndarray, table_z: float) -> float | None:
@@ -97,8 +137,11 @@ def solve_with_lens(samples: list[tuple[np.ndarray, np.ndarray]], views: list, s
                 "why": f"Only {len(samples)} views were usable; measuring this camera's lens needs at least {LENS_MIN_SAMPLES}."}
     lens = measure_lens(views, size, views[0][1])
     matrix, dist = lens.pop("matrix"), lens.pop("dist")
-    again = [(hand, board_pose(np.asarray(view[0], dtype=np.float64), np.asarray(view[3], dtype=np.float64), matrix, dist)[0]) for (hand, _), view in zip(samples, views)]
-    result = solve(again, [(view[0], matrix, dist, view[3]) for view in views], arm, hand_frame)
+    # a fisheye's corners as an ideal camera sees them (no distortion after that), any other lens's as they are
+    seen = [ideal_corners(view[0], matrix, dist, lens["model"]) for view in views]
+    plain = None if lens["model"] == "equidistant" else dist
+    again = [(hand, board_pose(corners, np.asarray(view[3], dtype=np.float64), matrix, plain)[0]) for (hand, _), corners, view in zip(samples, seen, views)]
+    result = solve(again, [(corners, matrix, plain, view[3]) for corners, view in zip(seen, views)], arm, hand_frame)
     result["lens"] = lens
     if lens["rms_px"] > PASS_LENS_PX:
         result["pass"], result["why"] = False, f"The measured lens leaves the board's corners {lens['rms_px']:.1f} px from where they were seen (more than {PASS_LENS_PX:.0f}): the board moved, is not flat, or the picture was blurred."
@@ -492,14 +535,17 @@ class HandEyeCalibration(Module):
         matrix = np.asarray(camera_matrix, dtype=np.float64)
         dist = None if dist_coeffs is None else np.asarray(dist_coeffs, dtype=np.float64)
         measured = self._lens.get(camera)
+        model = "plumb_bob"
         if measured is not None:   # the lens step measured it in this run: every look uses that, not the reported one
-            matrix, dist = measured["matrix"], measured["dist"]
+            matrix, dist, model = measured["matrix"], measured["dist"], measured.get("model", "plumb_bob")
         gray = image.to_grayscale().as_numpy()
         self._last_size = (int(gray.shape[1]), int(gray.shape[0]))
         self._last_matrix = matrix
         if target["type"] == "chessboard":
             seen = find_board(gray, tuple(target["inner"]))
             points = board_points(tuple(target["inner"]), target["square_m"])
+            if model == "equidistant":   # a fisheye: the corners as an ideal camera sees them, and no distortion after that
+                seen, dist = ideal_corners(seen, matrix, dist, model), None
             pose, error = board_pose(seen, points, matrix, dist)
             # with a lens still to be measured the reported one cannot judge a view: the lens's own fit decides later
             if error > VIEW_REPROJECTION_PX and not (self.config.estimate_lens and measured is None):
@@ -564,6 +610,12 @@ class HandEyeCalibration(Module):
             "measures_lens": bool(self.config.estimate_lens and not measured),
             # the lens step measured the lens in this run: the page plans its round in two stages (small moves first)
             "lens_measured": bool(measured),
+            # with it, how the page predicts where the board's corners land (a fisheye bends them), and the parts of the
+            # picture the whole board was seen in during the lens step (not those the gripper hides): views keep to them
+            "lens_model": self._lens[int(camera)].get("model", "plumb_bob") if measured else None,
+            "lens_distortion": [float(v) for v in self._lens[int(camera)]["dist"]] if measured else None,
+            "usable_cells": sorted([list(cell) for cell in covered_cells([shot[0] for shot in self._lens_shots.get(int(camera), [])], self._lens_size.get(int(camera)) or (width, height))]) if measured else None,
+            "grid": list(LENS_GRID),
             # with a lens to measure: how much nearer the table put the board than the guessed lens did (None: not
             # corrected, the camera's place in the world was not known at the picture's time)
             "lens_scale": None if scale is None else round(float(scale), 4),
@@ -709,8 +761,9 @@ class HandEyeCalibration(Module):
             return {"ok": True, "pass": False, "lens": lens, "coverage": coverage,
                     "why": f"The lens leaves the board's corners {lens['rms_px']:.1f} px from where they were seen (more than {PASS_LENS_PX:.0f}): a shot was blurred or the board bent. Start over, and hold the board flat and still."}
         with self._lock:
-            self._lens[camera] = {"public": lens, "matrix": matrix, "dist": dist}
-        return {"ok": True, "pass": True, "lens": lens, "coverage": coverage, "why": f"Lens measured from {len(shots)} shots: the corners land within {lens['rms_px']:.2f} px."}
+            self._lens[camera] = {"public": lens, "matrix": matrix, "dist": dist, "model": lens["model"]}
+        kind = "a fisheye lens" if lens["model"] == "equidistant" else "an ordinary lens"
+        return {"ok": True, "pass": True, "lens": lens, "coverage": coverage, "why": f"Lens measured from {len(shots)} shots ({kind}): the corners land within {lens['rms_px']:.2f} px."}
 
     @rpc
     def lens_reset(self, camera: int = 0) -> dict[str, Any]:
@@ -730,11 +783,13 @@ class HandEyeCalibration(Module):
             return {"ok": False, "why": "No camera info yet"}
         camera_matrix, dist_coeffs = camera_info_to_cv_matrices(info)
         matrix = np.asarray(camera_matrix, dtype=np.float64)
+        model = "equidistant" if str(info.distortion_model or "").lower() in ("equidistant", "fisheye", "kannala_brandt") else "plumb_bob"
         dist = np.zeros(5) if dist_coeffs is None else np.asarray(dist_coeffs, dtype=np.float64).reshape(-1)
+        dist = dist[:4] if model == "equidistant" else dist[:5]
         lens = {"width": int(info.width), "height": int(info.height), "rms_px": None, "fx": round(float(matrix[0, 0]), 3), "fy": round(float(matrix[1, 1]), 3),
-                "cx": round(float(matrix[0, 2]), 3), "cy": round(float(matrix[1, 2]), 3), "distortion": [round(float(v), 6) for v in dist[:5]], "model": "plumb_bob", "saved": True}
+                "cx": round(float(matrix[0, 2]), 3), "cy": round(float(matrix[1, 2]), 3), "distortion": [round(float(v), 6) for v in dist], "model": model, "saved": True}
         with self._lock:
-            self._lens[camera] = {"public": lens, "matrix": matrix, "dist": dist}
+            self._lens[camera] = {"public": lens, "matrix": matrix, "dist": dist, "model": model}
         return {"ok": True, "pass": True, "lens": lens, "why": "Using the lens saved with the project."}
 
     @rpc

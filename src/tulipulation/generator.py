@@ -127,12 +127,13 @@ def lens_usable(known: dict[str, Any] | None) -> bool:
 
 
 def lens_info(lens: dict[str, Any], frame_id: str) -> Any:
-    """DimOS's CameraInfo for a measured lens (plumb bob, no rectification)."""
+    """DimOS's CameraInfo for a measured lens, no rectification: its model ("plumb_bob", or "equidistant" for a fisheye
+    such as the OpenYAM's own wrist camera) and coefficients as the calibration measured them."""
     from dimos.msgs.sensor_msgs.CameraInfo import CameraInfo
 
     fx, fy, cx, cy = (float(lens[k]) for k in ("fx", "fy", "cx", "cy"))
     return CameraInfo(
-        height=int(lens["height"]), width=int(lens["width"]), distortion_model="plumb_bob", D=[float(v) for v in lens["distortion"]],
+        height=int(lens["height"]), width=int(lens["width"]), distortion_model=str(lens.get("model") or "plumb_bob"), D=[float(v) for v in lens["distortion"]],
         K=[fx, 0.0, cx, 0.0, fy, cy, 0.0, 0.0, 1.0], R=[1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0], P=[fx, 0.0, cx, 0.0, 0.0, fy, cy, 0.0, 0.0, 0.0, 1.0, 0.0],
         frame_id=frame_id,
     )
