@@ -144,6 +144,8 @@ def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
     if asked["connection"] not in ("mock", REAL_CONNECTIONS[arm_id]):
         raise ValueError(f"the {arm_id} is not driven through the {asked['connection']!r} connection")
     arm = arms.spec(arm_id, real=True)
+    # the planner's model: the arm's own, or one that tolerates the real arm resting on its stops (arms.ArmSpec)
+    planner_model = arm.planner_model or arm.model
     tasks = [
         TaskConfig(
             name=EEF_TWIST_TASK_NAME,
@@ -195,7 +197,7 @@ def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
         PlannerDoor.blueprint(
             instance_name="ManipulationModule",
             gripper_tasks={"manipulator": arm.gripper_task.name},
-            model=arm.model,
+            model=planner_model,
             planning_timeout=10.0,
             visualization={"backend": "none"},
             world_frame="world",
@@ -252,7 +254,7 @@ def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
             parts += [
                 GraspPreview.blueprint(),
                 SceneFacts.blueprint(),
-                PickAndPlaceModule.blueprint(planning_frame="world", robot=arm.model),
+                PickAndPlaceModule.blueprint(planning_frame="world", robot=planner_model),
                 StandingGrasp.blueprint(instance_name="HeuristicGraspModule", project_api=_project_api(project), **arm.grasp_aim),
                 _taught_grasps(project),
                 _scene_registration(

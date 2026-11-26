@@ -94,6 +94,40 @@ def test_the_planner_accepts_the_real_home_and_still_guards_the_wrist_against_th
     assert not free([0.0, 0.0, 0.02, -0.14, 0.0, 0.0])
 
 
+def test_the_real_planner_plans_from_the_arm_at_rest_on_its_stops():
+    """The planner refuses a start outside its limits ("Invalid start configuration requested, cannot plan!", seen on
+    the mock connection on 2026-11-26): the arm at rest reads joint 2 just below 0, and the jaw's closed and open ends
+    come through the joint state's float32 just past the URDF's. The planner's model tolerates both; the coordinator's
+    keeps the URDF's limits."""
+    import numpy as np
+    from dimos.manipulation.manipulation_module import ManipulationModuleConfig
+    from dimos.manipulation.planning.factory import create_planning_specs, create_world
+
+    spec = arms.spec("openyam", real=True)
+    assert spec.planner_model is not None and arms.spec("openyam").planner_model is None and arms.spec("b601", real=True).planner_model is None
+    exact = {j.name: (j.lower, j.upper) for j in spec.model.model.load().joints}
+    assert exact["arm/yam_joint2"][0] == 0.0 and exact["arm/joint7"] == pytest.approx((0.01081, 0.0594641))
+
+    def scene_for(model):
+        config = ManipulationModuleConfig(model=model, planning_timeout=10.0, visualization={"backend": "none"}, world_frame="world", trajectory_parametrization={"backend": "simple_trapezoid"})
+        world = create_world(backend=config.world_backend, visualization=config.visualization)
+        specs = create_planning_specs(world=world, world_backend=config.world_backend, planner=config.planner, kinematics=config.kinematics, trajectory_parametrization=config.trajectory_parametrization)
+        specs.world_monitor.load_model(config.model)
+        specs.world_monitor.finalize(None, operator=None)
+        context = specs.world_monitor.world.scratch_context()
+        return specs.world_monitor.world, context
+
+    rest = [-0.123, -0.007, 0.006, 0.015, -0.011, 0.091]
+    closed, opened = float(np.float32(0.0594641)), float(np.float32(0.01081))
+    starts = {"at rest, jaw closed": rest + [closed], "at rest, jaw open": rest + [opened], "DimOS's home, jaw closed": [0.0, 1.047, 1.047, 0.0, 0.0, 0.0, closed]}
+    for model, accepts in ((spec.planner_model, True), (spec.model, False)):
+        world, context = scene_for(model)
+        with context as ctx:
+            scene = world._query_context(ctx).getScene()
+            verdicts = {label: bool(scene.isValidConfiguration(np.array(q, dtype=float))) for label, q in starts.items()}
+        assert all(v == accepts for v in verdicts.values()), (accepts, verdicts)
+
+
 def _fake_sys(root: Path, interface: str, usb: str) -> Path:
     """A sysfs with one USB device and its SocketCAN interface, as the kernel's gs_usb driver lays it out."""
     device = root / "devices/pci0000:80/0000:80:14.0/usb3/3-6"

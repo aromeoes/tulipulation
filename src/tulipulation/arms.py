@@ -41,6 +41,9 @@ class ArmSpec:
     #: This is the default until the arm's own limit is measured (tests/manual/gripper_open_limit.py stores it with
     #: the project as `gripper_open_cap`, and that wins).
     real_open_cap: float = 1.0
+    #: The planner's model when it must differ from `model` (which the coordinator and the jog use): the real OpenYAM's
+    #: tolerates the arm resting on its stops (`_openyam`). None: `model`.
+    planner_model: Any = None
 
 
 def _b601(real: bool = False) -> ArmSpec:
@@ -157,6 +160,11 @@ OPENYAM_AIM = {"pad_behind_tcp": 0.005, "fingertip_reach": 0.021, "palm_behind_t
 OPENYAM_HAND_EXCLUSIONS = [("hand", "hand_right_finger"), ("hand", "hand_left_finger"), ("hand_right_finger", "hand_left_finger")]
 #: The real OpenYAM's Home: how far (rad) joint 3 stays above its stop (`_openyam` says why).
 REAL_OPENYAM_ELBOW_LIFT = 0.02
+#: How far past its URDF range the real OpenYAM's planner accepts a reading: joints 2 and 3 at rest on their stops
+#: (rad; the owner's arm read joint 2 at -0.007 on 2026-11-26), and the jaw at either end of its travel (m; the
+#: connection's closed and open ends, after the joint state's float32, fall just outside the URDF's limits).
+REAL_OPENYAM_STOP_TOLERANCE = 0.015
+REAL_OPENYAM_JAW_TOLERANCE = 0.002
 
 
 def _openyam(real: bool = False) -> ArmSpec:
@@ -197,8 +205,21 @@ def _openyam(real: bool = False) -> ArmSpec:
             "collision_exclusion_pairs": list(OPENYAM_HAND_EXCLUSIONS),
         }
     )
+    planner_model = None
+    if real:
+        # The planner refuses to plan from a start outside its limits ("Invalid start configuration"), and the real arm
+        # rests just past them: joints 2 and 3 on their stops, the jaw at the end of its travel. Only the planner gets
+        # the tolerance; the coordinator and the jog keep the URDF's limits. DimOS's trajectory task does not clamp, so
+        # a plan may end up to the tolerance past a stop: pressing on it with at most kp * 0.015 = 1.2 N m.
+        urdf = {j.name.split("/")[-1]: (j.lower, j.upper) for j in model.model.load().joints if j.lower is not None}
+        tolerant = model.model
+        for joint in ("yam_joint2", "yam_joint3"):
+            tolerant = tolerant.with_joint_position_limits(joint, lower=urdf[joint][0] - REAL_OPENYAM_STOP_TOLERANCE, upper=urdf[joint][1])
+        tolerant = tolerant.with_joint_position_limits("joint7", lower=urdf["joint7"][0] - REAL_OPENYAM_JAW_TOLERANCE, upper=urdf["joint7"][1] + REAL_OPENYAM_JAW_TOLERANCE)
+        planner_model = model.model_copy(update={"model": tolerant})
     return ArmSpec(
         arm="openyam",
+        planner_model=planner_model,
         model=model,
         arm_joints=list(model.joint_names),
         gripper_joint=OPENYAM_GRIPPER_JOINT,
