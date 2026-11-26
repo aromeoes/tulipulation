@@ -354,7 +354,7 @@
      still; the person moves the board under the camera. Each look that finds the whole board held still in a new
      spot is a shot (lens_view); at `wanted` shots the lens is measured by itself, or with Measure the lens from the
      least needed. Then step 2, the round of the arm, measures where the camera sits on the hand. */
-  var lens = { on: false, camera: 0, timer: 0, busy: false, solving: false, least: 10, wanted: 15 };
+  var lens = { on: false, camera: 0, timer: 0, busy: false, solving: false, least: 10, wanted: 15, shots: 0, armRun: 0, arming: false, thenRound: false };
   var LENS_SAY = {
     none: 'No whole board in the picture: all of its corners must be seen, clear of the gripper.',
     moving: 'Board seen: hold it still.',
@@ -362,7 +362,62 @@
     'seen before': 'This spot is taken already: move the board somewhere new (the corners and edges of the picture too), or tilt it.',
   };
   function lensSay(text, kind) { var e = $('calib-lens-state'); e.textContent = text || ''; e.dataset.state = kind || ''; }
+  /* Who moves for the lens shots: the arm, turning the camera around the board lying on the table (the default: no
+     hands needed), or the person, moving the board under the still camera. Kept in this browser. */
+  var WHO_KEY = 'tulipulation.calibration.lens-who';
+  try { var who = window.localStorage.getItem(WHO_KEY); if (who === 'arm' || who === 'hand') $('calib-lens-who').value = who; } catch (e) { /* no storage: the arm */ }
+  function byArm() { return $('calib-lens-who').value !== 'hand'; }
+  function lensMode() {
+    var arm = byArm(), going = !!lens.armRun && lens.arming;
+    $('calib-lens-say').textContent = arm
+      ? 'Step 1 of 2, the lens. Lay the chessboard flat on the table where the camera sees all of it (Planner, Calibration start). The arm then turns the camera around it in small moves, and every look that sees the whole board held still in a new place is a shot. Keep clear of the arm; the E-STOP in the top bar stays in reach.'
+      : 'Step 1 of 2, the lens. The arm stays still. Hold the chessboard under the camera, flat and still, until it counts a shot; then move it to a new spot or tilt it. Cover the whole picture, its corners and edges too, and keep the board clear of the gripper.';
+    $('calib-lens-arm').hidden = !arm || going; $('calib-lens-stop').hidden = !going; $('calib-lens-who').disabled = going;
+  }
+  $('calib-lens-who').addEventListener('change', function () { try { window.localStorage.setItem(WHO_KEY, $('calib-lens-who').value); } catch (e) { /* not kept */ } lensMode(); });
+  /* The arm's moves for the lens shots, around where the board is seen: the wrist (joints 4 to 6) and the base (joint 1),
+     small first, so the board crosses the picture and turns in it. The shoulder and elbow stay. Each move goes through
+     DimOS's planner; one it refuses, or after which the board is not seen whole, is passed over. */
+  var LENS_ARM_MOVES = [
+    [0, 0, 0, 0.18, 0, 0], [0, 0, 0, -0.18, 0, 0], [0, 0, 0, 0, 0.25, 0], [0, 0, 0, 0, -0.25, 0],
+    [0, 0, 0, 0.18, 0.25, 0.6], [0, 0, 0, 0.18, -0.25, -0.6], [0, 0, 0, -0.18, 0.25, -0.6], [0, 0, 0, -0.18, -0.25, 0.6],
+    [0, 0, 0, 0.35, 0, 0.3], [0, 0, 0, -0.35, 0, -0.3], [0, 0, 0, 0, 0.45, 0.3], [0, 0, 0, 0, -0.45, -0.3],
+    [0.2, 0, 0, 0.18, 0, 0], [-0.2, 0, 0, 0.18, 0, 0], [0.2, 0, 0, -0.18, 0.3, 0], [-0.2, 0, 0, -0.18, -0.3, 0],
+    [0, 0, 0, 0.35, 0.35, 0.8], [0, 0, 0, 0.35, -0.35, -0.8], [0, 0, 0, -0.35, 0.35, -0.8], [0, 0, 0, -0.35, -0.35, 0.8],
+    [0, 0, 0, 0, 0, 1.0], [0, 0, 0, 0, 0, -1.0], [0.3, 0, 0, 0, 0.4, 0], [-0.3, 0, 0, 0, -0.4, 0],
+  ];
+  function lensArm() {
+    if (!lens.on || lens.arming || C.blocked()) return;
+    var mine = ++lens.armRun; lens.arming = true; lensMode();
+    rpc('planner', 'door_status').then(function (st) {
+      var start = st.joints.position.slice(), k = 0;
+      lensSay('The arm turns the camera around the board, one small move at a time…');
+      function settleShot(before) {   // the live looks take the shot once the arm has stopped: wait for it a moment
+        var t0 = performance.now();
+        return (function wait() { return C.wait(250).then(function () { return lens.shots > before || performance.now() - t0 > 2600 ? null : wait(); }); })();
+      }
+      function next() {
+        if (mine !== lens.armRun || !lens.on) return null;
+        if (C.blocked()) { lensSay('Held by the E-STOP: the arm stays where it is.', 'bad'); return done(false); }
+        if (lens.shots >= lens.wanted || k >= LENS_ARM_MOVES.length) return back();
+        var d = LENS_ARM_MOVES[k++], q = start.map(function (v, j) { return v + (d[j] || 0); }), before = lens.shots;
+        return moveTo(q).then(function (ok) { if (mine !== lens.armRun) return null; return ok ? C.wait(400).then(function () { return settleShot(before); }).then(next) : next(); });
+      }
+      function back() { lensSay('Back to where the arm started…'); return moveTo(start).then(function () { return done(true); }); }
+      function done(finished) {
+        if (mine !== lens.armRun) return;
+        lens.arming = false; lensMode();
+        if (!finished) return;
+        if (lens.shots >= lens.least) { lens.thenRound = automatic(); lensSolve(); }
+        else lensSay('Only ' + lens.shots + ' shots: the board left the picture too often. Put it where the camera sees all of it from nearer, and let the arm try again (or move it by hand).', 'bad');
+      }
+      return next();
+    }).catch(function (e) { if (mine !== lens.armRun) return; lens.arming = false; lensMode(); lensSay('The arm could not go on: ' + e.message, 'bad'); });
+  }
+  $('calib-lens-arm').addEventListener('click', lensArm);
+  $('calib-lens-stop').addEventListener('click', function () { lens.armRun++; lens.arming = false; rpc('planner', 'door_cancel').catch(function () {}); lensMode(); lensSay('Stopped. The arm stays where it is.'); });
   function lensShow(v) {
+    lens.shots = v.shots;
     $('calib-lens-count').textContent = 'Shots ' + v.shots + ' of ' + lens.wanted;
     $('calib-lens-cover').textContent = 'Covered ' + Math.round((v.coverage || 0) * 100) + ' %';
     lensSay(LENS_SAY[v.took ? 'shot' : v.state], v.took ? 'shot' : '');
@@ -375,10 +430,14 @@
     $('calib-say').textContent = 'Two steps: first the lens, with the arm still and the board in your hands; then the camera\'s place on the hand, with the board on the table and the arm moving.';
     $('calib-lens').hidden = false; $('calib-go').hidden = true; $('calib-lens-pic').removeAttribute('src');
     $('calib-lens-saved').hidden = !(c.calibration_real && c.calibration_real.lens);
+    lens.arming = false; lens.thenRound = false; lensMode();
     lensShow({ shots: status.shots || 0, coverage: 0, state: 'none' });
     lensTick();
   }
-  function lensStop() { lens.on = false; clearTimeout(lens.timer); $('calib-lens').hidden = true; }
+  function lensStop() {
+    if (lens.arming) rpc('planner', 'door_cancel').catch(function () {});   // an arm round in progress stops where it is
+    lens.on = false; lens.armRun++; lens.arming = false; clearTimeout(lens.timer); $('calib-lens').hidden = true;
+  }
   function lensTick() {
     clearTimeout(lens.timer);
     if (!lens.on || $('calib').hidden) return;
@@ -407,6 +466,8 @@
     $('calib-say').textContent = 'Step 2 of 2, the camera on the hand: lay the board flat on the table, move the arm so the whole board is in the picture (Planner, Calibration start), and press First look. The arm then goes through its views in two stages.';
     line('Step 1 done: ' + r.why + (r.lens && r.lens.fx ? ' Focal length ' + Math.round(r.lens.fx) + ' px.' : ''));
     realButtons();
+    // the arm took the shots with the board on the table, in the automatic way: step 2 goes on from here by itself
+    if (lens.thenRound && automatic()) { lens.thenRound = false; line('Step 2 starts by itself: the board is where the arm just looked at it.'); setTimeout(function () { if (!$('calib').hidden) start(i); }, 600); return; }
     if (tulip.calibDemo) tulip.calibDemo.show(i);   // what the arm is about to do
   }
   $('calib-lens-go').addEventListener('click', function () { if (lens.on && !lens.solving) lensSolve(); });

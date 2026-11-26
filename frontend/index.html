@@ -1032,11 +1032,12 @@ details.adv .in{display:flex;flex-direction:column;gap:14px;padding-top:12px}
         <!-- what the calibration will do, shown until it starts (calibdemo.js): this project's arm, its camera's cone, the board -->
         <!-- the lens step of a camera whose lens is not known (a USB camera): the arm stays still, the board is moved by hand -->
         <section id="calib-lens" class="calib-lens" hidden aria-label="Measure the camera's lens">
-          <p class="calib-lens-say">Step 1 of 2, the lens. The arm stays still. Hold the chessboard under the camera, flat and still, until it counts a shot; then move it to a new spot or tilt it. Cover the whole picture, its corners and edges too, and keep the board clear of the gripper.</p>
+          <div class="calib-lens-row"><label>Who moves <select id="calib-lens-who" aria-label="Who moves for the lens shots"><option value="arm">The arm moves the camera (board on the table)</option><option value="hand">I move the board by hand</option></select></label></div>
+          <p class="calib-lens-say" id="calib-lens-say"></p>
           <!-- the count and what to do next above the picture: they stay in view while the board is held -->
           <div class="calib-lens-row"><b id="calib-lens-count">Shots 0 of 15</b><span id="calib-lens-cover">Covered 0 %</span><span id="calib-lens-state" class="calib-lens-state"></span></div>
           <img id="calib-lens-pic" class="calib-lens-pic" alt="The camera's picture: the board's corners when it is seen whole, and the parts already covered">
-          <div class="calib-lens-row"><button class="btn pri" id="calib-lens-go" type="button" disabled>Measure the lens</button><button class="btn quiet" id="calib-lens-over" type="button">Start over</button><button class="btn quiet" id="calib-lens-saved" type="button" hidden>Use the saved lens</button></div>
+          <div class="calib-lens-row"><button class="btn pri" id="calib-lens-arm" type="button">Let the arm take the shots</button><button class="btn" id="calib-lens-stop" type="button" hidden>Stop</button><button class="btn" id="calib-lens-go" type="button" disabled>Measure the lens</button><button class="btn quiet" id="calib-lens-over" type="button">Start over</button><button class="btn quiet" id="calib-lens-saved" type="button" hidden>Use the saved lens</button></div>
         </section>
         <figure id="calib-demo" class="calib-demo" hidden>
           <canvas aria-label="The arm looks at the printed chessboard from about ten sides, one picture each; then the lens and the camera's place on the hand are solved" role="img"></canvas>

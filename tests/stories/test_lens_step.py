@@ -199,6 +199,16 @@ def test_the_page_has_the_lens_step_first_and_the_two_stage_round_after_it():
     assert "lensStop();" in done and "tulip.calibDemo.show(i)" in done
     # closing stops the live looks
     assert "$('calib').hidden = true; lensStop();" in page
+    # the arm can take the lens shots itself (the default), turning the camera around the board on the table: only the
+    # wrist and the base move, each move through the planner, back to where it started, then measured, then step 2
+    assert '<option value="arm">The arm moves the camera (board on the table)</option>' in html and html.index('value="arm"') < html.index('value="hand"')
+    assert 'id="calib-lens-arm"' in html and 'id="calib-lens-stop"' in html
+    moves = page[page.index("var LENS_ARM_MOVES = ["): page.index("];", page.index("var LENS_ARM_MOVES = ["))]
+    rows = [r for r in moves.split("[")[2:]]
+    assert len(rows) == 24 and all(r.split(",")[1].strip() == "0" and r.split(",")[2].strip() == "0" for r in rows), "the shoulder and elbow stay"
+    arm = page[page.index("function lensArm() {"): page.index("$('calib-lens-arm').addEventListener")]
+    assert "moveTo(q)" in arm and "moveTo(start)" in arm and "C.blocked()" in arm and "lens.thenRound = automatic(); lensSolve();" in arm
+    assert "if (lens.thenRound && automatic())" in page and "lens.armRun++" in page[page.index("function lensStop() {"):]
     # the round in two stages once the lens is measured
     assert "var twoStage = !!look.lens_measured;" in page and "twoStage ? smallMoves(here)" in page
     assert "if (s.stage === 1) stageTwo(i, mine); else solveReal(i);" in page and "rpc('calibration', 'calibration_estimate', [i])" in page
