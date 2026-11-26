@@ -316,6 +316,9 @@ class ObjectSceneRegistrationModule(StockSceneRegistration):
     @rpc
     def start(self) -> None:
         super().start()
+        # start keeping transforms now: the buffer starts at its first use, and a try's first lookup of the camera's
+        # place then found nothing ("no transform ... yet", seen live with the table depth on 2026-11-26)
+        self.tfbuffer
         if self.config.color_only:
             self.color_image.subscribe(lambda image: setattr(self, "_latest_color", image))
         self._camera.start()
