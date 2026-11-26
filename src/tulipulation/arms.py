@@ -161,8 +161,8 @@ OPENYAM_HAND_EXCLUSIONS = [("hand", "hand_right_finger"), ("hand", "hand_left_fi
 #: The real OpenYAM's Home: how far (rad) joint 3 stays above its stop (`_openyam` says why).
 REAL_OPENYAM_ELBOW_LIFT = 0.02
 #: How far past its URDF range the real OpenYAM's planner accepts a reading: joints 2 and 3 at rest on their stops
-#: (rad; the owner's arm read joint 2 at -0.007 on 2026-11-26), and the jaw at either end of its travel (m; the
-#: connection's closed and open ends, after the joint state's float32, fall just outside the URDF's limits).
+#: (rad; the owner's arm read joint 2 at -0.007 on 2026-11-26), and the jaw past its closed end (m; after the joint
+#: state's float32 it falls just outside the URDF's limit). The planner's jaw range starts at 0 (`_openyam`).
 REAL_OPENYAM_STOP_TOLERANCE = 0.015
 REAL_OPENYAM_JAW_TOLERANCE = 0.002
 
@@ -215,7 +215,9 @@ def _openyam(real: bool = False) -> ArmSpec:
         tolerant = model.model
         for joint in ("yam_joint2", "yam_joint3"):
             tolerant = tolerant.with_joint_position_limits(joint, lower=urdf[joint][0] - REAL_OPENYAM_STOP_TOLERANCE, upper=urdf[joint][1])
-        tolerant = tolerant.with_joint_position_limits("joint7", lower=urdf["joint7"][0] - REAL_OPENYAM_JAW_TOLERANCE, upper=urdf["joint7"][1] + REAL_OPENYAM_JAW_TOLERANCE)
+        # The jaw from 0, as the simulated planner's: the planner's world holds the finger at 0 (the spike's finding),
+        # outside the URDF's 0.0108 m, and refused every plan from that start on the mock connection (2026-11-26).
+        tolerant = tolerant.with_joint_position_limits("joint7", lower=0.0, upper=urdf["joint7"][1] + REAL_OPENYAM_JAW_TOLERANCE)
         planner_model = model.model_copy(update={"model": tolerant})
     return ArmSpec(
         arm="openyam",

@@ -119,7 +119,9 @@ def test_the_real_planner_plans_from_the_arm_at_rest_on_its_stops():
 
     rest = [-0.123, -0.007, 0.006, 0.015, -0.011, 0.091]
     closed, opened = float(np.float32(0.0594641)), float(np.float32(0.01081))
-    starts = {"at rest, jaw closed": rest + [closed], "at rest, jaw open": rest + [opened], "DimOS's home, jaw closed": [0.0, 1.047, 1.047, 0.0, 0.0, 0.0, closed]}
+    # the planner's world holds the finger at 0 when it has no reading for it (the spike's finding; every plan was refused
+    # on the mock connection until the planner's jaw range started at 0)
+    starts = {"at rest, jaw closed": rest + [closed], "at rest, jaw open": rest + [opened], "DimOS's home, jaw closed": [0.0, 1.047, 1.047, 0.0, 0.0, 0.0, closed], "at rest, jaw at 0": rest + [0.0]}
     for model, accepts in ((spec.planner_model, True), (spec.model, False)):
         world, context = scene_for(model)
         with context as ctx:
