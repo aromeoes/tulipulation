@@ -130,7 +130,7 @@ class FakeReach:
         return [self.answer(p) for p in poses]
 
 
-def ranked(answer):
+def ranked(answer, x=0.51, y=-0.03, setup=None):
     from dimos.msgs.geometry_msgs.Pose import Pose
     from dimos.msgs.geometry_msgs.Quaternion import Quaternion
     from dimos.msgs.geometry_msgs.Vector3 import Vector3
@@ -144,9 +144,12 @@ def ranked(answer):
     module.config = sg.StandingGraspConfig(**AIM)
     module._reach = FakeReach(answer)
     module._standing = {}
+    module._objects = None
+    if setup:
+        setup(module)
     stock = GraspCandidateArray(Header(1.0, "world"), [GraspCandidate(Pose(Vector3(0.518, -0.031, 0.052), Quaternion(-0.754, 0.657, 0.0, 0.0)), score=1.0)])
     cloud = o3d.geometry.PointCloud()
-    cloud.points = o3d.utility.Vector3dVector(cup(x=0.51, w=0.08, d=0.10))
+    cloud.points = o3d.utility.Vector3dVector(cup(x=x, y=y, w=0.08, d=0.10))
     out = module._ranked(stock, PointCloud2(cloud, frame_id="world", ts=1.0))
     return out, module
 

@@ -80,7 +80,15 @@ class ReachSpec(Spec, Protocol):
     def door_reach(self, poses: list[dict[str, Any]]) -> list[bool]: ...
 
 
+class SceneObjectsSpec(Spec, Protocol):
+    """The latest scan's objects with their names and places (scene_facts.SceneFacts)."""
+
+    def scene_facts(self) -> list[dict[str, Any]]: ...
+
+
 class StandingGraspConfig(HeuristicGraspModuleConfig):
+    #: the project, as the app's server serves it: its taught grasps (taught_grasp.py) are read at each proposal
+    project_api: str = ""
     #: the gripper's full opening between the finger pads, metres
     opening_m: float = 0.10
     #: offer the angled and side grasps as well as the top-down one
@@ -159,6 +167,28 @@ class StandingGrasp(HeuristicGraspModule):
     config: StandingGraspConfig
     _scene: ObjectSceneRegistrationSpec
     _reach: ReachSpec | None = None
+    _objects: SceneObjectsSpec | None = None
+
+    def _taught(self, points: np.ndarray) -> tuple[str, Any] | None:
+        """The taught grasp of the scanned thing these points belong to, for where it stands now: (thing, Pose)."""
+        if not self.config.project_api or self._objects is None:
+            return None
+        import json
+        import urllib.request
+
+        from tulipulation import taught_grasp
+
+        centre = np.median(points, axis=0)
+        objects = [o for o in self._objects.scene_facts() if np.linalg.norm(np.asarray(o["position"][:2]) - centre[:2]) < 0.05]
+        if not objects:
+            return None
+        seen = min(objects, key=lambda o: float(np.linalg.norm(np.asarray(o["position"][:2]) - centre[:2])))
+        with urllib.request.urlopen(self.config.project_api, timeout=5) as answer:
+            taught = (json.loads(answer.read()).get("taught_grasps") or {}).get(str(seen["name"]).strip().lower())
+        if not taught:
+            return None
+        position, orientation = taught_grasp.grasp_for(taught, seen["position"])
+        return str(seen["name"]).strip().lower(), Pose(Vector3(*position), Quaternion(*orientation))
 
     _standing: dict[str, Any] | None = None
 
@@ -187,6 +217,13 @@ class StandingGrasp(HeuristicGraspModule):
         low, high = (float(v) for v in np.quantile(points[:, 2], [0.02, 0.98]))
         aim = {"pad_behind_tcp": self.config.pad_behind_tcp, "fingertip_reach": self.config.fingertip_reach or 0.0, "palm_behind_tcp": self.config.palm_behind_tcp or 0.0}
         offered = [("top-down", c.pose) for c in stock.candidates] + around(points, low, high, aim, self.config.opening_m)
+        try:
+            taught = self._taught(points)
+        except Exception as error:   # without it, the other grasps still stand
+            taught = None
+            self._standing["taught_why"] = f"{type(error).__name__}: {error}"
+        if taught is not None:
+            offered.insert(0, ("taught", taught[1]))
         reach = None
         if self._reach is not None:
             asked = [as_dict(p) for _, p in offered] + [as_dict(back_off(p, PREGRASP)) for _, p in offered]
@@ -196,6 +233,8 @@ class StandingGrasp(HeuristicGraspModule):
             except Exception as error:
                 self._standing["reach_why"] = f"{type(error).__name__}: {error}"
         self._standing["offered"] = [{"kind": k, "position": as_dict(p)["position"], "reachable": None if reach is None else reach[i]} for i, (k, p) in enumerate(offered)]
+        if taught is not None:
+            self._standing["taught"] = {"thing": taught[0], "reachable": None if reach is None else bool(reach[0])}
         if reach is None:
             kept = offered
         else:

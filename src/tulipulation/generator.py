@@ -70,12 +70,23 @@ def _scene_registration(perception: dict[str, Any], real: bool, knows_pose: bool
     )
 
 
+def _project_api(project: dict[str, Any]) -> str:
+    """The project as the app's server serves it (GET and PUT)."""
+    return project.get("project_api") or f"http://127.0.0.1:5575/apps/tulipulation/api/projects/{project.get('id', 'default')}"
+
+
 def _saved_poses(project: dict[str, Any]) -> Any:
     """The agent's tools for the project's saved poses: they read and write the project through the app's server."""
     from tulipulation.saved_poses import SavedPoses
 
-    api = project.get("project_api") or f"http://127.0.0.1:5575/apps/tulipulation/api/projects/{project.get('id', 'default')}"
-    return SavedPoses.blueprint(project_api=api)
+    return SavedPoses.blueprint(project_api=_project_api(project))
+
+
+def _taught_grasps(project: dict[str, Any]) -> Any:
+    """The agent's tools to teach a grasp from the arm's pose and hear how the last pick used it (taught_grasp.py)."""
+    from tulipulation.taught_grasp import TaughtGrasps
+
+    return TaughtGrasps.blueprint(project_api=_project_api(project))
 
 
 def real_calibration(camera: dict[str, Any], tip_frame: str) -> dict[str, Any] | None:
@@ -201,7 +212,8 @@ def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
                 GraspPreview.blueprint(),
                 SceneFacts.blueprint(),
                 PickAndPlaceModule.blueprint(planning_frame="world", robot=arm.model),
-                StandingGrasp.blueprint(instance_name="HeuristicGraspModule", **arm.grasp_aim),
+                StandingGrasp.blueprint(instance_name="HeuristicGraspModule", project_api=_project_api(project), **arm.grasp_aim),
+                _taught_grasps(project),
                 _scene_registration(
                     seen_with, real=True, knows_pose=True,
                     target_frame="world",
@@ -431,7 +443,9 @@ def build(project: dict[str, Any]) -> Blueprint:
             PickAndPlaceModule.blueprint(planning_frame="world", robot=arm.model),
             # DimOS's stock grasp provider, aimed with the arm's gripper measurements.
             # DimOS's heuristic grasp provider, told what the object stands on (standing_grasp.py says why).
-            StandingGrasp.blueprint(instance_name="HeuristicGraspModule", **arm.grasp_aim),
+            StandingGrasp.blueprint(instance_name="HeuristicGraspModule", project_api=_project_api(project), **arm.grasp_aim),
+            # grasps taught from the arm's pose: the agent's teach_grasp and grasp_report (taught_grasp.py)
+            _taught_grasps(project),
             # DimOS's scene registration, with the project's detector (seeing.py: the default is DimOS's own
             # setting for a simulated grasp bench, dimos/robot/manipulators/xarm/blueprints/grasp.py).
             _scene_registration(

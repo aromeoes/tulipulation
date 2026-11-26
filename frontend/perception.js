@@ -40,10 +40,20 @@
       var r = el('div', 'prw'); r.dataset.word = w; r.dataset.state = say[0]; r.draggable = true; r.tabIndex = 0; r.setAttribute('role', 'listitem');
       r.setAttribute('aria-label', w + ': ' + say[1] + '. ' + (i + 1) + ' of ' + list.length + '. Arrow up and down change the order.');
       var dot = el('i', 'pdot'); dot.setAttribute('aria-hidden', 'true'); r.appendChild(dot);
-      r.appendChild(el('b', '', w));
+      // the name, and under it the grasp taught for it from the arm's pose, when there is one (taught_grasp.py)
+      var taught = C.proj && C.proj.taught_grasps && C.proj.taught_grasps[low(w)], nm = el('span', 'pnm'); nm.appendChild(el('b', '', w));
+      if (taught) { var tl = el('small', 'ptaught', 'taught grasp: ' + Math.round(taught.tilt_deg) + '°, from the ' + (taught.from || 'arm')); tl.title = 'Taught ' + (taught.taught_at ? new Date(taught.taught_at * 1000).toLocaleString() : '') + ': ' + Math.round(taught.tilt_deg) + '° from vertical, ' + Math.abs(Math.round(taught.heading_deg)) + '° ' + (taught.heading_deg > 0 ? 'left' : 'right') + ' of the line from the arm\'s base, roll ' + Math.round(taught.roll_deg) + '°. pick_object tries it first.'; nm.appendChild(tl); }
+      r.appendChild(nm);
       var res = el('span', 'pres', say[1] + (st && !st.error && st.ms != null ? ' · ' + secs(st.ms) : '')); if (st && st.error) res.title = st.error; r.appendChild(res);
       var t = el('button', 'btn pmini', 'Try'); t.type = 'button'; t.dataset.act = 'try'; t.setAttribute('aria-label', 'Try ' + w); t.disabled = busy || !has();
       t.addEventListener('click', function (e) { e.stopPropagation(); tryWords([w]); }); r.appendChild(t);
+      var teachable = !!tulip.mods().teach;
+      if (teachable) {
+        r.classList.add('t6');
+        var g = el('button', 'btn pmini', 'Teach'); g.type = 'button'; g.dataset.act = 'teach'; g.title = 'Teach grasp from the arm\'s pose: put the fingers around the ' + w + ' (jog or Planner), then press. It must be in the latest scan.'; g.setAttribute('aria-label', 'Teach grasp for ' + w + ' from the arm\'s pose');
+        g.disabled = busy || C.blocked();
+        g.addEventListener('click', function (e) { e.stopPropagation(); teach(w, g); }); r.appendChild(g);
+      }
       var x = el('button', 'ib'); x.type = 'button'; x.dataset.act = 'remove'; x.setAttribute('aria-label', 'Remove ' + w + ' from the list'); x.title = 'Remove from the list'; x.innerHTML = '<svg viewBox="0 0 10 10"><path d="M2 2l6 6M8 2l-6 6"/></svg>';
       x.addEventListener('click', function (e) { e.stopPropagation(); save(list.filter(function (_, k) { return k !== i; })); }); r.appendChild(x);
       // its last result is shown again on the picture when the row is pressed
@@ -292,5 +302,14 @@
   }
   tulip.onProject = (tulip.onProject || []).concat([onProject]);
   tulip.onLookFor = (tulip.onLookFor || []).concat([function () { if (C.proj) { onReady(); renderList(); } }]);
-  tulip.perception = { tries: function () { return tries; }, shown: function () { return shown; }, rows: function () { return rows; }, described: function () { return described; }, tryWords: tryWords, describe: describe, askBoth: askBoth, busy: function () { return busy; } };
+  /* Teach a grasp for a thing from the arm's pose now (taught_grasp.TaughtGrasps.teach_now): stored with the project,
+     relative to the thing; pick_object tries it first. */
+  function teach(w, button) {
+    button.disabled = true; button.textContent = 'Teaching…';
+    rpc('teach', 'teach_now', [w]).then(function (made) {
+      if (!made.ok) { C.notify('Teach grasp', made.why); return; }
+      if (C.proj) { C.proj.taught_grasps = C.proj.taught_grasps || {}; C.proj.taught_grasps[made.thing] = made.taught; }
+    }).catch(function (e) { C.notify('Teach grasp', 'It did not run: ' + e.message); }).then(function () { renderList(); });
+  }
+  tulip.perception = { tries: function () { return tries; }, shown: function () { return shown; }, rows: function () { return rows; }, described: function () { return described; }, tryWords: tryWords, describe: describe, askBoth: askBoth, busy: function () { return busy; }, render: renderList };
 })();
