@@ -85,7 +85,7 @@ def _b601(real: bool = False) -> ArmSpec:
         # seeed-arm-web's measurements of the B601 gripper along the approach.
         grasp_aim={"pad_behind_tcp": 0.03, "fingertip_reach": 0.0, "palm_behind_tcp": 0.064},
         robot_type="seeed_b601_dm",
-        real_open_cap=0.9,
+        real_open_cap=1.0,  # 2026-11-26: the owner wants the limit in DimOS's adapter, not in Tulipulation (no cap here)
     )
 
 

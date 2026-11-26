@@ -67,14 +67,14 @@ def caps(blueprint):
     return [entry.kwargs.get("gripper_open_cap", 1.0) for entry in blueprint.blueprints if entry.module.__name__ == "PlannerDoor"]
 
 
-def test_the_cap_is_in_the_real_build_only():
+def test_no_cap_in_tulipulation():
+    """2026-11-26: the owner moved the open limit into DimOS's B601 adapter; Tulipulation caps nothing, real or simulated."""
     generator = pytest.importorskip("tulipulation.generator")
-    from tulipulation import mounts
 
     project = {"arm": "b601", "cameras": [], "features": {"agent": False, "recorder": False}}
-    assert caps(generator.build_real(project, {"connection": "mock"})) == [0.9]
+    assert caps(generator.build_real(project, {"connection": "mock"})) == [1.0]
     measured = {**project, "gripper_open_cap": {"cap": 0.95, "measured_at": 1.0}}
-    assert caps(generator.build_real(measured, {"connection": "mock"})) == [0.95]
+    assert caps(generator.build_real(measured, {"connection": "mock"})) == [1.0]
     for arm in ("b601", "xarm7", "openyam"):
         sim = generator.build({"arm": arm, "cameras": [], "features": {"agent": False, "recorder": False}, "id": "p"})
         assert caps(sim) == [1.0], arm

@@ -92,6 +92,9 @@ def _taught_grasps(project: dict[str, Any]) -> Any:
 def real_open_cap(project: dict[str, Any], arm: Any) -> float:
     """How far the real gripper may open: the limit measured on this project's arm (gripper_open_limit.py), else the
     arm's default (arms.py)."""
+    # 2026-11-26: the owner decided the open limit belongs in DimOS's B601 adapter, not in Tulipulation: no cap here
+    # (the measured value stays stored with the project only as a record)
+    return 1.0
     measured = (project.get("gripper_open_cap") or {}).get("cap")
     try:
         if measured is not None and 0.5 <= float(measured) <= 1.0:
