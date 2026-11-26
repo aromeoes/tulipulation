@@ -156,8 +156,10 @@ LENS_SHOTS_WANTED = 15
 LENS_SHOTS_MAX = 30
 #: the board counts as held still when its corners moved less than this (mean, full-size pixels) since the last look
 LENS_STILL_PX = 2.0
-#: and a still board is a new shot when it is this different from every shot already taken (`shot_gap`)
-LENS_NEW_SPOT = 0.12
+#: and a still board is a new shot when it is this different from every shot already taken (`shot_gap`). Through the
+#: OpenYAM's fisheye (about 180 degrees across) a board half a metre away moves about a tenth of the picture for a
+#: 0.35 rad turn of the wrist: 0.12 turned most of the arm's moves down as "seen before" (2026-11-26)
+LENS_NEW_SPOT = 0.07
 #: cells across and down the picture for the coverage the page shows
 LENS_GRID = (6, 4)
 
