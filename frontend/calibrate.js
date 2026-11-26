@@ -269,6 +269,7 @@
     }).catch(function (e) { s.solving = false; line('Solving failed: ' + e.message, 'bad'); realButtons(); });
   }
   function start(i) {
+    if (tulip.calibDemo) tulip.calibDemo.hide();   // the demo is shown only before the calibration starts
     if (real()) { var s = state; if (!s || !s.look) firstLook(i); else if (s.k < s.views.length) nextView(i); else solveReal(i); return; }
     var mine = ++run, c = cam(i), grip = c.mount.parent === 'gripper';
     state = { camera: i, samples: 0, result: null, running: true }; tulip.calibration = state;
@@ -317,12 +318,14 @@
     $('calib-stop').hidden = true; $('calib-solve').hidden = true; $('calib-rough').hidden = true; $('calib-rough-say').hidden = true;
     if (real()) realButtons();
     $('calib').hidden = false; $('calib').dataset.camera = i;
+    // what the calibration will do, until it starts (calibdemo.js): nothing has started in a step just opened
+    if (tulip.calibDemo) tulip.calibDemo.show(i);
   }
   $('calib-go').addEventListener('click', function () { start(+$('calib').dataset.camera); });
   $('calib-solve').addEventListener('click', function () { solveReal(+$('calib').dataset.camera); });
   $('calib-stop').addEventListener('click', stopMove);
   $('calib-t-type').addEventListener('change', function () { $('calib-t-board').hidden = $('calib-t-type').value !== 'chessboard'; });
-  $('calib-no').addEventListener('click', function () { var moving = state && (state.running || state.moving); run++; if (moving) rpc('planner', 'door_cancel').catch(function () {}); $('calib').hidden = true; });
+  $('calib-no').addEventListener('click', function () { var moving = state && (state.running || state.moving); run++; if (moving) rpc('planner', 'door_cancel').catch(function () {}); $('calib').hidden = true; if (tulip.calibDemo) tulip.calibDemo.hide(); });
   $('calib-rough').addEventListener('click', function () {
     var i = +$('calib').dataset.camera, r = state.result; if (!real() || !r || !r.ok || r.pass !== false || tulip.cameraOnly) return;
     var made = { ok: true, pass: false, rough: true, why: r.why || '', parent: r.parent, translation_xyz: r.translation_xyz, rotation_xyzw: r.rotation_xyzw, error_mm: r.error_mm, reprojection_px: r.reprojection_px == null ? null : r.reprojection_px, samples: r.samples, mount: r.mount || null, date: Date.now() / 1000, target: state.target, lens: r.lens || null };
