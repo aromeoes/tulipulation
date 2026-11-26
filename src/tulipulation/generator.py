@@ -245,6 +245,9 @@ def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
     sees = False
     # which real wrist camera the server found for this launch: an OAK, or a USB camera ("uvc", the OpenYAM's own)
     camera_kind = asked.get("camera") if asked.get("camera") in ("oak", "uvc") else None
+    # a USB camera's depth from the table it looks at (table_depth.py): its picture undistorted and the depth of the
+    # table under it, for DimOS's scene registration; and its remaps (the registration reads those streams)
+    table_depth, more_remaps = False, []
     if camera_kind and cameras and (cameras[0].get("mount") or {}).get("parent") == "gripper":
         from tulipulation.camera_pose import CameraPoses
         from tulipulation.hand_eye import HandEyeCalibration
@@ -294,8 +297,27 @@ def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
                 # the guided calibration against the real arm, measuring the lens first (hand_eye.solve_with_lens)
                 HandEyeCalibration.blueprint(hand_frame=arm.tip_frame, arm=arm.arm, estimate_lens=True),
             ]
+            # Calibrated on the arm (rough or not): depth from the table, so DimOS's seeing and pick skills run on this
+            # camera too. AprilTags on the table, when the project gives their size, set the table's height as seen
+            # (DimOS's MarkerDetectionStreamModule, fisheye aware, with the measured lens).
+            perceives = {**DEFAULT_FEATURES, **(project.get("features") or {})}["perception"]
+            table_depth = bool(known and perceives and not asked.get("camera_only"))
+            if table_depth:
+                from tulipulation.table_depth import TableDepth
+
+                looks = project.get("perception") or {}
+                parts.append(TableDepth.blueprint(table_z=0.0, object_mid_height=float(looks.get("object_mid_height") or 0.02)))
+                tags = looks.get("table_tags") or {}
+                if tags.get("size_m") and lens_usable(known):
+                    from dimos.perception.fiducial.marker_detection_stream_module import MarkerDetectionStreamModule
+
+                    parts.append(MarkerDetectionStreamModule.blueprint(
+                        marker_length_m=float(tags["size_m"]), aruco_dictionary=str(tags.get("dictionary") or "DICT_APRILTAG_36h11"),
+                        camera_info=lens_info(known["lens"], f"{WEBCAM_FRAME_PREFIX}/camera_optical"), world_frame="world",
+                    ))
+                    more_remaps.append((MarkerDetectionStreamModule, "detections", "table_markers"))
         features = {**DEFAULT_FEATURES, **(project.get("features") or {})}
-        sees = bool(camera_kind == "oak" and known and features["perception"] and not asked.get("camera_only"))
+        sees = bool(known and features["perception"] and not asked.get("camera_only") and (camera_kind == "oak" or table_depth))
         if sees:
             # Calibrated on this arm: the same seeing and pick skills as the simulated bench's, in the world frame.
             from dimos.manipulation.pick_and_place_module import PickAndPlaceModule
@@ -320,6 +342,11 @@ def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
                     min_detections_for_permanent=1,
                 ),
             ]
+            if table_depth:   # the registration reads the undistorted picture and the table's depth
+                from tulipulation.perception_tester import SceneRegistration
+
+                more_remaps += [(SceneRegistration, "color_image", "table_color_image"), (SceneRegistration, "camera_info", "table_camera_info"),
+                                (SceneRegistration, "depth_image", "table_depth_image")]
         elif features["perception"]:
             from dimos.perception.experimental.object_scene_registration import ObjectSceneRegistrationModule
 
@@ -358,7 +385,8 @@ def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
             McpServer.blueprint(port=MCP_PORT),
             # a USB camera has no depth: the agent describes its picture (describe_picture), calibrated or not
             Agent.blueprint(system_prompt=system_prompt(arm, sees=sees, cameras=1 if has_camera else 0, picture=picture and not sees, look_for=seeing.look_for(project.get("perception"), None), real=True, stand_in=bool(asked.get("camera_only")),
-                                                        depthless=bool(has_camera and camera_kind == "uvc" and features["perception"]))),
+                                                        depthless=bool(has_camera and camera_kind == "uvc" and features["perception"] and not sees),
+                                                        table_only=bool(sees and table_depth))),
             # a real bench: the list is only what the user said is on it (it starts empty), never the simulated bench's words
             AgentChat.blueprint(objects={}, bin_inner=[[0.0, 0.0], [0.0, 0.0]], look_for=seeing.look_for(project.get("perception"), None)),
         ]
@@ -383,6 +411,7 @@ def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
     remappings = [
         (connection_class, "position_command", "arm_position_command"),
         (DamiaoTwistCoordinator, "arm_joint_state", "joint_state"),
+        *more_remaps,
     ]
     return autoconnect(*parts).remappings(remappings).global_config(n_workers=6)
 

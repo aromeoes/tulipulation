@@ -318,7 +318,11 @@ def test_the_agent_with_the_usb_camera_describes_the_picture_and_does_not_ask_fo
         project = {"arm": "openyam", "cameras": [camera], "features": {"agent": True, "recorder": False, "perception": True}}
         entries = {e.module.__name__: e for e in generator.build_real(project, {"connection": "openyam", "can_port": "can0", "camera": "uvc", "camera_device": device}).blueprints}
         said = entries["Agent"].kwargs["system_prompt"]
-        assert "describe_picture" in said and prompts.DEPTHLESS_ANSWER in said and "has to be calibrated first" not in said, said[-800:]
+        assert "has to be calibrated first" not in said, said[-800:]
+        if camera is WRIST:   # not calibrated: the picture described
+            assert "describe_picture" in said and prompts.DEPTHLESS_ANSWER in said, said[-800:]
+        else:                 # calibrated: depth from the table (test_table_depth.py), DimOS's seeing and pick skills
+            assert prompts.TABLE_ONLY_NOTE.strip()[:40] in said and prompts.DEPTHLESS_ANSWER not in said, said[-800:]
     # the OAK keeps its notes
     oak = {e.module.__name__: e for e in generator.build_real({"arm": "openyam", "cameras": [{**WRIST, "type": "oak"}], "features": {"agent": True, "recorder": False, "perception": True}},
                                                               {"connection": "openyam", "can_port": "can0", "camera": "oak"}).blueprints}
