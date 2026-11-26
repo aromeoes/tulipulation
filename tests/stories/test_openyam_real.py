@@ -1,0 +1,175 @@
+"""The OpenYAM on real hardware, offline: no Desktop, no arm, no bus opened.
+
+The app runs the OpenYAM through DimOS's OpenYamConnection on a SocketCAN interface (a gs_usb USB-CAN adapter such
+as the MKS CANable 2.0, `can0`), as DimOS's own openyam blueprints do. The server finds the adapter's interface in
+sysfs and refuses a launch unless it is up at 1 Mbit/s (bringing it up needs root). Home on the real arm is the
+folded rest pose, 0.02 rad above the elbow's stop, where the planner's collision shapes do not touch.
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+import sys
+import tempfile
+import time
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO / "src"))
+sys.path.insert(0, str(REPO / "server"))
+os.environ.setdefault("TULIPULATION_STATE", tempfile.mkdtemp(prefix="tulip-openyam-real-"))
+
+generator = pytest.importorskip("tulipulation.generator")
+from tulipulation import arms  # noqa: E402
+
+
+def _modules(blueprint) -> list[str]:
+    return sorted({entry.module.__name__ for entry in blueprint.blueprints})
+
+
+def test_a_confirmed_openyam_launch_names_a_socketcan_interface():
+    now = time.time()
+    ok = generator.real_request({"real": {"connection": "openyam", "can_port": "can0", "confirmed_at": now}})
+    assert ok and ok["can_port"] == "can0"
+    for port in ("/dev/ttyACM0", "can0; reboot", "", "eth0"):
+        assert generator.real_request({"real": {"connection": "openyam", "can_port": port, "confirmed_at": now}}) is None, port
+    stale = now - generator.REAL_WINDOW_S - 5
+    assert generator.real_request({"real": {"connection": "openyam", "can_port": "can0", "confirmed_at": stale}}) is None
+    # the B601-DM's rule is unchanged: its bridge's serial port
+    assert generator.real_request({"real": {"connection": "b601_dm", "can_port": "/dev/ttyACM0", "confirmed_at": now}})
+    assert generator.real_request({"real": {"connection": "b601_dm", "can_port": "can0", "confirmed_at": now}}) is None
+
+
+def test_the_real_variant_drives_the_openyam_through_dimos_openyam_connection():
+    real = _modules(generator.build_real({"arm": "openyam"}, {"connection": "openyam", "can_port": "can0"}))
+    mock = _modules(generator.build_real({"arm": "openyam"}, {"connection": "mock"}))
+    assert "OpenYamConnection" in real and "B601DMConnection" not in real and "DamiaoTwistCoordinator" in real, real
+    assert "MockJointConnection" in mock and "OpenYamConnection" not in mock, mock
+    assert "B601DMConnection" in _modules(generator.build_real({"arm": "b601"}, {"connection": "b601_dm", "can_port": "/dev/ttyACM0"}))
+    # an arm is only ever driven through its own connection, and an arm without one is refused
+    with pytest.raises(ValueError):
+        generator.build_real({"arm": "openyam"}, {"connection": "b601_dm", "can_port": "/dev/ttyACM0"})
+    with pytest.raises(ValueError):
+        generator.build_real({"arm": "b601"}, {"connection": "openyam", "can_port": "can0"})
+    with pytest.raises(ValueError):
+        generator.build_real({"arm": "xarm7"}, {"connection": "mock"})
+
+
+def test_the_real_openyam_keeps_dimos_jaw_and_rests_folded():
+    real, simulated = arms.spec("openyam", real=True), arms.spec("openyam")
+    # DimOS's real gripper task (openyam/blueprints/basic.py) and the URDF's jaw range, which the connection maps onto
+    assert real.gripper_task.params == {"open_at": "lower"} and not simulated.gripper_task.params
+    jaw = {j.name: (j.lower, j.upper) for j in real.model.model.load().joints}["arm/joint7"]
+    assert jaw == pytest.approx((0.01081, 0.0594641))
+    # Home: folded, the elbow just above its stop
+    assert real.view_joints == [0.0, 0.0, arms.REAL_OPENYAM_ELBOW_LIFT, 0.0, 0.0, 0.0] and 0.0 < arms.REAL_OPENYAM_ELBOW_LIFT <= 0.03
+    assert simulated.view_joints != real.view_joints
+
+
+def test_the_planner_accepts_the_real_home_and_still_guards_the_wrist_against_the_upper_arm():
+    from dimos.manipulation.manipulation_module import ManipulationModuleConfig
+    from dimos.manipulation.planning.factory import create_planning_specs, create_world
+    from dimos.msgs.sensor_msgs.JointState import JointState
+
+    spec = arms.spec("openyam", real=True)
+    config = ManipulationModuleConfig(model=spec.model, planning_timeout=10.0, visualization={"backend": "none"}, world_frame="world", trajectory_parametrization={"backend": "simple_trapezoid"})
+    world = create_world(backend=config.world_backend, visualization=config.visualization)
+    specs = create_planning_specs(world=world, world_backend=config.world_backend, planner=config.planner, kinematics=config.kinematics, trajectory_parametrization=config.trajectory_parametrization)
+    monitor = specs.world_monitor
+    monitor.load_model(config.model)
+    monitor.finalize(None, operator=None)
+    names = list(next(iter(monitor.planning_groups.list())).joint_names)
+
+    def free(q):
+        return monitor.is_state_valid(JointState({"name": names, "position": [float(v) for v in q]}))
+
+    assert free(spec.view_joints), "the real Home is in collision for the planner"
+    # the arm at rest as it read on 2026-11-26 (elbow 0.006 rad above its stop)
+    assert free([-0.123, -0.007, 0.006, 0.015, -0.011, 0.091])
+    # exactly on the stop the upper arm's and the wrist's shapes touch: that is why Home is lifted, not the pair dropped
+    assert not free([0.0] * 6)
+    # with the elbow folded, tipping the wrist down into the upper arm is still refused
+    assert not free([0.0, 0.0, 0.02, -0.14, 0.0, 0.0])
+
+
+def _fake_sys(root: Path, interface: str, usb: str) -> Path:
+    """A sysfs with one USB device and its SocketCAN interface, as the kernel's gs_usb driver lays it out."""
+    device = root / "devices/pci0000:80/0000:80:14.0/usb3/3-6"
+    (device / "3-6:1.0").mkdir(parents=True)
+    vendor, product = usb.split(":")
+    (device / "idVendor").write_text(vendor + "\n")
+    (device / "idProduct").write_text(product + "\n")
+    (device / "product").write_text("canable gs_usb\n")
+    usb_link = root / "bus/usb/devices/3-6"
+    usb_link.parent.mkdir(parents=True)
+    usb_link.symlink_to(device)
+    net = root / "class/net" / interface
+    net.mkdir(parents=True)
+    (net / "device").symlink_to(device / "3-6:1.0")
+    (root / "class/video4linux").mkdir(parents=True)
+    return root
+
+
+def test_the_server_finds_the_canable_and_its_interface(tmp_path):
+    import hardware
+
+    sys_root = _fake_sys(tmp_path / "sys", "can0", "1d50:606f")
+    (tmp_path / "dev").mkdir()
+    found = hardware.scan(sys_root=sys_root, dev_root=tmp_path / "dev")
+    assert found["arms"]["openyam"]["found"] and "1d50:606f" in found["arms"]["openyam"]["how"], found["arms"]
+    assert found["can"] == ["can0"]
+    assert hardware.can_interface_of("1d50:606f", sys_root=sys_root) == "can0"
+    assert hardware.can_interface_of("2e88:4603", sys_root=sys_root) is None
+    # a CAN interface on another adapter: maybe an OpenYAM, not claimed as one
+    other = hardware.scan(sys_root=_fake_sys(tmp_path / "other", "can1", "1234:5678"), dev_root=tmp_path / "dev")
+    assert other["arms"]["openyam"]["found"] is False
+
+
+@pytest.mark.parametrize(
+    "link, says",
+    [
+        ({"up": True, "bitrate": 1_000_000, "state": "ERROR-ACTIVE"}, None),
+        ({"up": False, "bitrate": None, "state": None}, "is down"),
+        ({"up": True, "bitrate": 500_000, "state": "ERROR-ACTIVE"}, "up at 500000 bit/s"),
+        ({"up": True, "bitrate": 1_000_000, "state": "BUS-OFF"}, "BUS-OFF"),
+    ],
+)
+def test_a_real_openyam_launch_needs_its_interface_up_at_1_mbit(monkeypatch, link, says):
+    import api
+
+    monkeypatch.setattr(api.hardware, "can_interface_of", lambda usb: "can0" if usb == "1d50:606f" else None)
+    monkeypatch.setattr(api.hardware, "can_link", lambda interface: dict(link))
+    if says is None:
+        real = api.real_launch({"arm": "openyam"}, {"real": True})
+        assert real["connection"] == "openyam" and real["can_port"] == "can0"
+        assert generator.real_request({"real": real}) == real
+        return
+    with pytest.raises(api.ApiError) as refused:
+        api.real_launch({"arm": "openyam"}, {"real": True})
+    assert refused.value.status == 409 and says in refused.value.message, refused.value.message
+    if not link["up"] or link["bitrate"] != 1_000_000:
+        assert "sudo ip link set can0 type can bitrate 1000000" in refused.value.message
+
+
+def test_a_real_openyam_launch_without_the_adapter_is_refused(monkeypatch):
+    import api
+
+    monkeypatch.setattr(api.hardware, "can_interface_of", lambda usb: None)
+    with pytest.raises(api.ApiError) as refused:
+        api.real_launch({"arm": "openyam"}, {"real": True})
+    assert refused.value.status == 409 and "1d50:606f" in refused.value.message
+    with pytest.raises(api.ApiError) as xarm:
+        api.real_launch({"arm": "xarm7"}, {"real": True})
+    assert xarm.value.status == 400 and "Seeed B601-DM and the OpenYAM" in xarm.value.message, xarm.value.message
+
+
+def test_the_page_knows_the_openyam_connection_as_real():
+    page = (REPO / "frontend" / "app.js").read_text()
+    assert "var REAL_CONNECTIONS = ['B601DMConnection', 'OpenYamConnection'];" in page
+    assert "p.arm === 'b601'" not in page and "p.arm !== 'b601'" not in page
+    import api
+
+    assert {a["id"] for a in api.ARMS if a.get("real")} == set(api.REAL_ARMS) == set(generator.REAL_CONNECTIONS)
+    assert {known["connection"] for known in api.REAL_ARMS.values()} == set(generator.REAL_CONNECTIONS.values())

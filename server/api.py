@@ -65,15 +65,16 @@ def state_dir() -> Path:
 
 # ───────── catalog ─────────
 # `tcp` is the planning tip the blueprint gives each arm (tulipulation/arms.py), for the page's pose readout;
-# `mount_z` the height of the arm's origin above the table; `gripper_joint` the coordinator's gripper joint.
+# `mount_z` the height of the arm's origin above the table; `gripper_joint` the coordinator's gripper joint; `real`: the
+# app runs it on real hardware too (REAL_ARMS says how it finds the arm's bus).
 ARMS = [
-    {"id": "b601", "name": "Seeed B601-DM", "model": "b601", "sim": True, "mount_z": 0.0,
+    {"id": "b601", "name": "Seeed B601-DM", "model": "b601", "sim": True, "real": True, "mount_z": 0.0,
      "tcp": {"link": "link6", "xyz": [0.0, 0.0, 0.15539], "rpy": [0.0, 0.0, 0.0]}, "gripper_joint": "arm/finger_left", "dof": 6,
      # the B601's first three joints turn at 0.2 rad/s at most: a slower jog stays on its axis (docs/build-notes.md)
      "jog": {"lin": 0.025, "ang": 0.3}},
     {"id": "xarm7", "name": "UFACTORY xArm7", "model": "xarm7", "sim": True, "mount_z": 0.0,
      "tcp": {"link": "link_tcp", "xyz": [0.0, 0.0, 0.0], "rpy": [0.0, 0.0, 0.0]}, "gripper_joint": "arm/gripper", "gripper_asset": "drive_joint", "dof": 7, "jog": {"lin": 0.06, "ang": 0.5}},
-    {"id": "openyam", "name": "OpenYAM", "model": "openyam", "sim": True, "mount_z": 0.0764,
+    {"id": "openyam", "name": "OpenYAM", "model": "openyam", "sim": True, "real": True, "mount_z": 0.0764,
      "tcp": {"link": "tcp", "xyz": [0.0, 0.0, 0.0], "rpy": [0.0, 0.0, 0.0]}, "gripper_joint": "arm/joint7", "dof": 6, "jog": {"lin": 0.05, "ang": 0.5}},
 ]
 #: The bench as tulipulation/bench.py builds it (kept in step by tests/stories/test_slice4.py).
@@ -415,8 +416,18 @@ def _write_key(project_id: str, key: str) -> None:
         handle.write(key)
 
 
-#: Real hardware this app can run, per arm: the USB id of what carries the arm's bus, and DimOS's connection for it.
-REAL_ARMS = {"b601": {"usb": "2e88:4603", "connection": "b601_dm", "what": "the Damiao USB-CAN bridge of the Seeed B601-DM"}}
+#: Real hardware this app can run, per arm: the USB id of what carries the arm's bus, DimOS's connection for it, and
+#: what kind of bus that is ("serial": a /dev port the connection opens; "can": a SocketCAN interface, up beforehand).
+REAL_ARMS = {
+    "b601": {"usb": "2e88:4603", "connection": "b601_dm", "bus": "serial", "what": "the Damiao USB-CAN bridge of the Seeed B601-DM"},
+    "openyam": {"usb": "1d50:606f", "connection": "openyam", "bus": "can", "what": "the OpenYAM's USB-CAN adapter (CANable / candleLight, gs_usb)"},
+}
+#: The bitrate DimOS's OpenYAM connection expects on its SocketCAN interface (classical CAN, openyam_integration.md).
+CAN_BITRATE = 1_000_000
+
+
+def _real_arm_names() -> str:
+    return " and the ".join(a["name"] for a in ARMS if a["id"] in REAL_ARMS)
 
 
 def real_launch(project: dict, body: dict) -> dict | None:
@@ -434,13 +445,25 @@ def real_launch(project: dict, body: dict) -> dict | None:
         return {"connection": "mock", "can_port": None, "confirmed_at": time.time()}
     if asked == "camera":
         if project.get("arm") not in REAL_ARMS:
-            raise ApiError(400, f"This version runs the real camera only in a Seeed B601-DM project (this one has the {project.get('arm')}).")
+            raise ApiError(400, f"This version runs the real camera only in a project with the {_real_arm_names()} (this one has the {project.get('arm')}).")
         return {"connection": "mock", "can_port": None, "confirmed_at": time.time(), "camera_only": True}
     if asked is not True:
         raise ApiError(400, "real must be true")
     known = REAL_ARMS.get(project.get("arm"))
     if known is None:
-        raise ApiError(400, f"This version cannot run the {project.get('arm')} on real hardware (only the Seeed B601-DM).")
+        raise ApiError(400, f"This version cannot run the {project.get('arm')} on real hardware (only the {_real_arm_names()}).")
+    if known["bus"] == "can":
+        # DimOS's connection opens an interface that is already up: bringing it up needs root, so the page says how
+        interface = hardware.can_interface_of(known["usb"])
+        if interface is None:
+            raise ApiError(409, f"No real arm found: {known['what']} (USB {known['usb']}) is not plugged into this machine, or it has no CAN interface.")
+        link = hardware.can_link(interface)
+        if not link["up"] or link["bitrate"] != CAN_BITRATE:
+            now = "down" if not link["up"] else f"up at {link['bitrate']} bit/s" if link["bitrate"] else "up, bitrate unknown"
+            raise ApiError(409, f"The arm's CAN interface {interface} is {now}; it must be up at 1 Mbit/s. Bring it up in a terminal (once after each plug-in): sudo ip link set {interface} down; sudo ip link set {interface} type can bitrate 1000000; sudo ip link set {interface} up")
+        if link["state"] == "BUS-OFF":
+            raise ApiError(409, f"The arm's CAN bus on {interface} is off after errors (BUS-OFF): check the arm's power and its CANH/CANL wires, then bring {interface} down and up again.")
+        return {"connection": known["connection"], "can_port": interface, "confirmed_at": time.time()}
     port = hardware.serial_port_of(known["usb"])
     if port is None:
         raise ApiError(409, f"No real arm found: {known['what']} (USB {known['usb']}) is not plugged into this machine.")
@@ -618,7 +641,7 @@ def _run_mode() -> str:
     except (OSError, ValueError):
         return "sim"
     real = active.get("real") or {}
-    return {"b601_dm": "real", "mock": "mock"}.get(real.get("connection"), "sim")
+    return {**{known["connection"]: "real" for known in REAL_ARMS.values()}, "mock": "mock"}.get(real.get("connection"), "sim")
 
 
 def episode_view(project: dict, item: dict, root: Path | None = None) -> dict:

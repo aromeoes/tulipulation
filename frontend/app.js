@@ -39,7 +39,9 @@
   // ids of the running blueprint's modules, by class (the gateway names them by lowercase class or instance name)
   var mods = {}, classes = {};
   // real hardware: told by what is running (DimOS's connection module for the arm), never assumed
-  function realMode() { var k = Object.keys(classes).map(function (id) { return classes[id]; }); return k.indexOf('B601DMConnection') >= 0 ? 'real' : k.indexOf('MockJointConnection') >= 0 ? 'mock' : ''; }
+  // (the B601-DM's and the OpenYAM's: generator.build_real)
+  var REAL_CONNECTIONS = ['B601DMConnection', 'OpenYamConnection'];
+  function realMode() { var k = Object.keys(classes).map(function (id) { return classes[id]; }); return k.some(function (c) { return REAL_CONNECTIONS.indexOf(c) >= 0; }) ? 'real' : k.indexOf('MockJointConnection') >= 0 ? 'mock' : ''; }
   function findModules() {
     return http('GET', GW + 'active/modules').then(function (r) {
       mods = {}; classes = {};
@@ -602,14 +604,15 @@
   /* Opening a project: one project, two modes. When its arm is plugged in (and this version can run it), the
      project asks where to run, the mode it last ran in first. Real hardware then asks for the held confirmation
      and connects directly. Otherwise it opens simulated, and the overlay says why real is not offered. */
-  function realFor(p) { var a = armOf(p.arm); return p.arm !== 'b601' ? 'This version runs only the Seeed B601-DM on real hardware.' : a.found ? '' : 'Real hardware is not offered: no ' + a.name + ' is plugged in.'; }
+  function realNames() { return ARMS.filter(function (a) { return a.real; }).map(function (a) { return a.name; }).join(' and the '); }
+  function realFor(p) { var a = armOf(p.arm); return !a.real ? 'This version runs only the ' + realNames() + ' on real hardware.' : a.found ? '' : 'Real hardware is not offered: no ' + a.name + ' is plugged in.'; }
   /* Camera only: the project's real camera with no arm driven (DimOS's mock connection stands in for the arm).
      Offered when the project's wrist camera is plugged in, whether or not the arm is. Nothing can move, so it
      starts without the held confirmation. */
-  function camFor(p) { var c = (p.cameras || [])[0], m = c && (c.mount || defMount(0, p.arm)); return p.arm === 'b601' && !!c && c.type === 'oak' && m.parent === 'gripper' && !!camOf('oak').found; }
+  function camFor(p) { var c = (p.cameras || [])[0], m = c && (c.mount || defMount(0, p.arm)); return !!armOf(p.arm).real && !!c && c.type === 'oak' && m.parent === 'gripper' && !!camOf('oak').found; }
   function openChoice(p) {
     var why = realFor(p), cam = camFor(p);
-    if (why && !cam) { startLaunch(p, { note: p.arm === 'b601' ? why : '' }); return; }
+    if (why && !cam) { startLaunch(p, { note: armOf(p.arm).real ? why : '' }); return; }
     var a = armOf(p.arm), last = p.last_mode === 'real' && !why ? 'real' : p.last_mode === 'camera' && cam ? 'cam' : 'sim';
     $('modeask-h').textContent = 'Open ' + p.name; $('mode-real-say').textContent = 'The ' + a.name + ' on your desk (' + (a.found_how || 'detected') + '). It asks once more before it connects.';
     $('mode-cam-say').textContent = 'The real ' + camOf('oak').name + ' on your desk. No arm is driven: the drawn arm is a stand-in and nothing can move.';
@@ -635,7 +638,7 @@
     p.cameras.forEach(function (c, i) { c.mount = c.mount || defMount(i, p.arm); }); p.poses = p.poses || []; if (!p.perception) p.perception = defaultSeeing();
     var a = armOf(p.arm);
     $('setup-name').textContent = p.name;
-    var can = p.arm === 'b601';   // the arms this version runs on real hardware (DimOS's stock connection for the B601-DM)
+    var can = !!a.real;   // the arms this version runs on real hardware (DimOS's stock connection for each: server/api.py REAL_ARMS)
     // "plugged in", not "connected": in simulation and in Camera only the real arm is not used, whatever is on the USB port
     $('band-hw-txt').textContent = a.found ? a.name + ' plugged in' : 'No real ' + a.name + ' plugged in'; $('band-hw').title = a.found ? (tulip.real === 'real' ? 'This project is driving the real arm.' : 'The real arm is plugged into this computer. It is not used in this mode.') : 'The real arm is not plugged into this computer.'; $('band-hw').classList.toggle('none', !a.found);
     for (var i = 0; i < 4; i++) { var on = i < p.cameras.length; removePanel('cam' + i); if (on) { camHead(i, camOf(p.cameras[i].type).name, mode ? 'real' : 'simulated'); P['cam' + i].dataset.title = camTitle(i); } }

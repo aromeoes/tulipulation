@@ -42,18 +42,27 @@ REAL_WINDOW_S = 180.0
 REAL_JOG_MAX_JOINT_VELOCITY = 2.0
 
 
+#: Per arm the app runs on real hardware: the connection a confirmed launch names (server/api.py REAL_ARMS).
+REAL_CONNECTIONS = {"b601": "b601_dm", "openyam": "openyam"}
+
+
 def real_request(project: dict[str, Any]) -> dict[str, Any] | None:
-    """What the person confirmed in the page for this launch: {"connection": "b601_dm" | "mock", "can_port",
-    "confirmed_at"}, or None. Never from the environment, never by default."""
+    """What the person confirmed in the page for this launch: {"connection": "b601_dm" | "openyam" | "mock",
+    "can_port", "confirmed_at"}, or None. Never from the environment, never by default."""
+    import re
     import time
 
     asked = project.get("real")
-    if not isinstance(asked, dict) or asked.get("connection") not in ("b601_dm", "mock"):
+    if not isinstance(asked, dict) or asked.get("connection") not in (*REAL_CONNECTIONS.values(), "mock"):
         return None
     if abs(time.time() - float(asked.get("confirmed_at") or 0.0)) > REAL_WINDOW_S:
         print("tulipulation: the project file asks for real hardware, but not for this launch (confirmed too long ago): building the simulated bench")
         return None
-    if asked["connection"] == "b601_dm" and not str(asked.get("can_port") or "").startswith("/dev/"):
+    port = str(asked.get("can_port") or "")
+    # the B601-DM's bus is its Damiao bridge's serial port; the OpenYAM's a SocketCAN interface (can0)
+    if asked["connection"] == "b601_dm" and not port.startswith("/dev/"):
+        return None
+    if asked["connection"] == "openyam" and not re.fullmatch(r"[a-z]*can\d+", port):
         return None
     return asked
 
@@ -119,18 +128,22 @@ def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
     Everything is DimOS's own, composed as DimOS's blueprints for Damiao arms compose it
     (dimos/robot/manipulators/seeed_b601_dm/blueprints/basic.py for the connection, the trajectory and the
     gripper; dimos/robot/manipulators/openyam/blueprints/teleop.py for the twist coordinator over a Damiao
-    connection): DamiaoTwistCoordinator, B601DMConnection, the stock planner and its skills. No gains, limits or
-    speeds are set here: they are the robot data's and the model's (seeed_b601_dm/config.py). Nothing of ours
-    commands the arm: no start pose, no priming.
+    connection): DamiaoTwistCoordinator, the arm's Damiao connection (B601DMConnection on the B601-DM's serial
+    bridge, OpenYamConnection on the OpenYAM's SocketCAN interface), the stock planner and its skills. No gains,
+    limits or speeds are set here: they are the robot data's and the model's (seeed_b601_dm/config.py,
+    openyam/config.py). Nothing of ours commands the arm: no start pose, no priming.
 
     `asked["connection"] == "mock"` composes DimOS's MockJointConnection instead (what DimOS's own blueprints do
     under --simulation): it opens no bus, and is how this variant is checked without an arm.
     """
     from dimos.robot.manipulators.damiao.damiao_blueprint import DamiaoTwistCoordinator, mock_initial_positions
 
-    if (project.get("arm") or "b601") != "b601":
-        raise ValueError("only the Seeed B601-DM can be run on real hardware by this app yet")
-    arm = arms.spec("b601", real=True)
+    arm_id = project.get("arm") or "b601"
+    if arm_id not in REAL_CONNECTIONS:
+        raise ValueError(f"the {arm_id} cannot be run on real hardware by this app yet (can: {sorted(REAL_CONNECTIONS)})")
+    if asked["connection"] not in ("mock", REAL_CONNECTIONS[arm_id]):
+        raise ValueError(f"the {arm_id} is not driven through the {asked['connection']!r} connection")
+    arm = arms.spec(arm_id, real=True)
     tasks = [
         TaskConfig(
             name=EEF_TWIST_TASK_NAME,
@@ -155,10 +168,21 @@ def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
     )
     if asked["connection"] == "mock":
         from dimos.control.connection.mock_joint_connection import MockJointConnection
-        from dimos.robot.manipulators.seeed_b601_dm.config import B601_DM
+
+        if arm_id == "openyam":
+            from dimos.robot.manipulators.openyam.config import OPENYAM as robot
+        else:
+            from dimos.robot.manipulators.seeed_b601_dm.config import B601_DM as robot
 
         connection_class: Any = MockJointConnection
-        connection = MockJointConnection.blueprint(source="arm", model=B601_DM.model, initial_positions=mock_initial_positions(B601_DM))
+        connection = MockJointConnection.blueprint(source="arm", model=robot.model, initial_positions=mock_initial_positions(robot))
+    elif arm_id == "openyam":
+        # DimOS's connection for the OpenYAM: its Damiao motors on one SocketCAN interface (already up at 1 Mbit/s;
+        # the server checks that before it writes the launch), gravity compensated as DimOS's robot data says
+        from dimos.robot.manipulators.openyam.connection import OpenYamConnection
+
+        connection_class = OpenYamConnection
+        connection = OpenYamConnection.blueprint(source="arm", can_port=str(asked["can_port"]))
     else:
         # DimOS's connection, with the motors' temperatures readable (b601_connection.py; the same class name)
         from tulipulation.b601_connection import B601DMConnection
