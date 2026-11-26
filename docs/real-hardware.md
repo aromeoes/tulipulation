@@ -25,8 +25,10 @@ Until 2026-11-26 the real variant refused every arm but the B601-DM. The OpenYAM
 runs the same way, through DimOS's own `OpenYamConnection` and `DamiaoTwistCoordinator` (as
 `dimos/robot/manipulators/openyam/blueprints/`). Checked offline (`tests/stories/test_openyam_real.py`) and, on
 2026-11-26, on DimOS's mock connection through the app's Desktop (`bench-openyam`, `real: "mock"`): the modules, a plan
-to the ready pose executed, Home to `[0, 0, 0.02, 0, 0, 0]`, the gripper closed (jaw 0.0595) and open (0.0108). Not yet
-run on the arm from the page.
+to the ready pose executed, Home to `[0, 0, 0.02, 0, 0, 0]`, the gripper closed (jaw 0.0595) and open (0.0108). On the
+real arm, from the page, by the owner on 2026-11-26: connect, the gripper's open and close (`[` opens, `]` closes, as
+expected), and the wrist camera's picture in the camera panel (the run's preview got about 10 pictures a second). A
+page opened before an app update keeps its old code: reload it (the run goes on).
 
 | | OpenYAM |
 |---|---|
