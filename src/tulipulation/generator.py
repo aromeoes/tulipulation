@@ -356,7 +356,9 @@ def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
         picture = bool(has_camera and camera_kind == "oak" and features["perception"])
         parts += [
             McpServer.blueprint(port=MCP_PORT),
-            Agent.blueprint(system_prompt=system_prompt(arm, sees=sees, cameras=1 if has_camera else 0, picture=picture and not sees, look_for=seeing.look_for(project.get("perception"), None), real=True, stand_in=bool(asked.get("camera_only")))),
+            # a USB camera has no depth: the agent describes its picture (describe_picture), calibrated or not
+            Agent.blueprint(system_prompt=system_prompt(arm, sees=sees, cameras=1 if has_camera else 0, picture=picture and not sees, look_for=seeing.look_for(project.get("perception"), None), real=True, stand_in=bool(asked.get("camera_only")),
+                                                        depthless=bool(has_camera and camera_kind == "uvc" and features["perception"]))),
             # a real bench: the list is only what the user said is on it (it starts empty), never the simulated bench's words
             AgentChat.blueprint(objects={}, bin_inner=[[0.0, 0.0], [0.0, 0.0]], look_for=seeing.look_for(project.get("perception"), None)),
         ]

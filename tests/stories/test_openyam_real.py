@@ -308,6 +308,25 @@ def test_restart_starts_the_project_again_in_its_mode_and_the_real_arm_asks_agai
     assert "the arm DROPS from where it is" in page[page.index("$('restart').addEventListener"):]
 
 
+def test_the_agent_with_the_usb_camera_describes_the_picture_and_does_not_ask_for_a_calibration(monkeypatch):
+    """A USB camera gives no depth: the agent describes the picture (describe_picture) and says it cannot locate or pick
+    by sight; it never says the camera has to be calibrated first (the owner saw that with a calibrated camera)."""
+    from tulipulation import prompts
+
+    monkeypatch.setenv("OPENAI_API_KEY", "not-used-offline")
+    device = "/dev/v4l/by-id/cam-video-index0"
+    calibrated = {**WRIST, "calibration_real": {"ok": True, "pass": False, "rough": True, "parent": "tcp", "translation_xyz": [0.07, -0.02, -0.07], "rotation_xyzw": [0, 0, 0, 1.0]}}
+    for camera in (WRIST, calibrated):
+        project = {"arm": "openyam", "cameras": [camera], "features": {"agent": True, "recorder": False, "perception": True}}
+        entries = {e.module.__name__: e for e in generator.build_real(project, {"connection": "openyam", "can_port": "can0", "camera": "uvc", "camera_device": device}).blueprints}
+        said = entries["Agent"].kwargs["system_prompt"]
+        assert "describe_picture" in said and prompts.DEPTHLESS_ANSWER in said and "has to be calibrated first" not in said, said[-800:]
+    # the OAK keeps its notes
+    oak = {e.module.__name__: e for e in generator.build_real({"arm": "openyam", "cameras": [{**WRIST, "type": "oak"}], "features": {"agent": True, "recorder": False, "perception": True}},
+                                                              {"connection": "openyam", "can_port": "can0", "camera": "oak"}).blueprints}
+    assert prompts.DEPTHLESS_ANSWER not in oak["Agent"].kwargs["system_prompt"]
+
+
 def test_the_page_counts_dimos_webcam_module_as_the_real_camera():
     page = (REPO / "frontend" / "app.js").read_text()
     assert "if (has('oak_status') || m['class'] === 'WebcamModule') mods.oak = m.id;" in page

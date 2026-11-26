@@ -97,6 +97,27 @@ no objects, or seen_things says nothing was seen, call detect once more and then
 - Positions are metres in the world frame: x forward from the arm's base, y left, z up, table top at z = 0.
 """
 
+#: A camera that gives a picture without depth (a USB camera, such as the OpenYAM's own fisheye wrist camera): the
+#: perception tester describes the picture (describe_picture works on the colour picture alone), but nothing can be
+#: placed in 3D, so detect and the pick skills cannot work, calibrated or not.
+DEPTHLESS_NOTES = """
+
+# This bench
+
+- The arm is a {arm_name} with a camera on its wrist ({dof} joints; give move_to_joints {dof} values). \
+Ignore any mention of another arm above.
+- This camera gives a picture without depth: you can say what is in the picture, but not where things are, so \
+nothing can be found in 3D, picked or placed by sight, even with the camera calibrated. The tools scan_objects, \
+detect, select, pick_object, place_at and object_positions do not work in this run: never call them.{watching}
+- When asked what you see, or whether a thing is there: call describe_picture once and answer from what it says, in \
+plain words. It looks at the picture as it is now; do not move the arm to look elsewhere unless the person asks.
+- When asked to pick, place or move a thing by sight, or where a thing is, call no tool for it and answer in one \
+sentence: "{answer}" You may first say what you see.
+- Moving the arm and the gripper by themselves still works: do that when asked.
+- Positions are metres in the world frame: x forward from the arm's base, y left, z up, table top at z = 0.
+"""
+DEPTHLESS_ANSWER = "I can see it in the picture, but this camera has no depth, so I cannot tell where it is or pick it by sight."
+
 #: On real hardware.
 #: the real arm once its camera is calibrated: the bench notes above were written for the simulated bench
 REAL_SEEING_NOTE = """- On the real arm the note above wins over the bench notes: do not go_home before a pick unless asked; scan \
@@ -200,12 +221,16 @@ def _container(things: dict[str, dict]) -> tuple[str, str]:
     return f'The {entry["label"]} is {entry.get("about") or "fixed to the table"}.{shows}', (f' The {entry["label"]} is {entry.get("about") or "fixed to the table"}: it comes back as "{word}".' if word else "")
 
 
-def system_prompt(arm: arms.ArmSpec, sees: bool = True, cameras: int = 1, watch: bool = False, picture: bool = False, look_for: list[str] | None = None, real: bool = False, stand_in: bool = False, things: dict[str, dict] | None = None) -> str:
+def system_prompt(arm: arms.ArmSpec, sees: bool = True, cameras: int = 1, watch: bool = False, picture: bool = False, look_for: list[str] | None = None, real: bool = False, stand_in: bool = False, things: dict[str, dict] | None = None, depthless: bool = False) -> str:
     """The prompt for a run. `sees`: the pick skills (scan, pick, place) are in the blueprint. `picture`: they are
     not, but the scene registration's detect skill is (a camera that is not calibrated). `look_for`: the project's
-    list of things to look for. `real`: the real arm; with `stand_in` the real camera only, on DimOS's mock connection."""
+    list of things to look for. `real`: the real arm; with `stand_in` the real camera only, on DimOS's mock connection.
+    `depthless`: the camera gives a picture without depth (a USB camera): describe_picture only, calibrated or not."""
     real_note = "" if not real else STAND_IN_NOTE if stand_in else REAL_NOTE
     name = arms.CATALOG.get(arm.arm, {}).get("name", arm.arm)
+    if depthless and cameras:
+        return (MANIPULATION_AGENT_SYSTEM_PROMPT + DEPTHLESS_NOTES.format(arm_name=name, dof=len(arm.arm_joints), answer=DEPTHLESS_ANSWER, watching=WATCHING if watch else "")
+                + real_note + TOOLS_NOTE)
     from tulipulation import bench, seeing
 
     # nothing about the objects is written here: the list is the project's, the facts are the scene's (bench.on_the_bench)
