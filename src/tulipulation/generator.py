@@ -254,7 +254,7 @@ def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
             # A USB camera on the wrist, as DimOS's OpenYAM blueprints run the OpenYAM's own (learning_collection.py,
             # learning_rollout.py): DimOS's WebcamModule, here at the size the recorder and the page use. It publishes
             # no transform of its own (`transform=None`): CameraPoses places its frame from the project's mount. It has
-            # no depth and no calibration: the picture only (no hand-eye calibration, no scene registration).
+            # no depth and no calibration: no hand-eye calibration, and the scene registration below on colour alone.
             from dimos.hardware.sensors.camera.module import WebcamModule
             from dimos.hardware.sensors.camera.webcam import WebcamConfig
 
@@ -294,7 +294,7 @@ def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
                     min_detections_for_permanent=1,
                 ),
             ]
-        elif features["perception"] and camera_kind == "oak":
+        elif features["perception"]:
             from dimos.perception.experimental.object_scene_registration import ObjectSceneRegistrationModule
 
             from tulipulation.scene_facts import PictureFacts
@@ -302,10 +302,12 @@ def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
             seen_with = project.get("perception") or {}
             parts += [
                 PictureFacts.blueprint(),
-                # a real camera's place is not known: the camera's own frame, and tries give no positions
+                # a real camera's place is not known: the camera's own frame, and tries give no positions. A USB camera
+                # has no depth: the Perception panel's tries and description use its colour picture alone (color_only)
                 _scene_registration(
                     seen_with, real=True, knows_pose=False,
-                    target_frame=f"{name}_color_optical_frame",
+                    color_only=camera_kind == "uvc",
+                    target_frame=f"{name}_color_optical_frame" if camera_kind == "oak" else f"{WEBCAM_FRAME_PREFIX}/camera_optical",
                     distance_threshold=0.05,
                     detect_on_request=True,
                     max_distance=1.5,

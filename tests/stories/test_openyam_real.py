@@ -225,7 +225,13 @@ def test_the_real_openyam_runs_its_usb_wrist_camera_through_dimos_webcam_module(
     bp = generator.build_real(project, {"connection": "openyam", "can_port": "can0", "camera": "uvc", "camera_device": device})
     entries = {entry.module.__name__: entry for entry in bp.blueprints}
     assert {"WebcamModule", "CameraPoses", "PicturePreview", "OpenYamConnection"} <= set(entries), sorted(entries)
-    assert not {"OakCamera", "HandEyeCalibration", "ObjectSceneRegistrationModule", "PictureFacts"} & set(entries), sorted(entries)
+    assert not {"OakCamera", "HandEyeCalibration"} & set(entries), sorted(entries)
+    # the Perception panel's tester (the app's scene registration) on the colour picture alone, in the camera's frame
+    registration = entries["ObjectSceneRegistrationModule"].kwargs
+    assert registration["color_only"] is True and registration["knows_pose"] is False, registration
+    assert registration["target_frame"] == f"{generator.WEBCAM_FRAME_PREFIX}/camera_optical" and "PictureFacts" in entries
+    oak_registration = {e.module.__name__: e for e in generator.build_real({**project, "cameras": [{**WRIST, "type": "oak"}]}, {"connection": "openyam", "can_port": "can0", "camera": "oak"}).blueprints}["ObjectSceneRegistrationModule"].kwargs
+    assert oak_registration["color_only"] is False
     webcam = entries["WebcamModule"].kwargs
     assert str(webcam["hardware"].camera_index) == device and webcam["transform"] is None
     assert (webcam["hardware"].width, webcam["hardware"].height) == generator.WEBCAM_SIZE
@@ -262,6 +268,28 @@ def test_the_server_gives_a_real_run_the_usb_wrist_camera_by_its_stable_name(tmp
     # Camera only stays the OAK's
     with pytest.raises(api.ApiError):
         api.real_camera([WRIST], {"connection": "mock", "can_port": None, "camera_only": True}, {})
+
+
+def test_the_tester_looks_at_the_colour_picture_alone_when_the_camera_has_no_depth():
+    """The panel's tries take the newest colour picture with no depth (no positions): the USB camera's case. Without
+    `color_only` the tester waits for DimOS's colour and depth pair, as before."""
+    import types
+
+    import numpy as np
+    from dimos.msgs.sensor_msgs.Image import Image, ImageFormat
+
+    from tulipulation import perception_tester
+
+    picture = Image.from_numpy(np.zeros((72, 128, 3), dtype=np.uint8), format=ImageFormat.RGB, frame_id="wrist/camera_optical")
+    module = types.SimpleNamespace(_latest_aligned_frames=None, _latest_color=picture, config=types.SimpleNamespace(color_only=True))
+    frames = perception_tester.ObjectSceneRegistrationModule._frames(module)
+    assert frames == (picture, None)
+    module.config.color_only = False
+    assert perception_tester.ObjectSceneRegistrationModule._frames(module) is None
+    module.config.color_only = True
+    module._frames = lambda: perception_tester.ObjectSceneRegistrationModule._frames(module)
+    color, depth_m, said = perception_tester.ObjectSceneRegistrationModule._picture(module)
+    assert color is picture and depth_m is None and said["width"] == 128 and said["frame"] == "wrist/camera_optical"
 
 
 def test_the_page_counts_dimos_webcam_module_as_the_real_camera():
