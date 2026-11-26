@@ -18,22 +18,31 @@ from dimos.core.core import rpc
 from dimos.robot.manipulators.seeed_b601_dm.connection import B601DMConnection as StockB601DMConnection
 
 
+def _reading(native: Any) -> dict[str, Any]:
+    if native is None:
+        return {"mos_c": None, "rotor_c": None, "position_rad": None, "velocity_rad_s": None, "torque_nm": None}
+
+    def number(name: str) -> float | None:
+        value = getattr(native, name, None)
+        return None if value is None else round(float(value), 4)
+
+    return {"mos_c": int(native.temperature_mos), "rotor_c": int(native.temperature_rotor),
+            "position_rad": number("position"), "velocity_rad_s": number("velocity"), "torque_nm": number("torque")}
+
+
 def temperatures_of(arm: Any, robot: Any) -> list[dict[str, Any]]:
-    """[{motor, joint, mos_c, rotor_c}] for every arm motor and gripper of a connected DamiaoArm, as last read."""
+    """[{motor, joint, mos_c, rotor_c, position_rad, velocity_rad_s, torque_nm}] for every arm motor and gripper of a
+    connected DamiaoArm, as last read (a stalled motor shows as torque without motion)."""
     out: list[dict[str, Any]] = []
     for bus in robot.buses:
         group = arm._arms.get(bus.name)
         for index, motor in enumerate(bus.arm):
             native = group[motor.name] if group is not None else None
-            out.append({"motor": motor.name, "joint": f"joint{index + 1}" if len(robot.buses) == 1 else f"{bus.name}/joint{index + 1}",
-                        "mos_c": None if native is None else int(native.temperature_mos),
-                        "rotor_c": None if native is None else int(native.temperature_rotor)})
+            out.append({"motor": motor.name, "joint": f"joint{index + 1}" if len(robot.buses) == 1 else f"{bus.name}/joint{index + 1}", **_reading(native)})
         if bus.gripper is not None:
             gripper = arm._grippers.get(bus.gripper.name)
             native = gripper.motor if gripper is not None else None
-            out.append({"motor": bus.gripper.motor.name, "joint": "gripper",
-                        "mos_c": None if native is None else int(native.temperature_mos),
-                        "rotor_c": None if native is None else int(native.temperature_rotor)})
+            out.append({"motor": bus.gripper.motor.name, "joint": "gripper", **_reading(native)})
     return out
 
 

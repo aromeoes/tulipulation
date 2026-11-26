@@ -34,6 +34,13 @@ class ArmSpec:
     view_joints: list[float]
     grasp_aim: dict[str, float] = field(default_factory=dict)
     robot_type: str = ""
+    #: How far the gripper may open on the REAL arm, as a fraction of its travel (1.0: fully). The B601's adapter
+    #: maps 1.0 to the calibrated open stop and holds the jaws there with a constant current: held fully open the
+    #: gripper motor stalls against the stop and heats (winding 65 C at 1.0, cooled to 37 C at 0.9 within 25 min,
+    #: measured on the owner's arm on 2026-11-25). Simulation is not capped. The real fix belongs in DimOS's adapter.
+    #: This is the default until the arm's own limit is measured (tests/manual/gripper_open_limit.py stores it with
+    #: the project as `gripper_open_cap`, and that wins).
+    real_open_cap: float = 1.0
 
 
 def _b601(real: bool = False) -> ArmSpec:
@@ -78,6 +85,7 @@ def _b601(real: bool = False) -> ArmSpec:
         # seeed-arm-web's measurements of the B601 gripper along the approach.
         grasp_aim={"pad_behind_tcp": 0.03, "fingertip_reach": 0.0, "palm_behind_tcp": 0.064},
         robot_type="seeed_b601_dm",
+        real_open_cap=0.9,
     )
 
 

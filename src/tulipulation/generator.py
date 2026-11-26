@@ -89,6 +89,18 @@ def _taught_grasps(project: dict[str, Any]) -> Any:
     return TaughtGrasps.blueprint(project_api=_project_api(project))
 
 
+def real_open_cap(project: dict[str, Any], arm: Any) -> float:
+    """How far the real gripper may open: the limit measured on this project's arm (gripper_open_limit.py), else the
+    arm's default (arms.py)."""
+    measured = (project.get("gripper_open_cap") or {}).get("cap")
+    try:
+        if measured is not None and 0.5 <= float(measured) <= 1.0:
+            return float(measured)
+    except (TypeError, ValueError):
+        pass
+    return float(arm.real_open_cap)
+
+
 def real_calibration(camera: dict[str, Any], tip_frame: str) -> dict[str, Any] | None:
     """The camera's calibration made on the real arm, when it passed (or the person chose to use a rough one, which
     the page then marks `rough`) and is for the hand it sits on."""
@@ -161,6 +173,8 @@ def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
             visualization={"backend": "none"},
             world_frame="world",
             trajectory_parametrization={"backend": "simple_trapezoid"},
+            # never fully open on the real arm: the motor would stall against its open stop (arms.py says why)
+            gripper_open_cap=real_open_cap(project, arm),
         ),
         ManipulationSkills.blueprint(),
         _saved_poses(project),

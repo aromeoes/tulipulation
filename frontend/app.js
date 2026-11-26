@@ -1244,9 +1244,20 @@
     });
   }
   function jogStop() { if (jogTimer) { clearInterval(jogTimer); jogTimer = 0; } if (twistPub) twistPub.stop(); }
+  /* How far "open" opens: the planner's cap (planner.PlannerDoor.door_gripper_cap): below 1.0 only on the real B601,
+     whose motor stalls and heats held against its open stop (arms.py). Read when a project is ready. */
+  var gripCap = 1.0;
+  function readGripCap() {
+    gripCap = 1.0; var k = document.querySelector('.k[data-k="["]'); if (k) k.title = '';
+    if (!mods.planner || !tulip.real) return;
+    rpc('planner', 'door_gripper_cap').then(function (c) {
+      c = Number(c); if (!(c > 0 && c <= 1)) return; gripCap = c;
+      if (k && c < 1) k.title = 'Opens to ' + Math.round(c * 100) + ' %: fully open would press against the stop and heat the motor';
+    }).catch(function () {});
+  }
   function gripper(open) {
     if (blocked()) return;
-    (gripPub ? Promise.resolve(gripPub) : busReady.then(function (b) { return b.publisher('gripper_command', 'std_msgs.Float32'); }).then(function (p) { gripPub = p; return p; })).then(function (p) { var sent = p.put({ data: open ? 1.0 : 0.0 }); if (sent === 'tripped') sent = p.put({ data: open ? 1.0 : 0.0 }); linkState(sent === false ? p.status.error : null); tulip.grips = (tulip.grips || 0) + 1; });
+    (gripPub ? Promise.resolve(gripPub) : busReady.then(function (b) { return b.publisher('gripper_command', 'std_msgs.Float32'); }).then(function (p) { gripPub = p; return p; })).then(function (p) { var v = open ? gripCap : 0.0, sent = p.put({ data: v }); if (sent === 'tripped') sent = p.put({ data: v }); linkState(sent === false ? p.status.error : null); tulip.grips = (tulip.grips || 0) + 1; });
   }
   function typing(e) { var t = e.target; return t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT'); }
   /* The page is not in a state to teleop at all (no project, or a dialog is open): keys do nothing and say nothing. */
@@ -1446,9 +1457,13 @@
     e.hidden = false;
     e.textContent = zero ? 'Motor temperatures: all read as 0 °C' : 'Hottest motor: ' + top.m.joint + ' ' + top.t + ' °C';
     e.className = 'mtemp' + (top.t > TEMP_HOT ? ' hot' : top.t > TEMP_WARM ? ' warm' : '');
-    e.title = ms.map(function (m) { return m.joint + ': MOSFET ' + m.mos_c + ' °C, rotor ' + m.rotor_c + ' °C'; }).join('\n') + '\nAmber above ' + TEMP_WARM + ' °C, red above ' + TEMP_HOT + ' °C: thresholds chosen by Tulipulation, not Damiao\'s limits.';
+    e.title = ms.map(function (m) { return m.joint + ': MOSFET ' + m.mos_c + ' °C, rotor ' + m.rotor_c + ' °C' + (m.torque_nm == null ? '' : ', torque ' + m.torque_nm.toFixed(2) + ' N·m'); }).join('\n')
+      + (function () { var g = ms.filter(function (m) { return m.joint === 'gripper'; })[0]; return g && g.torque_nm != null ? '\nGripper torque ' + g.torque_nm.toFixed(2) + ' N·m' + (Math.abs(g.velocity_rad_s || 0) < 0.05 && Math.abs(g.torque_nm) > 0.2 ? ' while still: pressing on something (or against a stop)' : '') : ''; })() + '\nAmber above ' + TEMP_WARM + ' °C, red above ' + TEMP_HOT + ' °C: thresholds chosen by Tulipulation, not Damiao\'s limits.';
   }
   tulip.motorLine = motorLine;
+  // (registered here, after window.tulip exists: a load-time error here would leave the page empty)
+  tulip.gripCap = function () { return gripCap; };
+  tulip.onProject = (tulip.onProject || []).concat([function () { setTimeout(readGripCap, 500); }]);
   setInterval(function () {
     if (!mods.motors || tulip.real !== 'real' || document.hidden) { if (!mods.motors) $('motor-temps').hidden = true; return; }
     rpc('motors', 'motor_temperatures').then(motorLine).catch(function () {});

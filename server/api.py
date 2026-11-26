@@ -301,6 +301,19 @@ def create_project(body: dict) -> dict:
     return public(project)
 
 
+def gripper_open_cap(given: object) -> dict | None:
+    """How far this project's real gripper may open, as measured on the arm (tests/manual/gripper_open_limit.py)."""
+    if given is None:
+        return None
+    try:
+        cap = float(given["cap"])  # type: ignore[index]
+    except (KeyError, TypeError, ValueError):
+        raise ApiError(400, "the gripper's open limit needs a cap") from None
+    if not 0.5 <= cap <= 1.0:
+        raise ApiError(400, f"a gripper open limit of {cap} is not between 0.5 and 1.0")
+    return {"cap": round(cap, 3), **{k: given[k] for k in ("measured_at", "table", "stop_at", "free_torque_nm", "how") if k in given}}  # type: ignore[index]
+
+
 def taught_grasps(given: object) -> dict:
     """The grasps taught from the arm's pose, one per thing (taught_grasp.py), checked."""
     if not isinstance(given, dict):
@@ -345,6 +358,8 @@ def update_project(project_id: str, body: dict) -> dict:
         for key in ("name", "cameras", "tasks", "task", "poses", "layout", "calibration", "headset", "watch", "trust_mount", "perception", "software_sim"):
             if key in body:
                 project[key] = body[key]
+        if "gripper_open_cap" in body:
+            project["gripper_open_cap"] = gripper_open_cap(body["gripper_open_cap"])
         if "taught_grasps" in body:
             project["taught_grasps"] = taught_grasps(body["taught_grasps"])
         if "calibration_target" in body:

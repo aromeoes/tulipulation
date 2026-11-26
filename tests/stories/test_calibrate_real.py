@@ -29,7 +29,7 @@ HERE = [0.0, -0.62, -1.20, 1.33, 0.0, 0.0]       # the B601 at its Home pose, wh
 REAL_MODULES = [
     {"id": "controlcoordinator", "class": "DamiaoTwistCoordinator", "rpcs": [{"name": "set_estop"}, {"name": "task_invoke"}]},
     {"id": "b601dmconnection", "class": "B601DMConnection", "rpcs": [{"name": "motor_temperatures"}]},
-    {"id": "manipulationmodule", "class": "PlannerDoor", "rpcs": [{"name": n} for n in ("plan_to_joints", "door_status", "door_plan_joints", "door_execute", "door_cancel")]},
+    {"id": "manipulationmodule", "class": "PlannerDoor", "rpcs": [{"name": n} for n in ("plan_to_joints", "door_status", "door_plan_joints", "door_execute", "door_cancel", "door_gripper_cap")]},
     {"id": "handeyecalibration", "class": "HandEyeCalibration", "rpcs": [{"name": n} for n in ("calibration_capture", "calibration_look", "calibration_reset", "calibration_solve")]},
     {"id": "oakcamera", "class": "OakCamera", "rpcs": [{"name": "oak_status"}]},
     {"id": "taughtgrasps", "class": "TaughtGrasps", "rpcs": [{"name": "teach_now"}]},
@@ -71,6 +71,7 @@ def calib_page(chrome, stand):
     translation, rotation = mounts.optical_in_hand("b601", mounts.default_mount("b601", 0))
     stand.rpc("cameraposes", "camera_poses", [{"frame": "wrist_camera_color_optical_frame", "parent": "tcp", "translation_xyz": translation, "rotation_xyzw": rotation}])
     stand.rpc("manipulationmodule", "door_status", status(HERE))
+    stand.rpc("manipulationmodule", "door_gripper_cap", 0.93)
     stand.rpc("oakcamera", "oak_status", {"device": "OAK-D-S2", "usb": "HIGH", "colour": 100, "depth": 30, "error": None})
     stand.rpc("handeyecalibration", "calibration_reset", {"ok": True, "samples": 0})
     stand.says(running=made[0]["id"], mode="real", since_s=60)
@@ -223,7 +224,7 @@ def test_the_real_calibration_step_from_first_look_to_use(calib_page, stand):
 
 def temps(hottest: int) -> dict:
     motors = [{"motor": f"joint{k}", "joint": f"joint{k}", "mos_c": 35 + k, "rotor_c": 33 + k} for k in range(1, 7)]
-    motors.append({"motor": "gripper_motor", "joint": "gripper", "mos_c": hottest, "rotor_c": hottest - 4})
+    motors.append({"motor": "gripper_motor", "joint": "gripper", "mos_c": hottest, "rotor_c": hottest - 4, "position_rad": 6.1, "velocity_rad_s": 0.0, "torque_nm": 0.45 if hottest > 60 else 0.02})
     return {"ok": True, "motors": motors}
 
 
@@ -237,6 +238,8 @@ def test_the_teleop_panel_shows_the_hottest_motor(calib_page, stand, hottest, co
     line = page.js("({cls: document.getElementById('motor-temps').className, title: document.getElementById('motor-temps').title, hidden: document.getElementById('motor-temps').hidden})")
     assert not line["hidden"] and line["cls"] == ("mtemp " + colour).strip(), line
     assert "joint4: MOSFET 39 °C, rotor 37 °C" in line["title"] and "thresholds chosen by Tulipulation" in line["title"], line
+    stalled = "Gripper torque 0.45 N·m while still: pressing on something (or against a stop)"
+    assert (stalled in line["title"]) == (hottest > 60), line["title"]
     if colour == "hot":
         page.shot(SHOTS / "motor-temps-hot.png")
 
@@ -260,6 +263,14 @@ def test_the_perception_row_teaches_a_grasp_and_shows_it(calib_page, stand):
     page.wait_js("!!document.querySelector('#perc-list .prw[data-word=\\'cup\\'] .ptaught')", 5, "the taught line")
     line = page.js("({text: document.querySelector('#perc-list .prw[data-word=\\'cup\\'] .ptaught').textContent, title: document.querySelector('#perc-list .prw[data-word=\\'cup\\'] .ptaught').title})")
     assert line["text"] == "taught grasp: 70°, from the arm" and "70° from vertical" in line["title"] and "tries it first" in line["title"], line
+
+
+def test_on_the_real_arm_open_means_the_planner_s_cap(calib_page, stand):
+    """The gripper keys open to the planner's cap (door_gripper_cap), with the reason in the [ key's tooltip."""
+    page = calib_page
+    page.wait_js("tulip.gripCap() === 0.93", 10, "the cap read from the planner")
+    title = page.js("document.querySelector('.k[data-k=\\'[\\']').title")
+    assert title == "Opens to 93 %: fully open would press against the stop and heat the motor", title
 
 
 # last: it leaves the page in E-STOP, where nothing can be taught or moved
