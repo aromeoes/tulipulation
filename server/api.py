@@ -424,6 +424,9 @@ REAL_ARMS = {
 }
 #: The bitrate DimOS's OpenYAM connection expects on its SocketCAN interface (classical CAN, openyam_integration.md).
 CAN_BITRATE = 1_000_000
+#: Wrist cameras a real run drives: the OAK (tulipulation/oak_camera.py) and a USB camera such as the OpenYAM's own
+#: (DimOS's WebcamModule). Project camera types (CAMERAS above).
+REAL_CAMERAS = ("oak", "uvc")
 
 
 def _real_arm_names() -> str:
@@ -472,6 +475,29 @@ def real_launch(project: dict, body: dict) -> dict | None:
     return {"connection": known["connection"], "can_port": port, "confirmed_at": time.time()}
 
 
+def real_camera(cameras: list[dict], real: dict, body: dict) -> list[dict]:
+    """The project's cameras a real run has, and which driver: sets real["camera"] ("oak", "uvc" or None) and, for a
+    USB camera, real["camera_device"].
+
+    Of the project's cameras, the real run has the wrist camera when its driver is here and one is plugged in: an OAK
+    (the app's OakCamera module) or a USB camera (DimOS's WebcamModule, the way DimOS's OpenYAM blueprints run the
+    OpenYAM's own wrist camera); the others are simulated cameras and stay out. Camera only: the OAK only."""
+    kinds = ("oak",) if real.get("camera_only") else REAL_CAMERAS
+    wrist = [c for c in cameras[:1] if c.get("type") in kinds and (c.get("mount") or {}).get("parent") == "gripper"]
+    scanned = hardware.scan()["cameras"] if real["connection"] != "mock" or body.get("camera") or real.get("camera_only") else {}
+    found = bool(wrist) and bool(scanned.get(wrist[0]["type"], {}).get("found"))
+    if real.get("camera_only") and not found:
+        raise ApiError(409, "Camera only needs the project's wrist camera: " + ("no OAK camera is plugged into this machine." if wrist else "this project's first camera is not an OAK on the gripper."))
+    chosen = wrist if found else []
+    real["camera"] = chosen[0]["type"] if chosen else None
+    if real["camera"] == "uvc":
+        # the device's stable name (/dev/v4l/by-id/...), read now: video numbers change across replugs
+        real["camera_device"] = hardware.video_device(scanned["uvc"].get("node"))
+        if real["camera_device"] is None:
+            chosen, real["camera"] = [], None
+    return chosen
+
+
 def activate(project_id: str, body: dict) -> dict:
     """Write the project where the blueprint reads it; answer what to hand the Launcher."""
     with _lock:
@@ -509,14 +535,7 @@ def activate(project_id: str, body: dict) -> dict:
     }
     real = real_launch(project, body)
     if real is not None:
-        # of the project's cameras, the real run has the wrist camera when it is an OAK and one is plugged in
-        # (its driver is the app's OakCamera module); the others are simulated cameras and stay out
-        wrist = [c for c in active["cameras"][:1] if c.get("type") == "oak" and (c.get("mount") or {}).get("parent") == "gripper"]
-        found = hardware.scan()["cameras"].get("oak", {}).get("found") if real["connection"] != "mock" or body.get("camera") or real.get("camera_only") else False
-        if real.get("camera_only") and not (wrist and found):
-            raise ApiError(409, "Camera only needs the project's wrist camera: " + ("no OAK camera is plugged into this machine." if wrist else "this project's first camera is not an OAK on the gripper."))
-        active["cameras"] = wrist if (wrist and found) else []
-        real["camera"] = "oak" if active["cameras"] else None
+        active["cameras"] = real_camera(active["cameras"], real, body)
         active["real"] = real
         active["trust_mount"] = False   # a real camera's place is never taken from its mount
     # the mode the project last ran in: offered first the next time it is opened (the bare mock connection is a check's)

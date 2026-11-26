@@ -38,6 +38,13 @@ HEADSET_PORT = 8453
 REAL_WINDOW_S = 180.0
 
 
+#: A real USB wrist camera (the OpenYAM's own, DimOS's WebcamModule): the picture size the recorder and the page use
+#: for a real camera (as the OAK's), the rate (DimOS's OpenYAM blueprints: 30), and the prefix of its frame names.
+WEBCAM_SIZE = (1280, 720)
+WEBCAM_FPS = 30.0
+WEBCAM_FRAME_PREFIX = "wrist"
+
+
 #: The twist task's joint speed bound on the real arm, rad/s (DimOS's parameter, the value its A1Z teleop uses).
 REAL_JOG_MAX_JOINT_VELOCITY = 2.0
 
@@ -217,7 +224,9 @@ def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
     # the simulated bench says nothing about the real camera and is not used here.
     known = real_calibration(cameras[0], arm.tip_frame) if cameras else None
     sees = False
-    if asked.get("camera") == "oak" and cameras and (cameras[0].get("mount") or {}).get("parent") == "gripper":
+    # which real wrist camera the server found for this launch: an OAK, or a USB camera ("uvc", the OpenYAM's own)
+    camera_kind = asked.get("camera") if asked.get("camera") in ("oak", "uvc") else None
+    if camera_kind and cameras and (cameras[0].get("mount") or {}).get("parent") == "gripper":
         from tulipulation.camera_pose import CameraPoses
         from tulipulation.hand_eye import HandEyeCalibration
         from tulipulation.oak_camera import OakCamera
@@ -230,18 +239,37 @@ def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
             translation, rotation = mounts.optical_in_hand(arm.arm, cameras[0]["mount"])
         poses = [
             {"frame": frame, "parent": arm.tip_frame, "translation_xyz": list(translation), "rotation_xyzw": list(rotation)}
-            for frame in (f"{name}_color_optical_frame", f"{name}_depth_optical_frame")
+            for frame in (f"{name}_color_optical_frame", f"{name}_depth_optical_frame", f"{WEBCAM_FRAME_PREFIX}/camera_optical")
         ]
-        parts += [
-            OakCamera.blueprint(frame_id=f"{name}_color_optical_frame"),
-            CameraPoses.blueprint(cameras=poses),
-            PicturePreview.blueprint(),
-            # the guided calibration against the real arm (calibrate.js): it only looks; the page moves the arm
-            # through the planner, one view per press
-            HandEyeCalibration.blueprint(hand_frame=arm.tip_frame, arm=arm.arm),
-        ]
+        if camera_kind == "oak":
+            parts += [
+                OakCamera.blueprint(frame_id=f"{name}_color_optical_frame"),
+                CameraPoses.blueprint(cameras=poses),
+                PicturePreview.blueprint(),
+                # the guided calibration against the real arm (calibrate.js): it only looks; the page moves the arm
+                # through the planner, one view per press
+                HandEyeCalibration.blueprint(hand_frame=arm.tip_frame, arm=arm.arm),
+            ]
+        else:
+            # A USB camera on the wrist, as DimOS's OpenYAM blueprints run the OpenYAM's own (learning_collection.py,
+            # learning_rollout.py): DimOS's WebcamModule, here at the size the recorder and the page use. It publishes
+            # no transform of its own (`transform=None`): CameraPoses places its frame from the project's mount. It has
+            # no depth and no calibration: the picture only (no hand-eye calibration, no scene registration).
+            from dimos.hardware.sensors.camera.module import WebcamModule
+            from dimos.hardware.sensors.camera.webcam import WebcamConfig
+
+            parts += [
+                WebcamModule.blueprint(
+                    instance_name="WristCamera",
+                    hardware=WebcamConfig(camera_index=str(asked["camera_device"]), width=WEBCAM_SIZE[0], height=WEBCAM_SIZE[1], fps=WEBCAM_FPS, frame_id_prefix=WEBCAM_FRAME_PREFIX),
+                    frame_id=f"{WEBCAM_FRAME_PREFIX}/camera_optical",
+                    transform=None,
+                ),
+                CameraPoses.blueprint(cameras=poses),
+                PicturePreview.blueprint(),
+            ]
         features = {**DEFAULT_FEATURES, **(project.get("features") or {})}
-        sees = bool(known and features["perception"] and not asked.get("camera_only"))
+        sees = bool(camera_kind == "oak" and known and features["perception"] and not asked.get("camera_only"))
         if sees:
             # Calibrated on this arm: the same seeing and pick skills as the simulated bench's, in the world frame.
             from dimos.manipulation.pick_and_place_module import PickAndPlaceModule
@@ -266,7 +294,7 @@ def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
                     min_detections_for_permanent=1,
                 ),
             ]
-        elif features["perception"]:
+        elif features["perception"] and camera_kind == "oak":
             from dimos.perception.experimental.object_scene_registration import ObjectSceneRegistrationModule
 
             from tulipulation.scene_facts import PictureFacts
@@ -285,7 +313,7 @@ def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
                 ),
             ]
     features = {**DEFAULT_FEATURES, **(project.get("features") or {})}
-    has_camera = bool(asked.get("camera") == "oak" and cameras and (cameras[0].get("mount") or {}).get("parent") == "gripper")
+    has_camera = bool(camera_kind and cameras and (cameras[0].get("mount") or {}).get("parent") == "gripper")
     # The agent, as in the simulated project: DimOS's MCP server and agent, the app's chat module. On real hardware
     # the camera's place is never trusted, so it has the picture-only notes (it names what is in the picture
     # through the scene registration's detect skill; pick, place and positions ask for calibration), or the
@@ -296,7 +324,8 @@ def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
         from tulipulation.agent_chat import AgentChat
         from tulipulation.prompts import system_prompt
 
-        picture = bool(has_camera and features["perception"])   # with `sees`, the seeing notes instead
+        # with `sees`, the seeing notes instead; a USB camera has no detect skill (no depth): the blind notes
+        picture = bool(has_camera and camera_kind == "oak" and features["perception"])
         parts += [
             McpServer.blueprint(port=MCP_PORT),
             Agent.blueprint(system_prompt=system_prompt(arm, sees=sees, cameras=1 if has_camera else 0, picture=picture and not sees, look_for=seeing.look_for(project.get("perception"), None), real=True, stand_in=bool(asked.get("camera_only")))),

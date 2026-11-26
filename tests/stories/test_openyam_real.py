@@ -209,3 +209,61 @@ def test_the_page_knows_the_openyam_connection_as_real():
 
     assert {a["id"] for a in api.ARMS if a.get("real")} == set(api.REAL_ARMS) == set(generator.REAL_CONNECTIONS)
     assert {known["connection"] for known in api.REAL_ARMS.values()} == set(generator.REAL_CONNECTIONS.values())
+
+
+# ───────── the OpenYAM's own wrist camera: a USB camera through DimOS's WebcamModule ─────────
+
+WRIST = {"type": "uvc", "mount": {"parent": "gripper", "fwd": -5.0, "left": 0.0, "up": 5.0, "tilt": 20.0, "pan": 0.0, "roll": 0.0}}
+
+
+def test_the_real_openyam_runs_its_usb_wrist_camera_through_dimos_webcam_module():
+    """As DimOS's OpenYAM blueprints (learning_collection.py, learning_rollout.py): WebcamModule on the wrist camera,
+    here with the device's stable path, no transform of its own (the app's CameraPoses places its frame), no depth, so
+    no hand-eye calibration and no scene registration."""
+    device = "/dev/v4l/by-id/usb-USB_CAMERA_4K_USB_CAMERA_4K_01.00.00-video-index0"
+    project = {"arm": "openyam", "cameras": [WRIST], "features": {"agent": False, "recorder": False}}
+    bp = generator.build_real(project, {"connection": "openyam", "can_port": "can0", "camera": "uvc", "camera_device": device})
+    entries = {entry.module.__name__: entry for entry in bp.blueprints}
+    assert {"WebcamModule", "CameraPoses", "PicturePreview", "OpenYamConnection"} <= set(entries), sorted(entries)
+    assert not {"OakCamera", "HandEyeCalibration", "ObjectSceneRegistrationModule", "PictureFacts"} & set(entries), sorted(entries)
+    webcam = entries["WebcamModule"].kwargs
+    assert str(webcam["hardware"].camera_index) == device and webcam["transform"] is None
+    assert (webcam["hardware"].width, webcam["hardware"].height) == generator.WEBCAM_SIZE
+    poses = {pose["frame"] for pose in entries["CameraPoses"].kwargs["cameras"]}
+    assert f"{generator.WEBCAM_FRAME_PREFIX}/camera_optical" in poses
+    # without a camera found, the same project runs without one; the OAK path is unchanged
+    assert "WebcamModule" not in _modules(generator.build_real(project, {"connection": "openyam", "can_port": "can0", "camera": None}))
+    oak = _modules(generator.build_real({**project, "cameras": [{**WRIST, "type": "oak"}]}, {"connection": "openyam", "can_port": "can0", "camera": "oak"}))
+    assert "OakCamera" in oak and "HandEyeCalibration" in oak and "WebcamModule" not in oak
+
+
+def test_the_server_gives_a_real_run_the_usb_wrist_camera_by_its_stable_name(tmp_path, monkeypatch):
+    import api
+    import hardware
+
+    dev = tmp_path / "dev"
+    (dev / "v4l/by-id").mkdir(parents=True)
+    (dev / "video2").touch()
+    (dev / "video3").touch()
+    (dev / "v4l/by-id/usb-USB_CAMERA_4K-video-index0").symlink_to(dev / "video2")
+    (dev / "v4l/by-id/usb-USB_CAMERA_4K-video-index1").symlink_to(dev / "video3")
+    assert hardware.video_device("video2", dev_root=dev) == str(dev / "v4l/by-id/usb-USB_CAMERA_4K-video-index0")
+    assert hardware.video_device("video9", dev_root=dev) is None and hardware.video_device(None, dev_root=dev) is None
+
+    monkeypatch.setattr(api.hardware, "scan", lambda: {"cameras": {"uvc": {"found": True, "node": "video2"}}})
+    monkeypatch.setattr(api.hardware, "video_device", lambda node: f"/dev/v4l/by-id/cam-{node}")
+    real = {"connection": "openyam", "can_port": "can0"}
+    assert api.real_camera([WRIST], real, {}) == [WRIST]
+    assert real["camera"] == "uvc" and real["camera_device"] == "/dev/v4l/by-id/cam-video2"
+    # a simulated-only camera, or one that is not on the wrist, stays out
+    for cameras in ([{**WRIST, "type": "d435i"}], [{**WRIST, "mount": {"parent": "table"}}]):
+        real = {"connection": "openyam", "can_port": "can0"}
+        assert api.real_camera(cameras, real, {}) == [] and real["camera"] is None
+    # Camera only stays the OAK's
+    with pytest.raises(api.ApiError):
+        api.real_camera([WRIST], {"connection": "mock", "can_port": None, "camera_only": True}, {})
+
+
+def test_the_page_counts_dimos_webcam_module_as_the_real_camera():
+    page = (REPO / "frontend" / "app.js").read_text()
+    assert "if (has('oak_status') || m['class'] === 'WebcamModule') mods.oak = m.id;" in page

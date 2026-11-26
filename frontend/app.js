@@ -53,7 +53,8 @@
         if (has('plan_to_joints')) mods.planner = m.id;
         if (has('go_home') && has('move_to_joints')) mods.skills = m.id;
         if (has('pick_object')) mods.pick = m.id;
-        if (has('oak_status')) mods.oak = m.id;
+        // the run's real wrist camera: the OAK, or a USB camera through DimOS's WebcamModule (the OpenYAM's own)
+        if (has('oak_status') || m['class'] === 'WebcamModule') mods.oak = m.id;
         if (has('motor_temperatures')) mods.motors = m.id;
         if (has('teach_now')) mods.teach = m.id;
         if (has('preview_grasps')) mods.grasps = m.id;

@@ -66,7 +66,7 @@ def scan(sys_root: Path = Path("/sys"), dev_root: Path = Path("/dev")) -> dict:
     known_products = {d["product"].lower() for d in devices if d["match"]}
     extra = [v for v in video if v["name"] and not any(word in v["name"].lower() for word in IGNORED_VIDEO) and v["name"].lower() not in known_products]
     if extra:
-        cameras.setdefault("uvc", {"found": True, "how": f"video device {extra[0]['node']} ({extra[0]['name']})"})
+        cameras.setdefault("uvc", {"found": True, "how": f"video device {extra[0]['node']} ({extra[0]['name']})", "node": extra[0]["node"]})
     return {"arms": arms, "cameras": cameras, "usb": devices, "serial": serial, "serial_by_id": by_id, "can": can, "video": video}
 
 
@@ -109,6 +109,23 @@ def can_link(interface: str) -> dict:
         "bitrate": (data.get("bittiming") or {}).get("bitrate"),
         "state": data.get("state"),
     }
+
+
+def video_device(node: str | None, dev_root: Path = Path("/dev")) -> str | None:
+    """A stable path for a video device node such as "video2": its /dev/v4l/by-id link for the capture interface
+    ("-video-index0"; the name stays the same across replugs, the number may not), else /dev/<node>. Not opened."""
+    if not node:
+        return None
+    target = dev_root / node
+    by_id = dev_root / "v4l/by-id"
+    if by_id.is_dir():
+        for link in sorted(by_id.glob("*-video-index0")):
+            try:
+                if link.resolve() == target.resolve():
+                    return str(link)
+            except OSError:
+                continue
+    return str(target) if target.exists() else None
 
 
 def serial_port_of(usb_id: str, sys_root: Path = Path("/sys"), dev_root: Path = Path("/dev")) -> str | None:
