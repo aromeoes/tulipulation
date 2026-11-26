@@ -136,6 +136,8 @@ def test_T6_a_key_pressed_while_someone_else_has_the_arm_is_amber_and_the_view_s
     page.click("#mainbox")
     episode = record(page, dimos, name="Who has the arm", seconds=2.0)
     try:
+        # the list is drawn again after the save: wait for the new row before pressing its replay
+        page.wait_js(f"!!document.querySelector('.rrow[data-episode=\\'{episode['id']}\\'] [data-act=replay]')", 20, "the new episode's row")
         page.click(f'.rrow[data-episode="{episode["id"]}"] [data-act="replay"]')
         page.wait_js("tulip.replayState && tulip.replayState.frames > 2 && tulip.holder().who === 'replay'", 40, "the replay")
         got = press_w(page, dimos)
