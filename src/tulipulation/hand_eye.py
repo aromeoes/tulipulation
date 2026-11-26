@@ -107,6 +107,84 @@ def solve_with_lens(samples: list[tuple[np.ndarray, np.ndarray]], views: list, s
     return result
 
 
+# ───────── the lens step: the arm still, the board moved by hand under the camera ─────────
+#: shots the page asks for (at least LENS_MIN_SAMPLES), and the most kept
+LENS_SHOTS_WANTED = 15
+LENS_SHOTS_MAX = 30
+#: the board counts as held still when its corners moved less than this (mean, full-size pixels) since the last look
+LENS_STILL_PX = 2.0
+#: and a still board is a new shot when it is this different from every shot already taken (`shot_gap`)
+LENS_NEW_SPOT = 0.12
+#: cells across and down the picture for the coverage the page shows
+LENS_GRID = (6, 4)
+
+
+def shot_shape(corners: np.ndarray, size: tuple[int, int], inner: tuple[int, int]) -> np.ndarray:
+    """Where the board is in the picture and how: its centre (0 to 1 across and down), its size (square root of
+    the share of the picture its corners span) and how it is tilted (the difference of opposite sides, -1 to 1)."""
+    import cv2
+
+    points = np.asarray(corners, dtype=np.float32).reshape(int(inner[1]), int(inner[0]), 2)
+    width, height = size
+    centre = points.reshape(-1, 2).mean(axis=0)
+    area = cv2.contourArea(cv2.convexHull(points.reshape(-1, 2))) / float(width * height)
+
+    def length(a: np.ndarray, b: np.ndarray) -> float:
+        return float(np.linalg.norm(a - b))
+
+    top, bottom = length(points[0, 0], points[0, -1]), length(points[-1, 0], points[-1, -1])
+    left, right = length(points[0, 0], points[-1, 0]), length(points[0, -1], points[-1, -1])
+    return np.array([centre[0] / width, centre[1] / height, np.sqrt(max(area, 0.0)), (top - bottom) / (top + bottom), (left - right) / (left + right)])
+
+
+def shot_gap(shape: np.ndarray, taken: list[np.ndarray]) -> float:
+    """How different a board is from the nearest shot already taken: the centre's move plus the change of size and
+    of tilt (infinite with no shot yet)."""
+    if not taken:
+        return float("inf")
+    gaps = [float(np.hypot(*(shape[:2] - other[:2])) + abs(shape[2] - other[2]) + abs(shape[3] - other[3]) + abs(shape[4] - other[4])) for other in taken]
+    return min(gaps)
+
+
+def covered_cells(shots: list[np.ndarray], size: tuple[int, int], grid: tuple[int, int] = LENS_GRID) -> set[tuple[int, int]]:
+    """The cells of the picture some shot's board corners fall in."""
+    width, height = size
+    cells: set[tuple[int, int]] = set()
+    for corners in shots:
+        for x, y in np.asarray(corners, dtype=np.float64).reshape(-1, 2):
+            if 0 <= x < width and 0 <= y < height:
+                cells.add((min(grid[0] - 1, int(x / width * grid[0])), min(grid[1] - 1, int(y / height * grid[1]))))
+    return cells
+
+
+def lens_picture(bgr: np.ndarray, corners: np.ndarray | None, inner: tuple[int, int], cells: set[tuple[int, int]], state: str, width: int = 640) -> str:
+    """The picture the lens step shows: the parts already covered by shots tinted, the board's corners drawn when the
+    whole board is seen (green when held still, amber while it moves), as a small JPEG data URL."""
+    import base64
+
+    import cv2
+
+    scale = width / float(bgr.shape[1])
+    small = cv2.resize(bgr, (width, int(round(bgr.shape[0] * scale))), interpolation=cv2.INTER_AREA)
+    tint = small.copy()
+    gx, gy = LENS_GRID
+    cw, ch = small.shape[1] / gx, small.shape[0] / gy
+    for cx, cy in cells:
+        cv2.rectangle(tint, (int(cx * cw), int(cy * ch)), (int((cx + 1) * cw), int((cy + 1) * ch)), (90, 200, 90), -1)
+    small = cv2.addWeighted(tint, 0.22, small, 0.78, 0)
+    for i in range(1, gx):
+        cv2.line(small, (int(i * cw), 0), (int(i * cw), small.shape[0]), (255, 255, 255), 1)
+    for j in range(1, gy):
+        cv2.line(small, (0, int(j * ch)), (small.shape[1], int(j * ch)), (255, 255, 255), 1)
+    if corners is not None:
+        drawn = (np.asarray(corners, dtype=np.float32).reshape(-1, 1, 2) * scale).astype(np.float32)
+        cv2.drawChessboardCorners(small, (int(inner[0]), int(inner[1])), drawn, True)
+        colour = (60, 190, 60) if state in ("shot", "seen before") else (0, 170, 240)
+        cv2.rectangle(small, (1, 1), (small.shape[1] - 2, small.shape[0] - 2), colour, 3)
+    ok, jpeg = cv2.imencode(".jpg", small, [cv2.IMWRITE_JPEG_QUALITY, 75])
+    return "data:image/jpeg;base64," + base64.b64encode(jpeg.tobytes()).decode() if ok else ""
+
+
 def board_points(inner: tuple[int, int], square_m: float) -> np.ndarray:
     """A chessboard's inner corners in its own frame (N x 3): x along the rows of `inner[0]` corners, y across them,
     z = x cross y (into the board when it is seen from the front); the origin is the inner corner next to a black
@@ -385,6 +463,14 @@ class HandEyeCalibration(Module):
         # with a lens to measure: the first look's correction from the table (true / guessed focal length, the same for
         # every view), so each view's distance is said as it is
         self._lens_scale: float | None = None
+        # the lens step, per camera: its shots (corners, board points, where the board was), the last look (corners,
+        # time) for stillness, when the last shot was taken, the picture size, and the lens measured from the shots
+        # ({"public", "matrix", "dist"}): from then on every look in this run uses it
+        self._lens_shots: dict[int, list[tuple[np.ndarray, np.ndarray, np.ndarray]]] = {}
+        self._lens_prev: dict[int, tuple[np.ndarray, float]] = {}
+        self._lens_last_shot: dict[int, float] = {}
+        self._lens_size: dict[int, tuple[int, int]] = {}
+        self._lens: dict[int, dict[str, Any]] = {}
         self.tfbuffer  # start buffering transforms now, not at the first capture
         for index, prefix in enumerate(("", "cam1_", "cam2_", "cam3_")):
             image_port: In[Image] = getattr(self, f"{prefix}color_image")
@@ -405,6 +491,9 @@ class HandEyeCalibration(Module):
         camera_matrix, dist_coeffs = camera_info_to_cv_matrices(info)
         matrix = np.asarray(camera_matrix, dtype=np.float64)
         dist = None if dist_coeffs is None else np.asarray(dist_coeffs, dtype=np.float64)
+        measured = self._lens.get(camera)
+        if measured is not None:   # the lens step measured it in this run: every look uses that, not the reported one
+            matrix, dist = measured["matrix"], measured["dist"]
         gray = image.to_grayscale().as_numpy()
         self._last_size = (int(gray.shape[1]), int(gray.shape[0]))
         self._last_matrix = matrix
@@ -413,7 +502,7 @@ class HandEyeCalibration(Module):
             points = board_points(tuple(target["inner"]), target["square_m"])
             pose, error = board_pose(seen, points, matrix, dist)
             # with a lens still to be measured the reported one cannot judge a view: the lens's own fit decides later
-            if error > VIEW_REPROJECTION_PX and not self.config.estimate_lens:
+            if error > VIEW_REPROJECTION_PX and not (self.config.estimate_lens and measured is None):
                 raise RuntimeError(f"The chessboard's corners do not fit one flat board ({error:.1f} px): is it bent, or moving?")
             self._last_view = (seen, matrix, dist, points)
             return pose, image, f"{target['inner'][0]} x {target['inner'][1]}"
@@ -449,12 +538,13 @@ class HandEyeCalibration(Module):
         width, height = self._last_size
         m = self._last_matrix.copy()
         scale = None
-        if self.config.estimate_lens and outline is not None:
+        measured = int(camera) in self._lens   # the lens step measured it: the look's distance is right as it is
+        if self.config.estimate_lens and outline is not None and not measured:
             # the guessed lens puts the board at the wrong distance (85 cm for about 45 on 2026-11-26): correct the
             # distance from the table, and the lens the page plans its views with by the same factor
-            camera = self.tfbuffer.get(self.config.world_frame, image.frame_id, image.ts, 0.2, forward_tolerance=0.2) if image.frame_id else None
-            if camera is not None:
-                scale = on_the_table(camera.to_matrix(), seen, np.asarray(outline, dtype=np.float64).mean(axis=0), self.config.table_z)
+            optical = self.tfbuffer.get(self.config.world_frame, image.frame_id, image.ts, 0.2, forward_tolerance=0.2) if image.frame_id else None
+            if optical is not None:
+                scale = on_the_table(optical.to_matrix(), seen, np.asarray(outline, dtype=np.float64).mean(axis=0), self.config.table_z)
             self._lens_scale = scale
             if scale is not None:
                 seen = seen.copy()
@@ -470,12 +560,14 @@ class HandEyeCalibration(Module):
             "world_T_hand": [[round(float(v), 6) for v in row] for row in hand],
             "outline": None if outline is None else [[round(float(v), 4) for v in row] for row in outline],
             "intrinsics": {"fx": float(m[0, 0]), "fy": float(m[1, 1]), "cx": float(m[0, 2]), "cy": float(m[1, 2]), "width": width, "height": height},
-            # the page plans more views, spread over the picture, when the lens is measured too
-            "measures_lens": bool(self.config.estimate_lens),
+            # the page plans more views, spread over the picture, when the lens is measured from them too
+            "measures_lens": bool(self.config.estimate_lens and not measured),
+            # the lens step measured the lens in this run: the page plans its round in two stages (small moves first)
+            "lens_measured": bool(measured),
             # with a lens to measure: how much nearer the table put the board than the guessed lens did (None: not
             # corrected, the camera's place in the world was not known at the picture's time)
             "lens_scale": None if scale is None else round(float(scale), 4),
-            "min_views": LENS_MIN_SAMPLES if self.config.estimate_lens else MIN_SAMPLES,
+            "min_views": LENS_MIN_SAMPLES if (self.config.estimate_lens and not measured) else MIN_SAMPLES,
         }
 
     @rpc
@@ -493,8 +585,9 @@ class HandEyeCalibration(Module):
             samples.append((hand, tag))
             self._views.setdefault(int(camera), []).append(self._last_view)
             count = len(samples)
-        least = LENS_MIN_SAMPLES if self.config.estimate_lens else MIN_SAMPLES
-        distance = float(np.linalg.norm(tag[:3, 3])) * (self._lens_scale or 1.0 if self.config.estimate_lens else 1.0)
+        guessed = self.config.estimate_lens and int(camera) not in self._lens   # the lens is still the reported guess
+        least = LENS_MIN_SAMPLES if guessed else MIN_SAMPLES
+        distance = float(np.linalg.norm(tag[:3, 3])) * (self._lens_scale or 1.0 if guessed else 1.0)
         return {"ok": True, "samples": count, "needed": max(0, least - count), "tag": ident, "distance_m": distance}
 
     @rpc
@@ -511,11 +604,138 @@ class HandEyeCalibration(Module):
         with self._lock:
             samples = list(self._samples.get(int(camera), []))
             views = list(self._views.get(int(camera), []))
-        if self.config.estimate_lens:
+        measured = self._lens.get(int(camera))
+        if self.config.estimate_lens and measured is None:
             return solve_with_lens(samples, views, self._last_size, self.config.arm, self.config.hand_frame)
         if len(samples) < MIN_SAMPLES:
             return {"ok": False, "pass": False, "message": f"Need at least {MIN_SAMPLES} samples, have {len(samples)}", "why": f"Only {len(samples)} views were usable; at least {MIN_SAMPLES} are needed."}
-        return solve(samples, views, self.config.arm, self.config.hand_frame)
+        result = solve(samples, views, self.config.arm, self.config.hand_frame)
+        if measured is not None:   # the lens the views were measured with goes with the result, and is saved with it
+            result["lens"] = dict(measured["public"])
+        return result
+
+    @rpc
+    def calibration_estimate(self, camera: int = 0) -> dict[str, Any]:
+        """A first, rough place of the camera on the hand from the views taken so far (the closed-form solve, no
+        verdict): the page plans the rest of the round with it instead of the project's mount estimate."""
+        from scipy.spatial.transform import Rotation
+
+        with self._lock:
+            samples = list(self._samples.get(int(camera), []))
+        if len(samples) < 3:
+            return {"ok": False, "message": f"Need at least 3 views for a first estimate, have {len(samples)}"}
+        hand_T_camera, spread_mm = solve_hand_eye(samples)
+        return {"ok": True, "samples": len(samples), "spread_mm": round(spread_mm, 1),
+                "translation_xyz": [round(float(v), 5) for v in hand_T_camera[:3, 3]],
+                "rotation_xyzw": [round(float(v), 6) for v in Rotation.from_matrix(hand_T_camera[:3, :3]).as_quat()]}
+
+    # ───────── the lens step (a camera whose lens is not known): the arm still, the board moved by hand ─────────
+    @rpc
+    def lens_status(self, camera: int = 0) -> dict[str, Any]:
+        """Whether this camera's lens is to be measured, whether it was in this run, and the shots so far."""
+        camera = int(camera)
+        measured = self._lens.get(camera)
+        return {"needed": bool(self.config.estimate_lens), "measured": None if measured is None else dict(measured["public"]),
+                "shots": len(self._lens_shots.get(camera, [])), "wanted": LENS_SHOTS_WANTED, "least": LENS_MIN_SAMPLES}
+
+    @rpc
+    def lens_view(self, camera: int = 0, target: dict[str, Any] | None = None) -> dict[str, Any]:
+        """One look at the camera's latest picture for the lens step (nothing moves). When the whole board is seen,
+        held still, and in a spot or at a slant not taken yet, it is kept as a shot. The answer has the picture with
+        the board's corners and the parts of the picture already covered drawn on it."""
+        import time
+
+        import cv2
+
+        camera = int(camera)
+        image = self._images.get(camera)
+        if image is None:
+            return {"ok": False, "message": "No picture from the camera yet"}
+        target = target_of(target, self.config)
+        if target["type"] != "chessboard":
+            return {"ok": False, "message": "The lens is measured with the printed chessboard"}
+        inner = (int(target["inner"][0]), int(target["inner"][1]))
+        bgr = image.to_bgr().to_opencv()
+        gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+        size = (int(gray.shape[1]), int(gray.shape[0]))
+        self._lens_size[camera] = size
+        seen = None
+        # a quick look at half size first: most pictures while the board is being moved have no whole board
+        half = cv2.resize(gray, (size[0] // 2, size[1] // 2), interpolation=cv2.INTER_AREA)
+        quick, _ = cv2.findChessboardCornersSB(half, inner, flags=cv2.CALIB_CB_NORMALIZE_IMAGE)
+        if quick:
+            try:
+                seen = find_board(gray, inner)
+            except RuntimeError:
+                seen = None
+        now = time.time()
+        with self._lock:
+            shots = self._lens_shots.setdefault(camera, [])
+            state, took = "none", False
+            if seen is not None:
+                before = self._lens_prev.get(camera)
+                still = before is not None and now - before[1] < 1.5 and float(np.mean(np.linalg.norm(before[0] - seen, axis=-1))) < LENS_STILL_PX
+                self._lens_prev[camera] = (seen, now)
+                shape = shot_shape(seen, size, inner)
+                new = shot_gap(shape, [shot[2] for shot in shots]) > LENS_NEW_SPOT
+                state = "moving" if not still else ("shot" if new else "seen before")
+                if still and new and now - self._lens_last_shot.get(camera, 0.0) > 0.8 and len(shots) < LENS_SHOTS_MAX:
+                    shots.append((seen.copy(), board_points(inner, target["square_m"]), shape))
+                    self._lens_last_shot[camera] = now
+                    took = True
+            else:
+                self._lens_prev.pop(camera, None)
+            cells = covered_cells([shot[0] for shot in shots], size)
+            count = len(shots)
+        gx, gy = LENS_GRID
+        return {"ok": True, "found": seen is not None, "state": state, "took": took, "shots": count, "wanted": LENS_SHOTS_WANTED,
+                "least": LENS_MIN_SAMPLES, "coverage": round(len(cells) / float(gx * gy), 2), "picture": lens_picture(bgr, seen, inner, cells, state)}
+
+    @rpc
+    def lens_solve(self, camera: int = 0) -> dict[str, Any]:
+        """The lens from the shots of the lens step; when it fits them (PASS_LENS_PX) every look of this run uses it."""
+        camera = int(camera)
+        with self._lock:
+            shots = list(self._lens_shots.get(camera, []))
+        if len(shots) < LENS_MIN_SAMPLES:
+            return {"ok": False, "pass": False, "why": f"{len(shots)} shots so far: measuring the lens needs at least {LENS_MIN_SAMPLES}."}
+        size = self._lens_size.get(camera) or self._last_size
+        lens = measure_lens([(shot[0], None, None, shot[1]) for shot in shots], size, None)
+        matrix, dist = lens.pop("matrix"), lens.pop("dist")
+        lens["shots"] = len(shots)
+        cells = covered_cells([shot[0] for shot in shots], size)
+        coverage = round(len(cells) / float(LENS_GRID[0] * LENS_GRID[1]), 2)
+        if lens["rms_px"] > PASS_LENS_PX:
+            return {"ok": True, "pass": False, "lens": lens, "coverage": coverage,
+                    "why": f"The lens leaves the board's corners {lens['rms_px']:.1f} px from where they were seen (more than {PASS_LENS_PX:.0f}): a shot was blurred or the board bent. Start over, and hold the board flat and still."}
+        with self._lock:
+            self._lens[camera] = {"public": lens, "matrix": matrix, "dist": dist}
+        return {"ok": True, "pass": True, "lens": lens, "coverage": coverage, "why": f"Lens measured from {len(shots)} shots: the corners land within {lens['rms_px']:.2f} px."}
+
+    @rpc
+    def lens_reset(self, camera: int = 0) -> dict[str, Any]:
+        """Start the lens step over: no shots, and the measured lens (if any) is no longer used."""
+        camera = int(camera)
+        with self._lock:
+            for kept in (self._lens_shots, self._lens_prev, self._lens_last_shot, self._lens):
+                kept.pop(camera, None)
+        return {"ok": True, "shots": 0}
+
+    @rpc
+    def lens_use_reported(self, camera: int = 0) -> dict[str, Any]:
+        """Use the lens the camera reports (a lens measured earlier and saved with the project) instead of measuring."""
+        camera = int(camera)
+        info = self._infos.get(camera)
+        if info is None:
+            return {"ok": False, "why": "No camera info yet"}
+        camera_matrix, dist_coeffs = camera_info_to_cv_matrices(info)
+        matrix = np.asarray(camera_matrix, dtype=np.float64)
+        dist = np.zeros(5) if dist_coeffs is None else np.asarray(dist_coeffs, dtype=np.float64).reshape(-1)
+        lens = {"width": int(info.width), "height": int(info.height), "rms_px": None, "fx": round(float(matrix[0, 0]), 3), "fy": round(float(matrix[1, 1]), 3),
+                "cx": round(float(matrix[0, 2]), 3), "cy": round(float(matrix[1, 2]), 3), "distortion": [round(float(v), 6) for v in dist[:5]], "model": "plumb_bob", "saved": True}
+        with self._lock:
+            self._lens[camera] = {"public": lens, "matrix": matrix, "dist": dist}
+        return {"ok": True, "pass": True, "lens": lens, "why": "Using the lens saved with the project."}
 
     @rpc
     def calibration_fixed(self, camera: int) -> dict[str, Any]:
