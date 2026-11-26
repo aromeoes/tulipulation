@@ -57,7 +57,10 @@ def measure_lens(views: list, size: tuple[int, int], guess: np.ndarray) -> dict[
 
     objects = [np.asarray(view[3], dtype=np.float32).reshape(-1, 3) for view in views]
     corners = [np.asarray(view[0], dtype=np.float32).reshape(-1, 1, 2) for view in views]
-    rms, matrix, dist, _, _ = cv2.calibrateCamera(objects, corners, size, np.asarray(guess, dtype=np.float64).copy(), np.zeros(5), flags=cv2.CALIB_USE_INTRINSIC_GUESS | cv2.CALIB_FIX_K3)
+    # OpenCV's own start (from the views' homographies), not the reported lens: DimOS's 60 degree guess can be off by
+    # a factor of two (the owner's USB camera on 2026-11-26), and a start that far off can end in a wrong minimum
+    del guess
+    rms, matrix, dist, _, _ = cv2.calibrateCamera(objects, corners, size, None, None, flags=cv2.CALIB_FIX_K3)
     matrix, dist = np.asarray(matrix, dtype=np.float64), np.asarray(dist, dtype=np.float64).reshape(-1)
     return {
         "width": int(size[0]), "height": int(size[1]), "rms_px": round(float(rms), 3),
@@ -65,6 +68,20 @@ def measure_lens(views: list, size: tuple[int, int], guess: np.ndarray) -> dict[
         "distortion": [round(float(v), 6) for v in dist[:5]], "model": "plumb_bob",
         "matrix": matrix, "dist": dist,
     }
+
+
+def on_the_table(world_T_camera: np.ndarray, camera_T_target: np.ndarray, centre: np.ndarray, table_z: float) -> float | None:
+    """How much nearer the board really is than a guessed lens puts it, from the board lying flat on the table: where
+    the camera's line of sight to the board's centre meets the table, as a scale of the guessed distance. One picture
+    cannot tell a near board through a wide lens from a far one through a narrow lens; the table can. None when the
+    line of sight does not come down to the table in front of the camera."""
+    camera = world_T_camera[:3, 3]
+    seen = (world_T_camera @ camera_T_target @ np.append(centre, 1.0))[:3]
+    ray = seen - camera
+    if ray[2] > -1e-6:
+        return None
+    scale = float((table_z - camera[2]) / ray[2])
+    return scale if 0.1 < scale < 4.0 else None
 
 
 def lens_matrix(lens: dict[str, Any]) -> tuple[np.ndarray, np.ndarray]:
@@ -334,6 +351,9 @@ class HandEyeCalibrationConfig(ModuleConfig):
     #: the camera's lens is not known (a USB camera): the views are kept whatever the reported lens makes of them, and
     #: the solve measures the lens from them first (`solve_with_lens`). A printed chessboard only.
     estimate_lens: bool = False
+    #: the table top's height in the world frame (each arm's origin stands bench.MOUNT_Z above it, so 0): with a lens
+    #: still to be measured, the first look takes the board as lying flat on it (`on_the_table`)
+    table_z: float = 0.0
 
 
 class HandEyeCalibration(Module):
@@ -362,6 +382,9 @@ class HandEyeCalibration(Module):
         self._last_view: tuple[np.ndarray, np.ndarray, np.ndarray | None, np.ndarray] | None = None
         self._last_size: tuple[int, int] = (0, 0)
         self._last_matrix: np.ndarray = np.eye(3)
+        # with a lens to measure: the first look's correction from the table (true / guessed focal length, the same for
+        # every view), so each view's distance is said as it is
+        self._lens_scale: float | None = None
         self.tfbuffer  # start buffering transforms now, not at the first capture
         for index, prefix in enumerate(("", "cam1_", "cam2_", "cam3_")):
             image_port: In[Image] = getattr(self, f"{prefix}color_image")
@@ -424,7 +447,20 @@ class HandEyeCalibration(Module):
         target = target_of(target, self.config)
         outline = board_outline(tuple(target["inner"]), target["square_m"]) if target["type"] == "chessboard" else None
         width, height = self._last_size
-        m = self._last_matrix
+        m = self._last_matrix.copy()
+        scale = None
+        if self.config.estimate_lens and outline is not None:
+            # the guessed lens puts the board at the wrong distance (85 cm for about 45 on 2026-11-26): correct the
+            # distance from the table, and the lens the page plans its views with by the same factor
+            camera = self.tfbuffer.get(self.config.world_frame, image.frame_id, image.ts, 0.2, forward_tolerance=0.2) if image.frame_id else None
+            if camera is not None:
+                scale = on_the_table(camera.to_matrix(), seen, np.asarray(outline, dtype=np.float64).mean(axis=0), self.config.table_z)
+            self._lens_scale = scale
+            if scale is not None:
+                seen = seen.copy()
+                seen[:3, 3] *= scale
+                m[0, 0] *= scale
+                m[1, 1] *= scale
         return {
             "ok": True,
             "target": target,
@@ -436,6 +472,9 @@ class HandEyeCalibration(Module):
             "intrinsics": {"fx": float(m[0, 0]), "fy": float(m[1, 1]), "cx": float(m[0, 2]), "cy": float(m[1, 2]), "width": width, "height": height},
             # the page plans more views, spread over the picture, when the lens is measured too
             "measures_lens": bool(self.config.estimate_lens),
+            # with a lens to measure: how much nearer the table put the board than the guessed lens did (None: not
+            # corrected, the camera's place in the world was not known at the picture's time)
+            "lens_scale": None if scale is None else round(float(scale), 4),
             "min_views": LENS_MIN_SAMPLES if self.config.estimate_lens else MIN_SAMPLES,
         }
 
@@ -455,7 +494,8 @@ class HandEyeCalibration(Module):
             self._views.setdefault(int(camera), []).append(self._last_view)
             count = len(samples)
         least = LENS_MIN_SAMPLES if self.config.estimate_lens else MIN_SAMPLES
-        return {"ok": True, "samples": count, "needed": max(0, least - count), "tag": ident, "distance_m": float(np.linalg.norm(tag[:3, 3]))}
+        distance = float(np.linalg.norm(tag[:3, 3])) * (self._lens_scale or 1.0 if self.config.estimate_lens else 1.0)
+        return {"ok": True, "samples": count, "needed": max(0, least - count), "tag": ident, "distance_m": distance}
 
     @rpc
     def calibration_reset(self, camera: int = 0) -> dict[str, Any]:

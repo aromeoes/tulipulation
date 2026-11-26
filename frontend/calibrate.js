@@ -162,7 +162,6 @@
   function realButtons() {
     var s = state || {}, moving = !!s.moving, n = s.views ? s.views.length : 0;
     $('calib-stop').hidden = !moving;
-    $('calib-estop').hidden = false;
     var go = $('calib-go');
     go.disabled = moving || !!s.solving || C.blocked();
     go.textContent = moving ? 'Moving to view ' + s.k + ' of ' + n + '…' : !s.look ? 'First look' : s.k < n ? (automatic() && s.k > 0 ? 'Continue from view ' : 'Next view (') + (s.k + 1) + ' of ' + n + (automatic() && s.k > 0 ? '' : ')') : 'Solve';
@@ -211,15 +210,15 @@
       var here = st.joints.position.slice(), names = st.joints.name || (st.presets.home && st.presets.home.name);
       var chosen = views(centre.toArray(), hc, here, names, boardTest(look, wb), !!look.measures_lens);
       state.look = look; state.board = wb; state.views = chosen; state.k = 0; state.minViews = look.min_views || 6;
-      line('Board found, ' + Math.round(look.distance_m * 100) + ' cm from the camera. ' + chosen.length + ' views chosen around it.'
+      line('Board found, ' + Math.round(look.distance_m * 100) + ' cm from the camera' + (look.lens_scale ? ' (from where it lies on the table: the lens is not measured yet)' : '') + '. ' + chosen.length + ' views chosen around it.'
         + (look.measures_lens ? ' This camera\'s lens is measured from the same views first (at least ' + state.minViews + ' are needed), then its place on the hand.' : ''));
       if (!chosen.length) { line('No view around the board passes the safety rules (camera at least 18 cm above the table, looking down, board 25 to 60 cm away and wholly in the picture). Move the board nearer the middle of the arm\'s reach and press First look again.', 'bad'); state.look = null; realButtons(); return; }
       // the first look is the first sample: the arm has not moved
       return rpc('calibration', 'calibration_capture', [i, t]).then(function (c) {
         if (c.ok) { state.samples = c.samples; line('View 0 (where the arm was): board seen (' + c.samples + ' view)'); }
         line(automatic()
-          ? 'The arm now goes through the views by itself, one move at a time through DimOS\'s planner, and solves at the end. E-STOP stays in reach; Stop halts it, and Continue goes on from there.'
-          : 'Each press of Next view moves the arm to one view through DimOS\'s planner. E-STOP stays in reach; Stop halts a move.');
+          ? 'The arm now goes through the views by itself, one move at a time through DimOS\'s planner, and solves at the end. Stop halts it where it is, and Continue goes on from there; the E-STOP in the top bar stays in reach.'
+          : 'Each press of Next view moves the arm to one view through DimOS\'s planner. Stop halts a move; the E-STOP in the top bar stays in reach.');
         realButtons();
         if (automatic() && mine === run) afterView(i, mine);
       });
@@ -315,14 +314,13 @@
     $('calib-target').hidden = !real(); if (real()) shownTarget();
     $('calib').classList.toggle('side', real());   // on the real arm the dialog leaves the page (E-STOP, the camera's picture, the arm) in view
     $('calib-log').innerHTML = ''; $('calib-result').hidden = true; $('calib-use').hidden = true; $('calib-saved').hidden = true; $('calib-go').hidden = false; $('calib-go').disabled = false; $('calib-go').textContent = 'Start';
-    $('calib-stop').hidden = true; $('calib-estop').hidden = !real(); $('calib-solve').hidden = true; $('calib-rough').hidden = true; $('calib-rough-say').hidden = true;
+    $('calib-stop').hidden = true; $('calib-solve').hidden = true; $('calib-rough').hidden = true; $('calib-rough-say').hidden = true;
     if (real()) realButtons();
     $('calib').hidden = false; $('calib').dataset.camera = i;
   }
   $('calib-go').addEventListener('click', function () { start(+$('calib').dataset.camera); });
   $('calib-solve').addEventListener('click', function () { solveReal(+$('calib').dataset.camera); });
   $('calib-stop').addEventListener('click', stopMove);
-  $('calib-estop').addEventListener('click', function () { if (!tulip.estop) $('stop').click(); run++; if (state) state.moving = false; setTimeout(function () { if (real() && !$('calib').hidden) realButtons(); }, 300); });
   $('calib-t-type').addEventListener('change', function () { $('calib-t-board').hidden = $('calib-t-type').value !== 'chessboard'; });
   $('calib-no').addEventListener('click', function () { var moving = state && (state.running || state.moving); run++; if (moving) rpc('planner', 'door_cancel').catch(function () {}); $('calib').hidden = true; });
   $('calib-rough').addEventListener('click', function () {

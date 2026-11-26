@@ -93,12 +93,13 @@ def moves(stand) -> list[str]:
 
 def test_the_real_calibration_step_from_first_look_to_use(calib_page, stand):
     page = calib_page
-    # the camera's badge can be pressed on the real arm, and opens the step at the side, with its own E-STOP
+    # the camera's badge can be pressed on the real arm, and opens the step at the side; the top bar's E-STOP stays
+    # in reach (the step has none of its own since 2026-11-26)
     badge = page.js("(() => { const b = document.getElementById('calb0'); return {text: b.textContent, disabled: b.disabled, hidden: b.hidden} })()")
     assert badge == {"text": "Not calibrated", "disabled": False, "hidden": False}, badge
     page.click("#calb0")
     page.wait_js("!document.getElementById('calib').hidden", 5, "the calibration step")
-    seen = page.js("""(() => { const $ = id => document.getElementById(id); return {side: $('calib').classList.contains('side'), estop: !$('calib-estop').hidden,
+    seen = page.js("""(() => { const $ = id => document.getElementById(id); return {side: $('calib').classList.contains('side'), estop: !$('stop').hidden && !$('calib-estop'),
         target: $('calib-t-type').value, a: $('calib-t-a').value, b: $('calib-t-b').value, sq: $('calib-t-sq').value, how: $('calib-t-board').textContent,
         go: $('calib-go').textContent, say: $('calib-say').textContent} })()""")
     assert seen["side"] and seen["estop"] and seen["target"] == "chessboard" and (seen["a"], seen["b"], seen["sq"]) == ("9", "6", "24.0"), seen
@@ -273,14 +274,17 @@ def test_on_the_real_arm_open_means_the_planner_s_cap(calib_page, stand):
     assert title == "Opens to 93 %: fully open would press against the stop and heat the motor", title
 
 
-# last: it leaves the page in E-STOP, where nothing can be taught or moved
-def test_the_step_s_e_stop_is_the_page_s(calib_page, stand):
+# last: it leaves the page in E-STOP, where nothing can be taught or moved.
+# The step has no E-STOP of its own (the owner's call, 2026-11-26): on the real arm it opens at the side and lets the
+# page through, so the top bar's E-STOP is pressed with the step open.
+def test_the_page_s_e_stop_is_in_reach_with_the_step_open(calib_page, stand):
     page = calib_page
     page.click("#calib-no") if page.js("!document.getElementById('calib').hidden") else None
     page.click("#calb0")
+    assert page.js("!document.getElementById('calib').hidden && !document.getElementById('calib-estop')")
     stand.rpc("controlcoordinator", "set_estop", {"ok": True})
     stand.calls()
-    page.click("#calib-estop")
+    page.click("#stop")
     page.pump(0.5)
     asked = [c for c in stand.calls() if c["module"] == "controlcoordinator" and c["name"] == "set_estop"]
     assert asked and asked[-1]["args"] == [True], asked

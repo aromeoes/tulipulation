@@ -55,9 +55,10 @@ def look_at(eye: np.ndarray, target: np.ndarray, roll_deg: float) -> np.ndarray:
     return pose
 
 
-def made_up_views(count: int, inner=(9, 6), square=0.024, noise_px=0.15, seed=3):
+def made_up_views(count: int, inner=(9, 6), square=0.024, noise_px=0.15, seed=3, true_k=None):
     """(samples, views) as HandEyeCalibration keeps them, from a camera with TRUE_K/TRUE_DIST, the board's pose in each
     view solved with the guessed lens (what the module does before the lens is known)."""
+    true_k = TRUE_K if true_k is None else true_k
     rng = np.random.default_rng(seed)
     points = hand_eye.board_points(inner, square)
     centre = (WORLD_T_BOARD @ np.append(points.mean(axis=0), 1.0))[:3]
@@ -69,7 +70,7 @@ def made_up_views(count: int, inner=(9, 6), square=0.024, noise_px=0.15, seed=3)
         world_T_camera = look_at(eye, aim, rng.uniform(-40.0, 40.0))
         camera_T_board = np.linalg.inv(world_T_camera) @ WORLD_T_BOARD
         rvec, _ = cv2.Rodrigues(camera_T_board[:3, :3])
-        seen, _ = cv2.projectPoints(points, rvec, camera_T_board[:3, 3], TRUE_K, TRUE_DIST)
+        seen, _ = cv2.projectPoints(points, rvec, camera_T_board[:3, 3], true_k, TRUE_DIST)
         seen = seen.reshape(-1, 2)
         if (seen < 20).any() or (seen[:, 0] > SIZE[0] - 20).any() or (seen[:, 1] > SIZE[1] - 20).any():
             continue
@@ -98,6 +99,51 @@ def test_the_lens_and_the_place_on_the_hand_come_out_of_one_round_of_views():
     # the same views solved as if the guessed lens were right: the hand-eye solve alone cannot fix a wrong lens
     plain = hand_eye.solve(samples, views, "openyam", "tcp")
     assert np.linalg.norm(np.array(plain["translation_xyz"]) - HAND_T_CAMERA[:3, 3]) > 3 * np.linalg.norm(found - HAND_T_CAMERA[:3, 3])
+
+
+def test_a_lens_twice_as_wide_as_the_guess_is_measured_too():
+    """The owner's camera on 2026-11-26: the guessed lens put the board at 85 cm for about 45, so its focal length is
+    about half the guess. The lens solve starts from OpenCV's own estimate, not from the guess."""
+    wide = np.array([[560.0, 0.0, 641.0], [0.0, 559.0, 362.0], [0.0, 0.0, 1.0]])
+    samples, views = made_up_views(15, true_k=wide, seed=5)
+    result = hand_eye.solve_with_lens(samples, views, SIZE, "openyam", "tcp")
+    assert result["ok"] and result["pass"], result
+    assert result["lens"]["fx"] == pytest.approx(560.0, rel=0.03), result["lens"]
+    assert np.linalg.norm(np.array(result["translation_xyz"]) - HAND_T_CAMERA[:3, 3]) < 0.004
+
+
+def test_the_first_look_takes_the_board_s_distance_from_the_table():
+    """With a guessed lens one picture cannot tell a near board through a wide lens from a far one through a narrow
+    lens: the board lying on the table (world z 0) can. A guess twice the true focal length puts the board twice as
+    far; the table brings it back."""
+    points = hand_eye.board_points((9, 6), 0.024)
+    world_T_board = np.eye(4)
+    world_T_board[:3, 3] = [0.40, 0.02, 0.0]
+    centre = points.mean(axis=0)
+    eye = (world_T_board @ np.append(centre, 1.0))[:3] + np.array([-0.18, 0.05, 0.38])
+    world_T_camera = look_at(eye, (world_T_board @ np.append(centre, 1.0))[:3], 10.0)
+    camera_T_board = np.linalg.inv(world_T_camera) @ world_T_board
+    wide = np.array([[560.0, 0.0, 640.0], [0.0, 560.0, 360.0], [0.0, 0.0, 1.0]])
+    rvec, _ = cv2.Rodrigues(camera_T_board[:3, :3])
+    seen, _ = cv2.projectPoints(points, rvec, camera_T_board[:3, 3], wide, None)
+    guessed, _ = hand_eye.board_pose(seen.reshape(-1, 2), points, guess_matrix(), None)
+    true_distance = float(np.linalg.norm(camera_T_board[:3, 3]))
+    assert np.linalg.norm(guessed[:3, 3]) > 1.7 * true_distance   # the guess puts it far away
+    scale = hand_eye.on_the_table(world_T_camera, guessed, centre, 0.0)
+    corrected = guessed[:3, 3] * scale
+    assert np.linalg.norm(corrected) == pytest.approx(true_distance, rel=0.06), (np.linalg.norm(corrected), true_distance)
+    # a line of sight that never comes down to the table gives no correction
+    up = look_at(np.array([0.0, 0.0, 0.3]), np.array([0.5, 0.0, 0.6]), 0.0)
+    assert hand_eye.on_the_table(up, np.eye(4) @ np.array([[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0.5], [0, 0, 0, 1.0]]), np.zeros(3), 0.0) is None
+
+
+def test_the_step_has_no_e_stop_of_its_own():
+    """The owner's call (2026-11-26): the step opens at the side on the real arm, and the top bar's E-STOP is in reach."""
+    html = (REPO / "frontend" / "index.html").read_text()
+    page = (REPO / "frontend" / "calibrate.js").read_text()
+    assert "calib-estop" not in html and "calib-estop" not in page
+    assert ".scrim.side{background:transparent;backdrop-filter:none;pointer-events:none" in html
+    assert "the E-STOP in the top bar stays in reach" in page
 
 
 def test_measuring_the_lens_needs_ten_views():
