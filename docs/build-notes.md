@@ -102,6 +102,7 @@ $H/dimos/.venv/bin/python -m pytest tests/stories -q -p no:cacheprovider
 | 6 | Offer each parallel-jaw grasp also turned half a turn (or pick the turn the wrist can reach) | `HeuristicGraspModule` |
 | 7 | A grasp aim and a `GripperConfig` for the OpenYAM, so the grasp check can run | `openyam/config.py` |
 | 8 | Wait until the arm has arrived (measured, not commanded) before the relative last leg of a pick, or make that leg absolute | `PickAndPlaceModule._servo`, trajectory task |
+| 9 | Give out what a Damiao motor reports: its state (enabled, or which fault: the high nibble of byte 0, dropped today by the decoder, while every state frame clears `fault`), both temperatures and the time of its last frame, per motor, as an RPC or a stream of the connection. Tulipulation listens on the bus itself for its Motors panel (`motor_health.py`) | can_motor_control damiao-codec `decode_state`, `DamiaoConnection` |
 
 Not tested: whether DimOS's real-arm OpenYAM blueprints (`openyam-planner-coordinator`) fail the same way on main
 `6dfbb4f`. They use the same model config and the same planner, so cause 1 and 2 should apply; `openyam-anvil-arm`
