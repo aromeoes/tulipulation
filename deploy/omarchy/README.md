@@ -76,7 +76,7 @@ docker exec $C rm -rf /data/desktop-home/data/apps/tulipulation/projects/story-b
 | Long-lived streams | The app's page uses none besides WebRTC (no WebSocket, no SSE in `frontend/`). Desktop's own SSE works; its shell WebSocket was not tried |
 | From outside, signed out | page request: 302 to the sign-in; API, `/healthz`, signalling, with or without a forged `X-Forwarded-User`: 401 with the gate's own JSON |
 | Smoke check inside the deployment | 8 of 8: project up in 20 s, 10 pictures a second in the page, jog moves the arm, stop. The blueprint has the `PicturePreview` module. Project stopped and removed afterwards: the project list is empty |
-| The wall, from inside the app container | closed (timeout): 100.113.153.115:22 and :443, 100.123.173.11:22, :443 and :8000, 172.17.0.1:22 and :53, 10.79.0.1:22, :53, :80 and :443, 192.168.1.1:80, 192.168.1.59:22 and :80, 10.78.0.5:8080, 10.78.0.2:80, 172.17.0.2:80. Open: 1.1.1.1:443. Names resolve |
+| The wall, from inside the app container | closed (timeout): <tailnet IP>:22 and :443, <tailnet IP>:22, :443 and :8000, 172.17.0.1:22 and :53, 10.79.0.1:22, :53, :80 and :443, 192.168.1.1:80, 192.168.1.59:22 and :80, 10.78.0.5:8080, 10.78.0.2:80, 172.17.0.2:80. Open: 1.1.1.1:443. Names resolve |
 | Into the container | a container on Docker's default bridge: no answer. **The host itself: 200 on 10.79.0.2:5575 and :5576.** A process on omarchy can open Desktop without the gate |
 | Idle cost | 270 MB of memory, under 1 % CPU, no GPU memory until a project runs (then 0.85 GB; 2.7 GB with perception) |
 
