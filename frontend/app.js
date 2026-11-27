@@ -39,7 +39,9 @@
   // ids of the running blueprint's modules, by class (the gateway names them by lowercase class or instance name)
   var mods = {}, classes = {};
   // real hardware: told by what is running (DimOS's connection module for the arm), never assumed
-  function realMode() { var k = Object.keys(classes).map(function (id) { return classes[id]; }); return k.indexOf('B601DMConnection') >= 0 ? 'real' : k.indexOf('MockJointConnection') >= 0 ? 'mock' : ''; }
+  // (the B601-DM's and the OpenYAM's: generator.build_real)
+  var REAL_CONNECTIONS = ['B601DMConnection', 'OpenYamConnection'];
+  function realMode() { var k = Object.keys(classes).map(function (id) { return classes[id]; }); return k.some(function (c) { return REAL_CONNECTIONS.indexOf(c) >= 0; }) ? 'real' : k.indexOf('MockJointConnection') >= 0 ? 'mock' : ''; }
   function findModules() {
     return http('GET', GW + 'active/modules').then(function (r) {
       mods = {}; classes = {};
@@ -51,7 +53,12 @@
         if (has('plan_to_joints')) mods.planner = m.id;
         if (has('go_home') && has('move_to_joints')) mods.skills = m.id;
         if (has('pick_object')) mods.pick = m.id;
-        if (has('oak_status')) mods.oak = m.id;
+        // the run's real wrist camera: the OAK, or a USB camera through DimOS's WebcamModule (the OpenYAM's own)
+        if (has('oak_status') || m['class'] === 'WebcamModule') mods.oak = m.id;
+        if (has('motor_temperatures')) mods.motors = m.id;
+        // the real OpenYAM's motors as they report themselves on its CAN bus (motor_health.py; the Motors panel)
+        if (has('motor_health')) mods.motorHealth = m.id;
+        if (has('teach_now')) mods.teach = m.id;
         if (has('preview_grasps')) mods.grasps = m.id;
         if (has('get_detected_objects')) mods.scene = m.id;
         if (has('scene_path')) mods.sim = m.id;
@@ -600,17 +607,18 @@
   /* Opening a project: one project, two modes. When its arm is plugged in (and this version can run it), the
      project asks where to run, the mode it last ran in first. Real hardware then asks for the held confirmation
      and connects directly. Otherwise it opens simulated, and the overlay says why real is not offered. */
-  function realFor(p) { var a = armOf(p.arm); return p.arm !== 'b601' ? 'This version runs only the Seeed B601-DM on real hardware.' : a.found ? '' : 'Real hardware is not offered: no ' + a.name + ' is plugged in.'; }
+  function realNames() { return ARMS.filter(function (a) { return a.real; }).map(function (a) { return a.name; }).join(' and the '); }
+  function realFor(p) { var a = armOf(p.arm); return !a.real ? 'This version runs only the ' + realNames() + ' on real hardware.' : a.found ? '' : 'Real hardware is not offered: no ' + a.name + ' is plugged in.'; }
   /* Camera only: the project's real camera with no arm driven (DimOS's mock connection stands in for the arm).
      Offered when the project's wrist camera is plugged in, whether or not the arm is. Nothing can move, so it
      starts without the held confirmation. */
-  function camFor(p) { var c = (p.cameras || [])[0], m = c && (c.mount || defMount(0, p.arm)); return p.arm === 'b601' && !!c && c.type === 'oak' && m.parent === 'gripper' && !!camOf('oak').found; }
+  function camFor(p) { var c = (p.cameras || [])[0], m = c && (c.mount || defMount(0, p.arm)); return !!armOf(p.arm).real && !!c && (c.type === 'oak' || c.type === 'uvc') && m.parent === 'gripper' && !!camOf(c.type).found; }
   function openChoice(p) {
     var why = realFor(p), cam = camFor(p);
-    if (why && !cam) { startLaunch(p, { note: p.arm === 'b601' ? why : '' }); return; }
+    if (why && !cam) { startLaunch(p, { note: armOf(p.arm).real ? why : '' }); return; }
     var a = armOf(p.arm), last = p.last_mode === 'real' && !why ? 'real' : p.last_mode === 'camera' && cam ? 'cam' : 'sim';
     $('modeask-h').textContent = 'Open ' + p.name; $('mode-real-say').textContent = 'The ' + a.name + ' on your desk (' + (a.found_how || 'detected') + '). It asks once more before it connects.';
-    $('mode-cam-say').textContent = 'The real ' + camOf('oak').name + ' on your desk. No arm is driven: the drawn arm is a stand-in and nothing can move.';
+    $('mode-cam-say').textContent = 'The real ' + camOf(((p.cameras || [])[0] || {}).type || 'oak').name + ' on your desk. No arm is driven: the drawn arm is a stand-in and nothing can move.';
     $('mode-real').hidden = !!why; $('mode-cam').hidden = !cam;
     $('modeask-note').hidden = !why; $('modeask-note').textContent = why;
     ['sim', 'real', 'cam'].forEach(function (m) { $('mode-' + m).classList.toggle('first', last === m); });
@@ -633,12 +641,15 @@
     p.cameras.forEach(function (c, i) { c.mount = c.mount || defMount(i, p.arm); }); p.poses = p.poses || []; if (!p.perception) p.perception = defaultSeeing();
     var a = armOf(p.arm);
     $('setup-name').textContent = p.name;
-    var can = p.arm === 'b601';   // the arms this version runs on real hardware (DimOS's stock connection for the B601-DM)
+    var can = !!a.real;   // the arms this version runs on real hardware (DimOS's stock connection for each: server/api.py REAL_ARMS)
     // "plugged in", not "connected": in simulation and in Camera only the real arm is not used, whatever is on the USB port
     $('band-hw-txt').textContent = a.found ? a.name + ' plugged in' : 'No real ' + a.name + ' plugged in'; $('band-hw').title = a.found ? (tulip.real === 'real' ? 'This project is driving the real arm.' : 'The real arm is plugged into this computer. It is not used in this mode.') : 'The real arm is not plugged into this computer.'; $('band-hw').classList.toggle('none', !a.found);
     for (var i = 0; i < 4; i++) { var on = i < p.cameras.length; removePanel('cam' + i); if (on) { camHead(i, camOf(p.cameras[i].type).name, mode ? 'real' : 'simulated'); P['cam' + i].dataset.title = camTitle(i); } }
+    removePanel('motors');
     if (!layout.length) layout.push({ w: null, items: [] });
     p.cameras.forEach(function (c, i) { layout[0].items.splice(i, 0, { id: 'cam' + i, f: 0.8 }); });
+    // the Motors panel: only on real hardware, when the run listens to the arm's motors (the real OpenYAM), under the 3D view
+    if (motorsShown()) { var at3 = find('view') || { c: layout.length - 1, i: layout[layout.length - 1].items.length - 1 }; layout[at3.c].items.splice(at3.i + 1, 0, { id: 'motors', f: 0.62 }); }
     layout.forEach(function (c) { var sum = c.items.reduce(function (x, y) { return x + y.f; }, 0) || 1; c.items.forEach(function (it) { it.f = it.f / sum; }); });
     maxId = null; renderDock();
     launched = true; tulip.launching = null; $('setup').hidden = true; resetSetupFooter(); renderTask(); band();
@@ -658,7 +669,7 @@
     function reset() { cancelAnimationFrame(raf); t0 = 0; $('hold-fill').style.width = '0'; }
     function step() { var f = Math.min(1, (performance.now() - t0) / 1500); $('hold-fill').style.width = (f * 100) + '%'; if (f >= 1) { reset(); $('sheet').hidden = true; goReal(); return; } raf = requestAnimationFrame(step); }
     var asked = null;
-    askReal = function (p) { asked = p; reset(); $('stay').textContent = launched ? 'Stay in simulation' : 'Not now'; $('sheet').hidden = false; $('stay').focus(); };
+    askReal = function (p) { asked = p; reset(); $('stay').textContent = !launched ? 'Not now' : tulip.real === 'real' ? 'Keep it running' : 'Stay in simulation'; $('sheet').hidden = false; $('stay').focus(); };
     $('hold').addEventListener('pointerdown', function (e) { e.preventDefault(); t0 = performance.now(); raf = requestAnimationFrame(step); });
     ['pointerup', 'pointerleave', 'pointercancel'].forEach(function (n) { $('hold').addEventListener(n, reset); });
     $('stay').addEventListener('click', function () { reset(); $('sheet').hidden = true; if (!launched && !proj) { $('setup').hidden = false; tab('open'); } });
@@ -669,6 +680,17 @@
       if (!proj) return;
       $('leave-h').textContent = 'Back to simulation?'; $('leave-say').textContent = tulip.real === 'real' ? 'The real arm is connected. Going back stops it: DimOS switches the motors off and the arm DROPS from where it is (it has no brakes). Bring it to rest first: Home folds it.' : tulip.cameraOnly ? 'The real camera stops and the simulated bench starts.' : 'The mock connection stops and the simulated bench starts.';
       $('leave-yes').textContent = 'Stop and simulate'; $('leave').dataset.then = 'sim'; $('leave').hidden = false; $('leave-no').focus();
+    });
+    // Restart: the open project again, in the mode it runs in. On the real arm the same warning as going back (the
+    // motors switch off and the arm drops) and then the held confirmation, as when it is opened on real hardware.
+    $('restart').addEventListener('click', function () {
+      if (!proj) return;
+      var p = proj.whole || proj, lost = recording ? ' The episode you are recording now is discarded.' : '';
+      $('leave-h').textContent = 'Restart ' + p.name + '?';
+      $('leave-say').textContent = tulip.real === 'real'
+        ? 'The real arm is connected. Restarting stops it first: DimOS switches the motors off and the arm DROPS from where it is (it has no brakes). Bring it to rest first: Home folds it. Then you confirm the real arm again.' + lost
+        : 'The project stops and starts again in the same mode.' + lost;
+      $('leave-yes').textContent = 'Restart'; $('leave').dataset.then = 'restart'; $('leave').hidden = false; $('leave-no').focus();
     });
   })();
   $('setup-btn').addEventListener('click', function () {
@@ -683,6 +705,13 @@
     $('leave').hidden = true; var then = $('leave').dataset.then; delete $('leave').dataset.then; $('leave-yes').textContent = 'Leave project';
     if (then === 'stop-run') { var was = homeRun; if (was && was.foreign) present(); leaving = true; hideRun(); http('POST', GW + 'active/stop', {}).catch(function () {}).then(function () { if (was) notify('Tulipulation', was.p.name + ' was stopped.', 'info'); }); return; }
     if (then === 'open-other') { var next = openOther.p; if (homeRun && homeRun.foreign) present(); hideRun(); openChoice(next); return; }
+    if (then === 'restart' && proj) {
+      var rp = proj.whole || proj;
+      if (tulip.real === 'real') { askReal(rp); return; }   // the held confirmation, as when it is opened on real hardware
+      launched = false; stopLive(); tulip.ready = false; smooth.reset('Restarting ' + rp.name + '…');
+      startLaunch(rp, tulip.cameraOnly ? { real: 'camera' } : tulip.real === 'mock' ? { real: 'mock' } : {});
+      return;
+    }
     if (then === 'sim') { var p = proj.whole || proj; launched = false; stopLive(); tulip.ready = false; smooth.reset('Starting ' + p.name + '…'); tulip.real = ''; tulip.cameraOnly = false; startLaunch(p); return; }
     leaveProject();
   });
@@ -736,8 +765,8 @@
         var n = document.createElement('input'); n.type = 'number'; n.step = f[2]; n.value = m[f[0]]; n.dataset.field = f[0]; n.addEventListener('input', function () { var v = parseFloat(n.value); if (isFinite(v)) { m[f[0]] = v; dirty = true; ap.disabled = false; } }); row(f[1], n);
       });
       var ap = el('button', 'btn pri', 'Apply and restart'); ap.type = 'button'; ap.dataset.act = 'apply'; ap.disabled = !mountMenu.pending; ap.style.justifyContent = 'center';
-      ap.addEventListener('click', function () { closeMenu(); mountMenu.pending = false; proj.cameras[i].mount = m; delete proj.cameras[i].draft; delete proj.cameras[i].calibration;   // a moved camera is not calibrated any more
-        saveProject({ cameras: proj.cameras.map(function (c) { return { type: c.type, mount: c.mount, calibration: c.calibration || null }; }) }).then(function () { tulip.relaunch(); }); });
+      ap.addEventListener('click', function () { closeMenu(); mountMenu.pending = false; proj.cameras[i].mount = m; delete proj.cameras[i].draft; delete proj.cameras[i].calibration; delete proj.cameras[i].calibration_real;   // a moved camera is not calibrated any more
+        saveProject({ cameras: (proj.whole || proj).cameras.map(function (c) { return { type: c.type, mount: c.mount, calibration: c.calibration || null, calibration_real: c.calibration_real || null }; }) }).then(function () { tulip.relaunch(); }); });
       pop.appendChild(ap);
       var rs = el('button', '', 'Reset to the default'); rs.type = 'button'; rs.addEventListener('click', function () { closeMenu(); mountMenu2(i, anchor, defMount(grip ? 0 : (i || 1))); }); pop.appendChild(rs);
       pop.appendChild(el('span', 'muted', 'Changing a mount restarts the project.'));
@@ -745,6 +774,8 @@
   }
   function mountMenu2(i, anchor, mount) { var keep = proj.cameras[i].mount; proj.cameras[i].mount = mount; mountMenu.pending = true; mountMenu(i, anchor); proj.cameras[i].mount = keep; }
   document.querySelectorAll('.mnt').forEach(function (b) { b.addEventListener('click', function () { mountMenu.pending = false; mountMenu(+b.dataset.cam, b); }); });
+  /** The Motors panel has something to show: a real run that listens to its arm's motors (generator.build_real). */
+  function motorsShown() { return tulip.real === 'real' && !!mods.motorHealth; }
   function find(id) { for (var c = 0; c < layout.length; c++) for (var i = 0; i < layout[c].items.length; i++) if (layout[c].items[i].id === id) return { c: c, i: i }; return null; }
   function removePanel(id) { var at = find(id); if (!at) return; layout[at.c].items.splice(at.i, 1); if (!layout[at.c].items.length) layout.splice(at.c, 1); if (layout.length && !layout.some(function (c) { return c.w === null; })) layout.reduce(function (a, b) { return a.w > b.w ? a : b; }).w = null; }
   function renderDock() {
@@ -813,7 +844,7 @@
   function item(m, text, fn, cls, right) { var b = el('button', cls || ''); b.type = 'button'; b.appendChild(el('span', '', text)); if (right) b.appendChild(el('span', 'muted', right)); b.addEventListener('click', function () { closeMenu(); fn(); }); m.appendChild(b); return b; }
   $('panels-btn').addEventListener('click', function () {
     openMenu($('panels-btn'), function (m) {
-      Object.keys(P).forEach(function (id) { if (/^cam/.test(id) && +id.slice(3) >= (proj ? proj.cameras.length : 1)) return; var open = !!find(id); var b = item(m, P[id].dataset.title, function () { maxId = null; if (open) removePanel(id); else if (layout.length) layout[layout.length - 1].items.push({ id: id, f: 0.5 }); else layout.push({ w: null, items: [{ id: id, f: 1 }] }); renderDock(); }, '', open ? 'shown' : 'hidden'); b.dataset.panel = id; });
+      Object.keys(P).forEach(function (id) { if (/^cam/.test(id) && +id.slice(3) >= (proj ? proj.cameras.length : 1)) return; if (id === 'motors' && !motorsShown()) return; var open = !!find(id); var b = item(m, P[id].dataset.title, function () { maxId = null; if (open) removePanel(id); else if (layout.length) layout[layout.length - 1].items.push({ id: id, f: 0.5 }); else layout.push({ w: null, items: [{ id: id, f: 1 }] }); renderDock(); }, '', open ? 'shown' : 'hidden'); b.dataset.panel = id; });
     });
   });
 
@@ -1242,9 +1273,20 @@
     });
   }
   function jogStop() { if (jogTimer) { clearInterval(jogTimer); jogTimer = 0; } if (twistPub) twistPub.stop(); }
+  /* How far "open" opens: the planner's cap (planner.PlannerDoor.door_gripper_cap): below 1.0 only on the real B601,
+     whose motor stalls and heats held against its open stop (arms.py). Read when a project is ready. */
+  var gripCap = 1.0;
+  function readGripCap() {
+    gripCap = 1.0; var k = document.querySelector('.k[data-k="["]'); if (k) k.title = '';
+    if (!mods.planner || !tulip.real) return;
+    rpc('planner', 'door_gripper_cap').then(function (c) {
+      c = Number(c); if (!(c > 0 && c <= 1)) return; gripCap = c;
+      if (k && c < 1) k.title = 'Opens to ' + Math.round(c * 100) + ' %: fully open would press against the stop and heat the motor';
+    }).catch(function () {});
+  }
   function gripper(open) {
     if (blocked()) return;
-    (gripPub ? Promise.resolve(gripPub) : busReady.then(function (b) { return b.publisher('gripper_command', 'std_msgs.Float32'); }).then(function (p) { gripPub = p; return p; })).then(function (p) { var sent = p.put({ data: open ? 1.0 : 0.0 }); if (sent === 'tripped') sent = p.put({ data: open ? 1.0 : 0.0 }); linkState(sent === false ? p.status.error : null); tulip.grips = (tulip.grips || 0) + 1; });
+    (gripPub ? Promise.resolve(gripPub) : busReady.then(function (b) { return b.publisher('gripper_command', 'std_msgs.Float32'); }).then(function (p) { gripPub = p; return p; })).then(function (p) { var v = open ? gripCap : 0.0, sent = p.put({ data: v }); if (sent === 'tripped') sent = p.put({ data: v }); linkState(sent === false ? p.status.error : null); tulip.grips = (tulip.grips || 0) + 1; });
   }
   function typing(e) { var t = e.target; return t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT'); }
   /* The page is not in a state to teleop at all (no project, or a dialog is open): keys do nothing and say nothing. */
@@ -1349,13 +1391,14 @@
     if (replay) { $('band-what').textContent = 'REPLAY'; $('band-say').textContent = replay.name + ' · ' + replay.task; }
     else if (estop) { $('band-what').textContent = 'E-STOP'; $('band-say').textContent = 'Everything is stopped and the arm is held. Clear E-STOP to continue.'; }
     else if (rec) { $('band-what').textContent = 'RECORDING'; $('band-say').textContent = recording.name + ' · ' + (tasks[cur] ? tasks[cur].name : ''); }
-    else if (tulip.cameraOnly) { $('band-what').textContent = 'CAMERA ONLY'; $('band-say').textContent = 'Real ' + camOf('oak').name + ' · no arm is connected: the drawn arm is a stand-in and nothing on your desk moves'; }
+    else if (tulip.cameraOnly) { $('band-what').textContent = 'CAMERA ONLY'; $('band-say').textContent = 'Real ' + camOf(((proj.cameras || [])[0] || {}).type || 'oak').name + ' · no arm is connected: the drawn arm is a stand-in and nothing on your desk moves'; }
     else if (tulip.real) { $('band-what').textContent = 'REAL'; $('band-say').textContent = tulip.real === 'mock' ? 'Mock connection: no arm is driven' : armOf(proj.arm).name + (tulip.realPort ? ' on ' + tulip.realPort : '') + ' · motors on: stopping or leaving the project switches them off and the arm drops'; }
     else { $('band-what').textContent = 'SIMULATION'; $('band-say').textContent = SIMINFO && SIMINFO.gpu === false ? 'MuJoCo · No GPU on this server: camera pictures are slower' : 'MuJoCo'; }
     $('band-mode').textContent = tulip.cameraOnly ? 'CAMERA ONLY' : tulip.real ? 'REAL' : 'SIMULATION';
     $('rp').hidden = !replay; $('rcb').hidden = !rec || estop; $('band-sp').hidden = !!replay || (rec && !estop); $('band-mode').hidden = !busy;   // the band names the mode at all times: as its label, or as this tag beside another state
      var noArm = !tulip.real || tulip.cameraOnly;   // simulation or camera only: the way to the real arm is offered
      $('band-hw').hidden = busy || !noArm; $('to-sim').hidden = busy || !tulip.real;   // the mode is chosen at opening; the band keeps only the way back
+     $('restart').hidden = busy || !proj || !launched;   // the project again, in the same mode
     for (var ti = 0; ti < 4; ti++) $('camtag' + ti).hidden = !replay;
     $('view-sub').textContent = replay ? 'recorded joint states' : tulip.real === 'real' ? "the real arm's joint states" : tulip.cameraOnly ? 'stand-in arm: no real arm is connected' : tulip.real ? 'mock joint states' : 'MuJoCo state';
     // this step of the real variant has no recorder in the run
@@ -1432,6 +1475,29 @@
     }).catch(function () {}).then(function () { followBusy = false; });
   }
   setInterval(followActive, 1500);
+  /* The real arm's motor temperatures (b601_connection.py): the hottest motor in a line of the Teleop panel, every
+     motor in its tooltip. Amber above 60, red above 75 degrees C: thresholds chosen by this app. */
+  var TEMP_WARM = 60, TEMP_HOT = 75;
+  function motorLine(r) {
+    var e = $('motor-temps'), ms = (r && r.ok && r.motors) || [];
+    if (!ms.length) { e.hidden = !(r && tulip.real === 'real'); e.textContent = r && !r.ok ? 'Motor temperatures: ' + (r.why || 'not read') : ''; e.className = 'mtemp'; return; }
+    var top = null;
+    ms.forEach(function (m) { var t = Math.max(m.mos_c == null ? -99 : m.mos_c, m.rotor_c == null ? -99 : m.rotor_c); if (!top || t > top.t) top = { m: m, t: t }; });
+    var zero = ms.every(function (m) { return !m.mos_c && !m.rotor_c; });
+    e.hidden = false;
+    e.textContent = zero ? 'Motor temperatures: all read as 0 °C' : 'Hottest motor: ' + top.m.joint + ' ' + top.t + ' °C';
+    e.className = 'mtemp' + (top.t > TEMP_HOT ? ' hot' : top.t > TEMP_WARM ? ' warm' : '');
+    e.title = ms.map(function (m) { return m.joint + ': MOSFET ' + m.mos_c + ' °C, rotor ' + m.rotor_c + ' °C' + (m.torque_nm == null ? '' : ', torque ' + m.torque_nm.toFixed(2) + ' N·m'); }).join('\n')
+      + (function () { var g = ms.filter(function (m) { return m.joint === 'gripper'; })[0]; return g && g.torque_nm != null ? '\nGripper torque ' + g.torque_nm.toFixed(2) + ' N·m' + (Math.abs(g.velocity_rad_s || 0) < 0.05 && Math.abs(g.torque_nm) > 0.2 ? ' while still: pressing on something (or against a stop)' : '') : ''; })() + '\nAmber above ' + TEMP_WARM + ' °C, red above ' + TEMP_HOT + ' °C: thresholds chosen by Tulipulation, not Damiao\'s limits.';
+  }
+  tulip.motorLine = motorLine;
+  // (registered here, after window.tulip exists: a load-time error here would leave the page empty)
+  tulip.gripCap = function () { return gripCap; };
+  tulip.onProject = (tulip.onProject || []).concat([function () { setTimeout(readGripCap, 500); }]);
+  setInterval(function () {
+    if (!mods.motors || tulip.real !== 'real' || document.hidden) { if (!mods.motors) $('motor-temps').hidden = true; return; }
+    rpc('motors', 'motor_temperatures').then(motorLine).catch(function () {});
+  }, 2000);
   tulip.modsAll = function () { return classes; };
   tulip.smooth = smooth;
   /** The arm cards' models as drawn: joint values and how often each was drawn (for checks). */

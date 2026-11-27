@@ -5,7 +5,7 @@ Opens the app's page in a headless Chromium (the story checks' driver, tests/sto
 reports what the page's connection to Desktop's zenoh-gateway did: the ICE servers Desktop handed out,
 the candidates in the gateway's answer, the connection state and the candidate pair in use.
 
-  python docker/webrtc_probe.py http://100.123.173.11:15575 [--wait 25] [--password-env NAME]
+  python docker/webrtc_probe.py http://<tailnet IP>:15575 [--wait 25] [--password-env NAME]
 
 Needs `chromium` on PATH and the `websockets` package (any DimOS environment has it).
 """
@@ -66,7 +66,7 @@ REPORT = """
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("base", help="Desktop's address as the browser reaches it, e.g. http://100.123.173.11:15575")
+    parser.add_argument("base", help="Desktop's address as the browser reaches it, e.g. http://<tailnet IP>:15575")
     parser.add_argument("--wait", type=float, default=25, help="seconds to give the connection")
     parser.add_argument("--password-env", help="name of an environment variable that holds Desktop's password")
     parser.add_argument("--port", type=int, default=9377, help="Chromium's debugging port on this machine")

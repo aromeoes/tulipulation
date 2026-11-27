@@ -133,6 +133,11 @@ input::placeholder,textarea::placeholder{color:var(--faint)}
 .rrow .upwhy{color:#B3261E;white-space:normal}
 .btn.lyr{height:22px;font-size:12px;padding:0 8px;flex:none}
 .btn.lyr[aria-pressed="true"]{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
+/* the gap under the gripper (gap.js): the numbers, at the 3D view's foot */
+.gapnote{position:absolute;left:8px;bottom:8px;z-index:2;max-width:calc(100% - 16px);padding:6px 10px;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-left:3px solid var(--accent);font-size:12px;line-height:1.35}
+.gapnote[hidden]{display:none}
+.gapnote b{font-size:15px;font-variant-numeric:tabular-nums}
+.gapnote[data-under="1"]{border-left-color:var(--stop)}
 .loading{position:absolute;inset:0;display:grid;place-items:center;color:var(--muted);z-index:1;text-align:center;padding:12px}
 /* the 3D panel's own state line covers the view until the bench can be drawn where it is, then fades */
 #main-load{background:#262628;color:#C9C9C9;transition:opacity .25s ease;opacity:1}
@@ -146,9 +151,9 @@ input::placeholder,textarea::placeholder{color:var(--faint)}
 .kwrap{display:flex;gap:6px;flex-wrap:wrap}
 .kpad{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;flex:3 1 168px;min-width:0}
 .k{height:32px;min-width:32px;border:1px solid var(--line);border-radius:5px;background:var(--raise);font-family:var(--mono);font-size:12px;display:grid;place-items:center;padding:0 8px;touch-action:none;user-select:none;white-space:nowrap}
-.k.on{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.k.on{background:var(--ok);border-color:var(--ok);color:#FFFFFF}
 /* a key pressed while the arm is someone else's: amber, and nothing is sent */
-.k.no,.btn.no{background:var(--real);border-color:var(--real);color:#FFFFFF}
+.k.no,.btn.no{background:#F5A42C;border-color:#F5A42C;color:#1A1A1A}
 /* who has the arm: a strip at the top of the 3D view (never over the arm's place in the middle), Paper on the dark studio */
 .armhold{position:absolute;top:12px;left:50%;transform:translateX(-50%);z-index:4;display:flex;align-items:center;gap:10px;max-width:calc(100% - 24px);padding:7px 10px 7px 12px;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-left:3px solid var(--real);font-size:13px;line-height:1.3;box-shadow:0 2px 10px rgba(0,0,0,.35)}
 .armhold[hidden]{display:none}
@@ -341,6 +346,62 @@ button.chip:hover{color:var(--ink);border-color:var(--faint)}
 .scrim{position:absolute;inset:0;z-index:30;background:rgba(4,6,9,.62);backdrop-filter:blur(3px);display:grid;place-items:center;padding:14px;overflow:auto}
 .modal{width:min(100%,720px);max-height:100%;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 24px 70px rgba(0,0,0,.5);display:flex;flex-direction:column}
 .modal.sm{width:min(100%,520px)}
+/* the real arm's motor temperatures, a line in the Teleop panel (amber above 60, red above 75 degrees C) */
+.mtemp{margin:6px 10px 0;font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.mtemp.warm{color:#8A5A00}
+.mtemp.hot{color:#B3261E;font-weight:600}
+/* the Motors panel (motors.js, real OpenYAM only): one row per motor, as it reports itself on the CAN bus.
+   Amber (--real) is warm, Ember (--stop) is hot, a fault, or a motor that does not answer; Verdant (--ok) is enabled */
+.motors{width:100%;border-collapse:collapse;font-size:12px}
+.motors th{position:sticky;top:0;z-index:1;background:var(--panel);text-align:right;font-weight:400;color:var(--muted);padding:5px 8px;white-space:nowrap;border-bottom:1px solid var(--line)}
+.motors th:first-child,.motors th.st{text-align:left}
+.motors td{padding:4px 8px;border-bottom:1px solid var(--line);font-family:var(--mono);font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+.motors td:first-child{font-family:var(--sans);font-weight:500;text-align:left}
+.motors td small{color:var(--muted);font-size:11px;margin-left:5px}
+.motors td.st{font-family:var(--sans);text-align:left}
+.motors td.st i{display:inline-block;width:7px;height:7px;border-radius:50% !important;margin-right:6px;background:var(--faint);vertical-align:1px}   /* round, as the Teleop panel's "You have the arm" dot */
+.motors tr[data-state="enabled"] td.st i{background:var(--ok)}
+.motors tr[data-fault="1"]{background:color-mix(in srgb,var(--stop) 9%,var(--panel))}
+.motors tr[data-fault="1"] td.st{color:var(--stop);font-weight:600}
+.motors tr[data-fault="1"] td.st i{background:var(--stop)}
+.motors td[data-heat="warm"]{color:var(--real);font-weight:600}
+.motors td[data-heat="hot"]{color:var(--stop);font-weight:700}
+.motors tr[data-silent="1"] td:not(:first-child){color:var(--faint)}
+.motors tr[data-silent="1"] td.st i{background:var(--faint)}
+.motors tr[data-silent="1"] td.age{color:var(--stop);font-weight:600}
+.motors[data-stale="1"] td{color:var(--faint)}
+#motors-sub[data-alert="fault"],#motors-sub[data-alert="hot"]{color:var(--stop);font-weight:600}
+#motors-sub[data-alert="warm"]{color:var(--real);font-weight:600}
+.mfoot{margin:0;padding:7px 10px 9px;font-size:11.5px;line-height:1.45;color:var(--muted)}
+.mfoot b{font-weight:600;color:var(--ink)}
+/* the calibration on the real arm: a sheet at the side that leaves the page (E-STOP, the camera's picture, the arm) in view and usable */
+.scrim.side{background:transparent;backdrop-filter:none;pointer-events:none;place-items:end end}
+.scrim.side .modal{pointer-events:auto;max-height:min(100%,640px)}
+.calib-target{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin:10px 0;font-size:12.5px}
+.calib-target label{display:inline-flex;gap:6px;align-items:center}
+.calib-target input{width:4.5em}
+.calib-board{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center}
+.calib-how{flex:1 1 100%;color:var(--muted);line-height:1.4}
+.calib-verdict{margin-top:8px;padding:8px 10px;border-radius:6px;font-size:12.5px}
+.calib-verdict.pass{background:#E3F5E8;color:#14502A}
+.calib-verdict.fail{background:#FBE3E8;color:#6B1027}
+.calib-rough-row{display:flex;gap:10px;align-items:center;margin-top:6px}
+.calib-rough-row:has(> [hidden] + [hidden]){display:none}
+.calib-rough-say{flex:1;font-size:12px;color:var(--muted)}
+.calib-lens{display:grid;gap:8px;margin:4px 0 10px}
+.calib-lens-say{margin:0;font-size:12.5px;line-height:1.45;color:var(--ink)}
+.calib-lens-pic{display:block;width:100%;max-height:30vh;aspect-ratio:16/9;object-fit:contain;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+.calib-lens-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;font-size:12.5px}
+.calib-lens-state{color:var(--muted)}
+.calib-lens-state[data-state=shot],.calib-lens-state[data-state=done]{color:var(--ok)}
+.calib-lens-state[data-state=bad]{color:#A2213C}
+.calib-demo{position:relative;margin:0;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--bg)}
+.calib-demo canvas{display:block;width:100%;aspect-ratio:2/1}
+.calib-demo-count{position:absolute;left:8px;top:8px;padding:2px 7px;border-radius:4px;background:rgba(255,255,255,.86);color:var(--ink);font-size:12px;font-variant-numeric:tabular-nums}
+.calib-demo-count[data-state=done]{color:var(--ok)}
+.calib-demo-pause{position:absolute;right:6px;top:4px;font-size:12px;background:rgba(255,255,255,.86)}
+.calib-demo figcaption{padding:7px 10px;border-top:1px solid var(--line);background:var(--panel);color:var(--muted);font-size:12px;line-height:1.4}
+.calib-saved{margin-top:8px;padding:8px 10px;border-radius:6px;font-size:12.5px;background:#F9EDD4;color:#4E3415}
 .modal header{display:flex;align-items:center;justify-content:space-between;padding:12px 16px 0}
 .modal h2{margin:0;font-size:15px;font-weight:600}
 .modal .body{padding:12px 16px;display:flex;flex-direction:column;gap:14px}
@@ -646,6 +707,9 @@ body{padding:0}
 .perc .prw{display:grid;grid-template-columns:10px minmax(0,1fr) auto auto auto;align-items:center;gap:8px;min-height:30px;padding:2px 0 2px 2px;border-bottom:1px solid var(--line);cursor:grab}
 .perc .plist .prw:first-child{border-top:1px solid var(--line)}
 .perc .prw b{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.perc .prw.t6{grid-template-columns:10px minmax(0,1fr) auto auto auto auto}
+.perc .prw .pnm{display:flex;flex-direction:column;min-width:0}
+.perc .prw .ptaught{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .perc .prw .pres{font-size:12px;color:var(--muted);white-space:nowrap}
 .perc .prw[data-state=found] .pres{color:var(--ok)}
 .perc .prw[data-state=none] .pres,.perc .prw[data-state=error] .pres{color:var(--stop)}
@@ -748,7 +812,9 @@ details.adv .in{display:flex;flex-direction:column;gap:14px;padding-top:12px}
     <span class="bmode" id="band-mode" title="Where this project runs">SIMULATION</span>
     <span class="bhw" id="band-hw"><i></i><span id="band-hw-txt">Seeed B601-DM plugged in</span></span>
     <!-- the mode is chosen when a project is opened (Simulation, Real hardware, Camera only): the band only says it.
-         Its one button is the way back from the real arm or the real camera to the simulated bench. -->
+         Restart starts the project again in the same mode (on the real arm with the held confirmation again);
+         Back to simulation is the way back from the real arm or the real camera to the simulated bench. -->
+    <button class="btn" id="restart" hidden title="Start this project again, in the mode it runs in">Restart</button>
     <button class="btn" id="to-sim" hidden>Back to simulation</button>
   </div>
   <div class="dock" id="dock"></div>
@@ -761,8 +827,8 @@ details.adv .in{display:flex;flex-direction:column;gap:14px;padding-top:12px}
       <div class="pb" id="pose-list"></div>
     </section>
     <section class="panel" data-id="view" data-title="3D view">
-      <div class="ph"><span class="t">3D view</span><span class="s" id="view-sub">MuJoCo state</span><span class="sp"></span><button class="btn lyr" id="obs-clear" hidden title="Take the scanned objects out of the planner's world again">Clear</button><button class="btn lyr" id="obs-sync" hidden title="DimOS's refresh_obstacles: put the scanned objects into the planner's world">Add scanned</button><button class="btn lyr" id="obs-toggle" aria-pressed="false" title="Draw what the planner believes is in the way">Planner obstacles</button><button class="btn lyr" id="grasp-btn" title="Show how the arm would grasp a scanned object">Grasps</button><button class="btn lyr" id="view-reset" title="Back to the whole arm and table (or double-click empty space). Drag: turn the view. Scroll or pinch: zoom. Right-drag, Shift+drag or two fingers on a trackpad: move the view.">Reset view</button></div>
-      <div class="viewbox" id="mainbox"><canvas id="main"></canvas><div class="loading" id="main-load">Loading the scene…</div>
+      <div class="ph"><span class="t">3D view</span><span class="s" id="view-sub">MuJoCo state</span><span class="sp"></span><button class="btn lyr" id="obs-clear" hidden title="Take the scanned objects out of the planner's world again">Clear</button><button class="btn lyr" id="obs-sync" hidden title="DimOS's refresh_obstacles: put the scanned objects into the planner's world">Add scanned</button><button class="btn lyr" id="obs-toggle" aria-pressed="false" title="Draw what the planner believes is in the way">Planner obstacles</button><button class="btn lyr" id="grasp-btn" title="Show how the arm would grasp a scanned object">Grasps</button><button class="btn lyr" id="gap-btn" aria-pressed="false" title="Measure from the gripper's lowest point down to the table, as the app believes both are: to compare with a ruler">Table gap</button><button class="btn lyr" id="view-reset" title="Back to the whole arm and table (or double-click empty space). Drag: turn the view. Scroll or pinch: zoom. Right-drag, Shift+drag or two fingers on a trackpad: move the view.">Reset view</button></div>
+      <div class="viewbox" id="mainbox"><canvas id="main"></canvas><div class="loading" id="main-load">Loading the scene…</div><div class="gapnote" id="gap-note" hidden role="status" aria-live="polite"></div>
         <!-- who has the arm, when it is not this page: shown while someone else holds it, and at once when a teleop key is pressed in vain -->
         <div class="armhold" id="armhold" hidden role="status" aria-live="polite"><i aria-hidden="true"></i><span class="armhold-say"><b id="armhold-who"></b><span id="armhold-why"></span></span><button class="btn pmini" type="button" id="armhold-act" hidden></button></div></div>
     </section>
@@ -770,6 +836,7 @@ details.adv .in{display:flex;flex-direction:column;gap:14px;padding-top:12px}
       <div class="ph"><span class="t">Teleop</span><span class="sp"></span></div>
       <div class="pb">
         <div class="tabs" role="tablist"><button role="tab" aria-selected="true" data-tab="kb">Keyboard</button><button role="tab" aria-selected="false" data-tab="gz">Planner</button><button role="tab" aria-selected="false" data-tab="vr">Headset</button></div>
+        <p class="mtemp" id="motor-temps" hidden></p>
         <p class="telenote" id="tele-note" hidden>Camera only: the keys and the planner move only the drawn arm. No real arm is connected.</p>
         <div class="tele" data-body="kb">
           <div class="kwrap">
@@ -820,10 +887,10 @@ details.adv .in{display:flex;flex-direction:column;gap:14px;padding-top:12px}
     </section>
     <section class="panel" data-id="agent" data-title="Agent">
       <div class="ph"><span class="t">Agent</span><span class="s" id="agent-state">idle</span><span class="sp"></span></div>
-      <form class="keyask" id="keyask">
+      <form class="keyask" id="keyask" autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore="true" data-form-type="other">
         <b>The agent is off</b>
         <span class="muted" id="key-why">This project has no API key. Paste one to use the agent. It stays on this machine.</span>
-        <input type="password" id="key-in" placeholder="sk-…" aria-label="API key" autocomplete="off">
+        <input type="password" id="key-in" placeholder="sk-…" aria-label="API key" autocomplete="new-password" data-1p-ignore data-lpignore="true" data-bwignore="true" data-form-type="other">
         <button class="btn pri" type="submit">Start the agent</button>
         <span class="muted" id="key-err" hidden>Paste a key first.</span>
       </form>
@@ -832,7 +899,7 @@ details.adv .in{display:flex;flex-direction:column;gap:14px;padding-top:12px}
       <!-- what the agent is doing now, for how long, and the tokens the provider reported; then the turn's summary -->
       <div class="aline" id="agent-line" hidden><span class="adot" aria-hidden="true"></span><span id="agent-doing"></span><span class="sp"></span><span id="agent-fig" class="afig"></span><button class="btn pmini" type="button" id="agent-stop" hidden title="Stop waiting for tools that have not answered: the turn ends. To halt the arm use E-STOP.">Stop</button></div>
       <div class="sugg" id="sugg" hidden></div>
-      <form class="sayf" id="say" hidden><input id="say-in" type="text" placeholder="Ask or tell the robot" aria-label="Message to the agent" autocomplete="off"><button class="btn pri" type="submit">Send</button></form>
+      <form class="sayf" id="say" hidden autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore="true" data-form-type="other"><input id="say-in" type="text" placeholder="Ask or tell the robot" aria-label="Message to the agent" autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore="true" data-form-type="other"><button class="btn pri" type="submit">Send</button></form>
     </section>
     <section class="panel" data-id="perception" data-title="Perception">
       <div class="ph"><span class="t">Perception</span><span class="s" id="perc-sub"></span><span class="sp"></span></div>
@@ -876,6 +943,18 @@ details.adv .in{display:flex;flex-direction:column;gap:14px;padding-top:12px}
             <p class="pnote"><span id="perc-det-now"></span> <button class="plink" type="button" id="perc-det-change">Change the detector…</button></p>
           </details>
         </div>
+      </div>
+    </section>
+    <!-- the real OpenYAM's motors, as each reports itself on the CAN bus (motors.js): in the dock on real hardware only -->
+    <section class="panel" data-id="motors" data-title="Motors">
+      <div class="ph"><span class="t">Motors</span><span class="s" id="motors-sub"></span><span class="sp"></span></div>
+      <div class="pb">
+        <p class="empty" id="motors-wait">Listening to the arm's motors…</p>
+        <div class="scrollx" id="motors-box" hidden><table class="motors" id="motors-table" aria-describedby="motors-foot">
+          <thead><tr><th scope="col">Motor</th><th scope="col" class="st">State</th><th scope="col">Position</th><th scope="col">Velocity</th><th scope="col">Torque</th><th scope="col" title="Temperature of the driver's MOSFETs">MOS</th><th scope="col" title="Temperature of the motor's coil">Rotor</th><th scope="col" title="How long ago the motor's last frame arrived">Last frame</th></tr></thead>
+          <tbody id="motors-rows"></tbody>
+        </table></div>
+        <p class="mfoot" id="motors-foot"></p>
       </div>
     </section>
     <section class="panel" data-id="recs" data-title="Recordings">
@@ -982,10 +1061,38 @@ details.adv .in{display:flex;flex-direction:column;gap:14px;padding-top:12px}
       <header><h2 id="calib-h">Calibrate the camera</h2></header>
       <div class="body">
         <span id="calib-say"></span>
+        <div id="calib-target" class="calib-target" hidden>
+          <label>Target <select id="calib-t-type" aria-label="Calibration target"><option value="chessboard">Printed chessboard</option><option value="apriltag">AprilTag</option></select></label>
+          <label>Views <select id="calib-t-steps" aria-label="How the arm goes through the views" title="Automatic: the arm goes through all the views by itself and solves at the end; Stop or E-STOP halts it. One by one: one view per press of Next view."><option value="auto">Automatic</option><option value="manual">One by one</option></select></label>
+          <span id="calib-t-board" class="calib-board">
+            <label>Inner corners <input id="calib-t-a" type="number" min="2" max="30" step="1" aria-label="Inner corners along the long side"> x <input id="calib-t-b" type="number" min="2" max="30" step="1" aria-label="Inner corners along the short side"></label>
+            <label>Square <input id="calib-t-sq" type="text" inputmode="decimal" aria-label="Square edge in millimetres"> mm</label>
+            <small class="calib-how">Inner corners are where four squares meet (a board of 10 x 7 squares has 9 x 6). Measure the square with a ruler across several squares and divide by their count: 48 mm across two squares is 24 mm.</small>
+          </span>
+        </div>
+        <!-- what the calibration will do, shown until it starts (calibdemo.js): this project's arm, its camera's cone, the board -->
+        <!-- the lens step of a camera whose lens is not known (a USB camera): the arm stays still, the board is moved by hand -->
+        <section id="calib-lens" class="calib-lens" hidden aria-label="Measure the camera's lens">
+          <div class="calib-lens-row"><label>Who moves <select id="calib-lens-who" aria-label="Who moves for the lens shots"><option value="arm">The arm moves the camera (board on the table)</option><option value="hand">I move the board by hand</option></select></label></div>
+          <p class="calib-lens-say" id="calib-lens-say"></p>
+          <!-- the count and what to do next above the picture: they stay in view while the board is held -->
+          <div class="calib-lens-row"><b id="calib-lens-count">Shots 0 of 15</b><span id="calib-lens-cover">Covered 0 %</span><span id="calib-lens-state" class="calib-lens-state"></span></div>
+          <img id="calib-lens-pic" class="calib-lens-pic" alt="The camera's picture: the board's corners when it is seen whole, and the parts already covered">
+          <div class="calib-lens-row"><button class="btn pri" id="calib-lens-arm" type="button">Let the arm take the shots</button><button class="btn" id="calib-lens-stop" type="button" hidden>Stop</button><button class="btn" id="calib-lens-go" type="button" disabled>Measure the lens</button><button class="btn quiet" id="calib-lens-over" type="button">Start over</button><button class="btn quiet" id="calib-lens-saved" type="button" hidden>Use the saved lens</button></div>
+        </section>
+        <figure id="calib-demo" class="calib-demo" hidden>
+          <canvas aria-label="The arm looks at the printed chessboard from about ten sides, one picture each; then the lens and the camera's place on the hand are solved" role="img"></canvas>
+          <span class="calib-demo-count" id="calib-demo-count">Shots 0 of 10</span>
+          <button class="btn quiet calib-demo-pause" id="calib-demo-pause" type="button" aria-pressed="false">Pause</button>
+          <figcaption id="calib-demo-say">What the arm will do: it looks at the board from about ten sides, one picture each, then the lens and the camera's place on the hand are solved.</figcaption>
+        </figure>
         <div class="logt" id="calib-log" style="max-height:150px;border:1px solid var(--line);padding:8px 10px"></div>
         <div id="calib-result" hidden class="facts" style="grid-template-columns:minmax(0,2fr) minmax(0,1fr)"><div class="fact"><small>Camera pose</small><b id="calib-pose" style="font-family:var(--sans);font-size:12.5px"></b></div><div class="fact"><small>Error</small><b id="calib-err"></b></div></div>
+        <div id="calib-verdict" class="calib-verdict" hidden></div>
+        <div class="calib-rough-row"><span id="calib-rough-say" class="calib-rough-say" hidden></span><button class="btn quiet" id="calib-rough" type="button" hidden>Use anyway</button></div>
+        <div id="calib-saved" class="calib-saved" hidden>Saved with the project. The pick skills come with the next start: put the arm at rest, Close project and open it again.</div>
       </div>
-      <footer><button class="btn quiet" id="calib-no">Close</button><span class="sp"></span><button class="btn" id="calib-go">Start</button><button class="btn pri" id="calib-use" hidden>Use this calibration</button></footer>
+      <footer><button class="btn quiet" id="calib-no">Close</button><span class="sp"></span><button class="btn" id="calib-stop" hidden>Stop</button><button class="btn" id="calib-solve" hidden>Solve</button><button class="btn" id="calib-go">Start</button><button class="btn pri" id="calib-use" hidden>Use this calibration</button></footer>
     </div>
   </div>
 
@@ -1064,8 +1171,11 @@ details.adv .in{display:flex;flex-direction:column;gap:14px;padding-top:12px}
 <script src="planner.js"></script>
 <script src="cloud.js"></script>
 <script src="headset.js"></script>
+<script src="calibdemo.js"></script>
 <script src="calibrate.js"></script>
 <script src="layers.js"></script>
+<script src="gap.js"></script>
+<script src="motors.js"></script>
 <script type="module" src="bus.js"></script>
 </body>
 </html>

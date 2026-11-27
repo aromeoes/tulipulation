@@ -65,15 +65,16 @@ def state_dir() -> Path:
 
 # ───────── catalog ─────────
 # `tcp` is the planning tip the blueprint gives each arm (tulipulation/arms.py), for the page's pose readout;
-# `mount_z` the height of the arm's origin above the table; `gripper_joint` the coordinator's gripper joint.
+# `mount_z` the height of the arm's origin above the table; `gripper_joint` the coordinator's gripper joint; `real`: the
+# app runs it on real hardware too (REAL_ARMS says how it finds the arm's bus).
 ARMS = [
-    {"id": "b601", "name": "Seeed B601-DM", "model": "b601", "sim": True, "mount_z": 0.0,
+    {"id": "b601", "name": "Seeed B601-DM", "model": "b601", "sim": True, "real": True, "mount_z": 0.0,
      "tcp": {"link": "link6", "xyz": [0.0, 0.0, 0.15539], "rpy": [0.0, 0.0, 0.0]}, "gripper_joint": "arm/finger_left", "dof": 6,
      # the B601's first three joints turn at 0.2 rad/s at most: a slower jog stays on its axis (docs/build-notes.md)
      "jog": {"lin": 0.025, "ang": 0.3}},
     {"id": "xarm7", "name": "UFACTORY xArm7", "model": "xarm7", "sim": True, "mount_z": 0.0,
      "tcp": {"link": "link_tcp", "xyz": [0.0, 0.0, 0.0], "rpy": [0.0, 0.0, 0.0]}, "gripper_joint": "arm/gripper", "gripper_asset": "drive_joint", "dof": 7, "jog": {"lin": 0.06, "ang": 0.5}},
-    {"id": "openyam", "name": "OpenYAM", "model": "openyam", "sim": True, "mount_z": 0.0764,
+    {"id": "openyam", "name": "OpenYAM", "model": "openyam", "sim": True, "real": True, "mount_z": 0.0764,
      "tcp": {"link": "tcp", "xyz": [0.0, 0.0, 0.0], "rpy": [0.0, 0.0, 0.0]}, "gripper_joint": "arm/joint7", "dof": 6, "jog": {"lin": 0.05, "ang": 0.5}},
 ]
 #: The bench as tulipulation/bench.py builds it (kept in step by tests/stories/test_slice4.py).
@@ -142,6 +143,7 @@ def _current(project: dict) -> dict:
             if mount.get("parent") == "gripper" and all(abs(float(mount.get(k, 0.0)) - v) < 0.06 for k, v in _B601_WRIST_BEFORE.items()):
                 camera["mount"] = dict(WRIST_MOUNT["b601"])
                 camera["calibration"] = None   # it was made with the picture turned
+                camera.pop("calibration_real", None)
     return project
 
 
@@ -300,12 +302,69 @@ def create_project(body: dict) -> dict:
     return public(project)
 
 
+def gripper_open_cap(given: object) -> dict | None:
+    """How far this project's real gripper may open, as measured on the arm (tests/manual/gripper_open_limit.py)."""
+    if given is None:
+        return None
+    try:
+        cap = float(given["cap"])  # type: ignore[index]
+    except (KeyError, TypeError, ValueError):
+        raise ApiError(400, "the gripper's open limit needs a cap") from None
+    if not 0.5 <= cap <= 1.0:
+        raise ApiError(400, f"a gripper open limit of {cap} is not between 0.5 and 1.0")
+    return {"cap": round(cap, 3), **{k: given[k] for k in ("measured_at", "table", "stop_at", "free_torque_nm", "how") if k in given}}  # type: ignore[index]
+
+
+def taught_grasps(given: object) -> dict:
+    """The grasps taught from the arm's pose, one per thing (taught_grasp.py), checked."""
+    if not isinstance(given, dict):
+        raise ApiError(400, "taught grasps are one per thing")
+    out = {}
+    for thing, taught in given.items():
+        try:
+            out[str(thing).strip().lower()] = {
+                **{key: float(taught[key]) for key in ("tilt_deg", "heading_deg", "roll_deg")},
+                "offset_m": [float(v) for v in taught["offset_m"]][:3],
+                **{key: taught[key] for key in ("object_size_cm", "from", "taught_at") if key in taught},
+            }
+        except (KeyError, TypeError, ValueError):
+            raise ApiError(400, f"the taught grasp for {thing!r} is not complete") from None
+    return out
+
+
+def calibration_target(given: object) -> dict | None:
+    """A project's calibration target as the page sends it, checked: the bench's AprilTag (simulation), or a printed
+    chessboard with its inner corners (long side, short side) and its measured square edge in metres."""
+    if given is None:
+        return None
+    if not isinstance(given, dict) or given.get("type") not in ("apriltag", "chessboard"):
+        raise ApiError(400, "the calibration target is an AprilTag or a chessboard")
+    if given["type"] == "apriltag":
+        return {"type": "apriltag"}
+    try:
+        inner = [int(v) for v in given.get("inner") or (9, 6)]
+        square = float(given.get("square_m") or 0.024)
+    except (TypeError, ValueError):
+        raise ApiError(400, "the chessboard's corners and square size are numbers") from None
+    if len(inner) != 2 or min(inner) < 2 or max(inner) > 30 or inner[0] == inner[1]:
+        raise ApiError(400, "a chessboard needs two different numbers of inner corners, such as 9 x 6")
+    if not 0.005 <= square <= 0.2:
+        raise ApiError(400, f"a square edge of {square * 1000:.1f} mm is not a printed board's (5 to 200 mm)")
+    return {"type": "chessboard", "inner": sorted(inner, reverse=True), "square_m": round(square, 5)}
+
+
 def update_project(project_id: str, body: dict) -> dict:
     with _lock:
         project = load_project(project_id)
         for key in ("name", "cameras", "tasks", "task", "poses", "layout", "calibration", "headset", "watch", "trust_mount", "perception", "software_sim"):
             if key in body:
                 project[key] = body[key]
+        if "gripper_open_cap" in body:
+            project["gripper_open_cap"] = gripper_open_cap(body["gripper_open_cap"])
+        if "taught_grasps" in body:
+            project["taught_grasps"] = taught_grasps(body["taught_grasps"])
+        if "calibration_target" in body:
+            project["calibration_target"] = calibration_target(body["calibration_target"])
         if isinstance(body.get("perception"), dict):
             # the settings the page does not send (a measurement's single overrides) stay
             stored = load_project(project_id).get("perception") or {}
@@ -323,6 +382,10 @@ def check_key(key: str) -> bool | None:
     import urllib.error
     import urllib.request
 
+    # a key is plain ASCII with no spaces: a "…" means it was cut short when copied. Asking OpenAI with it fails before
+    # the request leaves (UnicodeEncodeError is a ValueError) and used to keep the key as "unchecked".
+    if not key.isascii() or any(c.isspace() for c in key):
+        return False
     request = urllib.request.Request("https://api.openai.com/v1/models", headers={"Authorization": f"Bearer {key}"})
     try:
         with urllib.request.urlopen(request, timeout=10) as answer:
@@ -353,8 +416,21 @@ def _write_key(project_id: str, key: str) -> None:
         handle.write(key)
 
 
-#: Real hardware this app can run, per arm: the USB id of what carries the arm's bus, and DimOS's connection for it.
-REAL_ARMS = {"b601": {"usb": "2e88:4603", "connection": "b601_dm", "what": "the Damiao USB-CAN bridge of the Seeed B601-DM"}}
+#: Real hardware this app can run, per arm: the USB id of what carries the arm's bus, DimOS's connection for it, and
+#: what kind of bus that is ("serial": a /dev port the connection opens; "can": a SocketCAN interface, up beforehand).
+REAL_ARMS = {
+    "b601": {"usb": "2e88:4603", "connection": "b601_dm", "bus": "serial", "what": "the Damiao USB-CAN bridge of the Seeed B601-DM"},
+    "openyam": {"usb": "1d50:606f", "connection": "openyam", "bus": "can", "what": "the OpenYAM's USB-CAN adapter (CANable / candleLight, gs_usb)"},
+}
+#: The bitrate DimOS's OpenYAM connection expects on its SocketCAN interface (classical CAN, openyam_integration.md).
+CAN_BITRATE = 1_000_000
+#: Wrist cameras a real run drives: the OAK (tulipulation/oak_camera.py) and a USB camera such as the OpenYAM's own
+#: (DimOS's WebcamModule). Project camera types (CAMERAS above).
+REAL_CAMERAS = ("oak", "uvc")
+
+
+def _real_arm_names() -> str:
+    return " and the ".join(a["name"] for a in ARMS if a["id"] in REAL_ARMS)
 
 
 def real_launch(project: dict, body: dict) -> dict | None:
@@ -372,19 +448,55 @@ def real_launch(project: dict, body: dict) -> dict | None:
         return {"connection": "mock", "can_port": None, "confirmed_at": time.time()}
     if asked == "camera":
         if project.get("arm") not in REAL_ARMS:
-            raise ApiError(400, f"This version runs the real camera only in a Seeed B601-DM project (this one has the {project.get('arm')}).")
+            raise ApiError(400, f"This version runs the real camera only in a project with the {_real_arm_names()} (this one has the {project.get('arm')}).")
         return {"connection": "mock", "can_port": None, "confirmed_at": time.time(), "camera_only": True}
     if asked is not True:
         raise ApiError(400, "real must be true")
     known = REAL_ARMS.get(project.get("arm"))
     if known is None:
-        raise ApiError(400, f"This version cannot run the {project.get('arm')} on real hardware (only the Seeed B601-DM).")
+        raise ApiError(400, f"This version cannot run the {project.get('arm')} on real hardware (only the {_real_arm_names()}).")
+    if known["bus"] == "can":
+        # DimOS's connection opens an interface that is already up: bringing it up needs root, so the page says how
+        interface = hardware.can_interface_of(known["usb"])
+        if interface is None:
+            raise ApiError(409, f"No real arm found: {known['what']} (USB {known['usb']}) is not plugged into this machine, or it has no CAN interface.")
+        link = hardware.can_link(interface)
+        if not link["up"] or link["bitrate"] != CAN_BITRATE:
+            now = "down" if not link["up"] else f"up at {link['bitrate']} bit/s" if link["bitrate"] else "up, bitrate unknown"
+            raise ApiError(409, f"The arm's CAN interface {interface} is {now}; it must be up at 1 Mbit/s. Bring it up in a terminal (once after each plug-in): sudo ip link set {interface} down; sudo ip link set {interface} type can bitrate 1000000; sudo ip link set {interface} up")
+        if link["state"] == "BUS-OFF":
+            raise ApiError(409, f"The arm's CAN bus on {interface} is off after errors (BUS-OFF): check the arm's power and its CANH/CANL wires, then bring {interface} down and up again.")
+        return {"connection": known["connection"], "can_port": interface, "confirmed_at": time.time()}
     port = hardware.serial_port_of(known["usb"])
     if port is None:
         raise ApiError(409, f"No real arm found: {known['what']} (USB {known['usb']}) is not plugged into this machine.")
     if not os.access(port, os.R_OK | os.W_OK):
         raise ApiError(409, f"The arm's port {port} cannot be used by this user (it needs read and write access: on this system the group uucp).")
     return {"connection": known["connection"], "can_port": port, "confirmed_at": time.time()}
+
+
+def real_camera(cameras: list[dict], real: dict, body: dict) -> list[dict]:
+    """The project's cameras a real run has, and which driver: sets real["camera"] ("oak", "uvc" or None) and, for a
+    USB camera, real["camera_device"].
+
+    Of the project's cameras, the real run has the wrist camera when its driver is here and one is plugged in: an OAK
+    (the app's OakCamera module) or a USB camera (DimOS's WebcamModule, the way DimOS's OpenYAM blueprints run the
+    OpenYAM's own wrist camera); the others are simulated cameras and stay out. Camera only: the OAK only."""
+    kinds = REAL_CAMERAS   # Camera only too: the OAK, or a USB camera such as the OpenYAM's own (the arm unplugged)
+    wrist = [c for c in cameras[:1] if c.get("type") in kinds and (c.get("mount") or {}).get("parent") == "gripper"]
+    scanned = hardware.scan()["cameras"] if real["connection"] != "mock" or body.get("camera") or real.get("camera_only") else {}
+    found = bool(wrist) and bool(scanned.get(wrist[0]["type"], {}).get("found"))
+    if real.get("camera_only") and not found:
+        kind = ("OAK" if wrist[0]["type"] == "oak" else "USB") if wrist else ""
+        raise ApiError(409, "Camera only needs the project's wrist camera: " + (f"no {kind} camera is plugged into this machine." if wrist else "this project's first camera is not an OAK or a USB camera on the gripper."))
+    chosen = wrist if found else []
+    real["camera"] = chosen[0]["type"] if chosen else None
+    if real["camera"] == "uvc":
+        # the device's stable name (/dev/v4l/by-id/...), read now: video numbers change across replugs
+        real["camera_device"] = hardware.video_device(scanned["uvc"].get("node"))
+        if real["camera_device"] is None:
+            chosen, real["camera"] = [], None
+    return chosen
 
 
 def activate(project_id: str, body: dict) -> dict:
@@ -424,14 +536,7 @@ def activate(project_id: str, body: dict) -> dict:
     }
     real = real_launch(project, body)
     if real is not None:
-        # of the project's cameras, the real run has the wrist camera when it is an OAK and one is plugged in
-        # (its driver is the app's OakCamera module); the others are simulated cameras and stay out
-        wrist = [c for c in active["cameras"][:1] if c.get("type") == "oak" and (c.get("mount") or {}).get("parent") == "gripper"]
-        found = hardware.scan()["cameras"].get("oak", {}).get("found") if real["connection"] != "mock" or body.get("camera") or real.get("camera_only") else False
-        if real.get("camera_only") and not (wrist and found):
-            raise ApiError(409, "Camera only needs the project's wrist camera: " + ("no OAK camera is plugged into this machine." if wrist else "this project's first camera is not an OAK on the gripper."))
-        active["cameras"] = wrist if (wrist and found) else []
-        real["camera"] = "oak" if active["cameras"] else None
+        active["cameras"] = real_camera(active["cameras"], real, body)
         active["real"] = real
         active["trust_mount"] = False   # a real camera's place is never taken from its mount
     # the mode the project last ran in: offered first the next time it is opened (the bare mock connection is a check's)
@@ -556,7 +661,7 @@ def _run_mode() -> str:
     except (OSError, ValueError):
         return "sim"
     real = active.get("real") or {}
-    return {"b601_dm": "real", "mock": "mock"}.get(real.get("connection"), "sim")
+    return {**{known["connection"]: "real" for known in REAL_ARMS.values()}, "mock": "mock"}.get(real.get("connection"), "sim")
 
 
 def episode_view(project: dict, item: dict, root: Path | None = None) -> dict:

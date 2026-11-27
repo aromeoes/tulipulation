@@ -274,6 +274,10 @@ class SceneRegistrationConfig(ObjectSceneRegistrationConfig):
     idle_unload_s: float = 90.0
     #: the newest results kept for `tried`
     keep_jobs: int = 12
+    #: the camera has no depth (a USB camera such as the OpenYAM's own wrist camera): the panel's tries and the
+    #: description use the newest colour picture alone, with no positions. DimOS's own pass, which registers things in
+    #: 3D, waits for colour and depth together and so never runs.
+    color_only: bool = False
 
 
 class ObjectSceneRegistrationModule(StockSceneRegistration):
@@ -307,10 +311,16 @@ class ObjectSceneRegistrationModule(StockSceneRegistration):
         self._local_failed: str | None = None
         self._local_failed_at = 0.0
         self._idle_stop = threading.Event()
+        self._latest_color: Image | None = None
 
     @rpc
     def start(self) -> None:
         super().start()
+        # start keeping transforms now: the buffer starts at its first use, and a try's first lookup of the camera's
+        # place then found nothing ("no transform ... yet", seen live with the table depth on 2026-11-26)
+        self.tfbuffer
+        if self.config.color_only:
+            self.color_image.subscribe(lambda image: setattr(self, "_latest_color", image))
         self._camera.start()
         threading.Thread(target=self._let_go_when_idle, name="perception-tester-idle", daemon=True).start()
 
@@ -443,7 +453,7 @@ class ObjectSceneRegistrationModule(StockSceneRegistration):
             "detectors": list(seeing.PRESETS), "project": {k: _plain_value(v) for k, v in project.items()}, "describe_with": self.config.describe_with,
             "describes_with_its_own": project["detector_backend"] == "moondream",
             "by": self._by(), "extra": self._extra.get("key"), "gpu": self._gpu(), "has_key": bool(os.environ.get("OPENAI_API_KEY")), "local_failed": self._local_failed,
-            "has_picture": self._latest_aligned_frames is not None, "knows_pose": bool(self.config.knows_pose), "idle_unload_s": self.config.idle_unload_s,
+            "has_picture": self._frames() is not None, "color_only": bool(self.config.color_only), "knows_pose": bool(self.config.knows_pose), "idle_unload_s": self.config.idle_unload_s,
             "camera": self._camera.state(), "wait_s": dict(WAIT_S),
         }
 
@@ -458,7 +468,7 @@ class ObjectSceneRegistrationModule(StockSceneRegistration):
     # ───────── jobs ─────────
     def _begin(self, kind: str, work: Any) -> dict[str, Any]:
         """A try of the panel: it takes its turn in the queue and is asked for with `tried`."""
-        if self._latest_aligned_frames is None:
+        if self._frames() is None:
             return {"error": "No picture from the camera yet."}
         now = self._camera.state()
         if now["doing"] and now["for_s"] > STUCK_S:
@@ -497,18 +507,28 @@ class ObjectSceneRegistrationModule(StockSceneRegistration):
         return text[:400]
 
     # ───────── one look ─────────
+    def _frames(self) -> tuple[Image, Image | None] | None:
+        """The newest colour picture and its depth: DimOS's aligned pair, or with `color_only` the colour alone."""
+        if self._latest_aligned_frames is not None:
+            return self._latest_aligned_frames
+        if self.config.color_only and self._latest_color is not None:
+            return self._latest_color, None
+        return None
+
     def _picture(self) -> tuple[Image, np.ndarray | None, dict[str, Any]]:
         import cv2
 
-        frames = self._latest_aligned_frames
+        frames = self._frames()
         assert frames is not None
         color, depth = frames
         bgr = color.to_bgr().to_opencv()
         ok, jpeg = cv2.imencode(".jpg", bgr, [cv2.IMWRITE_JPEG_QUALITY, 82])
-        raw = depth.to_opencv()
-        depth_m = raw.astype(np.float32) / 1000.0 if depth.format == ImageFormat.DEPTH16 else raw.astype(np.float32)
-        if depth_m.shape[:2] != bgr.shape[:2]:
-            depth_m = None   # not aligned with the colour picture: no position from it
+        depth_m = None   # no depth (a colour-only camera): names and boxes, no positions
+        if depth is not None:
+            raw = depth.to_opencv()
+            depth_m = raw.astype(np.float32) / 1000.0 if depth.format == ImageFormat.DEPTH16 else raw.astype(np.float32)
+            if depth_m.shape[:2] != bgr.shape[:2]:
+                depth_m = None   # not aligned with the colour picture: no position from it
         said = {"ts": float(color.ts), "width": int(bgr.shape[1]), "height": int(bgr.shape[0]), "frame": color.frame_id or "",
                 "jpeg": "data:image/jpeg;base64," + base64.b64encode(jpeg.tobytes()).decode() if ok else None}
         return color, depth_m, said

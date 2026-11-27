@@ -9,7 +9,7 @@ Quest collection blueprints use). Hosted teleop and the teleop broker are not us
 
 | What | Value |
 |---|---|
-| Address for the Quest | `https://legion-omarchy.tailca0707.ts.net:8453/teleop` (the Headset tab shows it; port 8453 because 8443 is taken on this machine) |
+| Address for the Quest | `https://your-machine.your-tailnet.ts.net:8453/teleop` (the Headset tab shows it; port 8453 because 8443 is taken on this machine) |
 | Arm follows | the **right** controller, while its **grip** is held (position and rotation) |
 | Gripper | right **trigger**: squeeze closes, release opens |
 | Episodes | right **B**: start / stop (the app saves it as "Episode N", note "recorded from the headset"); left **Y**: discard |
@@ -18,10 +18,10 @@ Quest collection blueprints use). Hosted teleop and the teleop broker are not us
 
 | # | Do | Expect |
 |---|---|---|
-| 1 | `cd ~/dimos/dim-playground/tulipulation-app && desktop/run.sh start`, open `http://127.0.0.1:5575/?app=tulipulation` (from the Mac: `ssh -N -L 5575:127.0.0.1:5575 tule@legion-omarchy`, then `http://localhost:5575/?app=tulipulation`) | Tulipulation, Open project |
+| 1 | `cd ~/dimos/dim-playground/tulipulation-app && desktop/run.sh start`, open `http://127.0.0.1:5575/?app=tulipulation` (from the Mac: `ssh -N -L 5575:127.0.0.1:5575 you@your-machine`, then `http://localhost:5575/?app=tulipulation`) | Tulipulation, Open project |
 | 2 | Open a project (for example "Story bench", B601). Teleop panel, **Headset** tab, **Turn on headset teleop** | The project restarts (about 30 s). The tab shows the address and "Waiting for a headset" |
 | 3 | The Quest must reach port 8453 of the Legion. On the tailnet: if the page does not load, allow the port once in your own terminal: `sudo ufw allow in on tailscale0 to any port 8453 proto tcp` (I did not change the firewall) | |
-| 4 | In the Quest browser open the address. The page uses DimOS's self-signed certificate: choose Advanced, Proceed (once). Optional, for no warning: `tailscale cert --cert-file ~/dimos/dim-playground/desktop-home/dimos/assets/teleop_certs/cert.pem --key-file ~/dimos/dim-playground/desktop-home/dimos/assets/teleop_certs/key.pem legion-omarchy.tailca0707.ts.net`, then turn headset teleop off and on | DimOS's teleop page |
+| 4 | In the Quest browser open the address. The page uses DimOS's self-signed certificate: choose Advanced, Proceed (once). Optional, for no warning: `tailscale cert --cert-file ~/dimos/dim-playground/desktop-home/dimos/assets/teleop_certs/cert.pem --key-file ~/dimos/dim-playground/desktop-home/dimos/assets/teleop_certs/key.pem your-machine.your-tailnet.ts.net`, then turn headset teleop off and on | DimOS's teleop page |
 | 5 | Press the page's button to enter VR | The Headset tab says "Headset connected" |
 | 6 | Hold the right grip and move your hand slowly | The arm in the 3D view and the wrist picture follow. Check: left / right, up / down, forward / back go the right way |
 | 7 | Still holding the grip, turn your wrist | The gripper turns the same way |

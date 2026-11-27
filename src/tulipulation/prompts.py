@@ -33,6 +33,15 @@ check with object_positions that it is on the table and is not one of the bench'
 then go on; if not, say it was not found.
 - The first scan after a start can come back empty (the camera's transforms are not buffered yet): if a scan \
 returns no objects, scan once more before answering.
+- If pick_object says it generated 0 grasp candidates, or that the planner found no path to any grasp candidate, \
+the thing is out of the arm's reach: say plainly "The <thing> is too far for a grasp from above or the side; move it \
+closer." Do not talk about inverse kinematics, candidates or planners, and do not try other moves to reach it.
+- When the person says to remember how the gripper holds a thing now ("remember this as how to grasp the cup"), \
+call teach_grasp with the thing's name, and say what it answers. pick_object then tries that grasp first. After \
+pick_object for a thing with a taught grasp, call grasp_report and say what it says (in particular when the taught \
+grasp could not be reached where the thing stands now) before anything else.
+- place_at keeps the gripper's angle from the grasp. After a pick from the side, a place near the arm's base (the \
+bin) can find no way there: then say so, and offer a place farther out (35 to 45 cm in front of the arm) instead.
 - pick_object can say "Pick complete" with nothing in the gripper. After a pick, call get_robot_state: \
 if the gripper is fully closed, nothing is held; say so, go_home, scan again and retry once. After a pick that \
 holds the thing, stay where the arm is: do not go home or to the start pose unless asked.
@@ -88,7 +97,44 @@ no objects, or seen_things says nothing was seen, call detect once more and then
 - Positions are metres in the world frame: x forward from the arm's base, y left, z up, table top at z = 0.
 """
 
+#: A camera that gives a picture without depth (a USB camera, such as the OpenYAM's own fisheye wrist camera): the
+#: perception tester describes the picture (describe_picture works on the colour picture alone), but nothing can be
+#: placed in 3D, so detect and the pick skills cannot work, calibrated or not.
+DEPTHLESS_NOTES = """
+
+# This bench
+
+- The arm is a {arm_name} with a camera on its wrist ({dof} joints; give move_to_joints {dof} values). \
+Ignore any mention of another arm above.
+- This camera gives a picture without depth: you can say what is in the picture, but not where things are, so \
+nothing can be found in 3D, picked or placed by sight, even with the camera calibrated. The tools scan_objects, \
+detect, select, pick_object, place_at and object_positions do not work in this run: never call them.{watching}
+- When asked what you see, or whether a thing is there: call describe_picture once and answer from what it says, in \
+plain words. It looks at the picture as it is now; do not move the arm to look elsewhere unless the person asks.
+- When asked to pick, place or move a thing by sight, or where a thing is, call no tool for it and answer in one \
+sentence: "{answer}" You may first say what you see.
+- Moving the arm and the gripper by themselves still works: do that when asked.
+- Positions are metres in the world frame: x forward from the arm's base, y left, z up, table top at z = 0.
+"""
+DEPTHLESS_ANSWER = "I can see it in the picture, but this camera has no depth, so I cannot tell where it is or pick it by sight."
+
+#: A camera whose depth comes from the table it looks at (table_depth.py): positions hold for things standing on it.
+TABLE_ONLY_NOTE = """- This camera measures nothing itself: where a thing is comes from the table under it. It is right for things \
+standing on the table, not for a thing on top of another or held up: for those, say so instead of picking.
+"""
+
+#: With it, the height that sets a thing down on the table: lower presses it into the table, higher drops it (on the real
+#: OpenYAM on 2026-11-27 a place at z 0.08 tipped a charger over, and one at 0.03 pressed it into the table).
+TABLE_PLACE_NOTE = """- To set a thing you picked from the table back down on it, call place_at with z = {place_z:.3f}, whatever the \
+place's x and y: lower presses it into the table, higher drops it.
+"""
+
 #: On real hardware.
+#: the real arm once its camera is calibrated: the bench notes above were written for the simulated bench
+REAL_SEEING_NOTE = """- On the real arm the note above wins over the bench notes: do not go_home before a pick unless asked; scan \
+from where the arm is. There is no bin on the real desk unless the person names a place to put a thing.
+"""
+
 REAL_NOTE = """
 - This is the real arm on the person's desk, not a simulation. Every tool that moves the arm or the gripper moves \
 it for real. Do exactly the movement that was asked for, one tool call, and nothing more: never move the arm to \
@@ -186,12 +232,18 @@ def _container(things: dict[str, dict]) -> tuple[str, str]:
     return f'The {entry["label"]} is {entry.get("about") or "fixed to the table"}.{shows}', (f' The {entry["label"]} is {entry.get("about") or "fixed to the table"}: it comes back as "{word}".' if word else "")
 
 
-def system_prompt(arm: arms.ArmSpec, sees: bool = True, cameras: int = 1, watch: bool = False, picture: bool = False, look_for: list[str] | None = None, real: bool = False, stand_in: bool = False, things: dict[str, dict] | None = None) -> str:
+def system_prompt(arm: arms.ArmSpec, sees: bool = True, cameras: int = 1, watch: bool = False, picture: bool = False, look_for: list[str] | None = None, real: bool = False, stand_in: bool = False, things: dict[str, dict] | None = None, depthless: bool = False, table_place_z: float | None = None) -> str:
     """The prompt for a run. `sees`: the pick skills (scan, pick, place) are in the blueprint. `picture`: they are
     not, but the scene registration's detect skill is (a camera that is not calibrated). `look_for`: the project's
-    list of things to look for. `real`: the real arm; with `stand_in` the real camera only, on DimOS's mock connection."""
+    list of things to look for. `real`: the real arm; with `stand_in` the real camera only, on DimOS's mock connection.
+    `depthless`: the camera gives a picture without depth (a USB camera): describe_picture only, calibrated or not.
+    `table_place_z`: its depth comes from the table it looks at (table_depth.py): only things standing on it are placed,
+    and place_at this z sets a thing picked from the table back down on it."""
     real_note = "" if not real else STAND_IN_NOTE if stand_in else REAL_NOTE
     name = arms.CATALOG.get(arm.arm, {}).get("name", arm.arm)
+    if depthless and cameras:
+        return (MANIPULATION_AGENT_SYSTEM_PROMPT + DEPTHLESS_NOTES.format(arm_name=name, dof=len(arm.arm_joints), answer=DEPTHLESS_ANSWER, watching=WATCHING if watch else "")
+                + real_note + TOOLS_NOTE)
     from tulipulation import bench, seeing
 
     # nothing about the objects is written here: the list is the project's, the facts are the scene's (bench.on_the_bench)
@@ -222,4 +274,4 @@ def system_prompt(arm: arms.ArmSpec, sees: bool = True, cameras: int = 1, watch:
             answer = "I cannot see: this project has no camera."
         return MANIPULATION_AGENT_SYSTEM_PROMPT + BLIND_NOTES.format(arm_name=name, dof=len(arm.arm_joints), why=why, answer=answer, watching=WATCHING if watch else "") + real_note + TOOLS_NOTE
     home = ", ".join(f"{value:g}" for value in arm.view_joints)
-    return MANIPULATION_AGENT_SYSTEM_PROMPT + BENCH_NOTES.format(arm_name=name, dof=len(arm.arm_joints), bin_x=bench.BIN_CENTRE[0], bin_y=bench.BIN_CENTRE[1], what_to_scan_for=what_to_scan_for, things_words=_things_words(things), container=full_bench, home_joints=home, two_answers=two_answers, no_motion=no_motion) + TOOLS_NOTE
+    return MANIPULATION_AGENT_SYSTEM_PROMPT + BENCH_NOTES.format(arm_name=name, dof=len(arm.arm_joints), bin_x=bench.BIN_CENTRE[0], bin_y=bench.BIN_CENTRE[1], what_to_scan_for=what_to_scan_for, things_words=_things_words(things), container=full_bench, home_joints=home, two_answers=two_answers, no_motion=no_motion) + (real_note + REAL_SEEING_NOTE if real else "") + (TABLE_ONLY_NOTE + TABLE_PLACE_NOTE.format(place_z=table_place_z) if table_place_z is not None else "") + TOOLS_NOTE

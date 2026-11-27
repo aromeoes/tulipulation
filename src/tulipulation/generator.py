@@ -38,22 +38,38 @@ HEADSET_PORT = 8453
 REAL_WINDOW_S = 180.0
 
 
+#: A real USB wrist camera (the OpenYAM's own, DimOS's WebcamModule): the picture size the recorder and the page use
+#: for a real camera (as the OAK's), the rate (DimOS's OpenYAM blueprints: 30), and the prefix of its frame names.
+WEBCAM_SIZE = (1280, 720)
+WEBCAM_FPS = 30.0
+WEBCAM_FRAME_PREFIX = "wrist"
+
+
 #: The twist task's joint speed bound on the real arm, rad/s (DimOS's parameter, the value its A1Z teleop uses).
 REAL_JOG_MAX_JOINT_VELOCITY = 2.0
 
 
+#: Per arm the app runs on real hardware: the connection a confirmed launch names (server/api.py REAL_ARMS).
+REAL_CONNECTIONS = {"b601": "b601_dm", "openyam": "openyam"}
+
+
 def real_request(project: dict[str, Any]) -> dict[str, Any] | None:
-    """What the person confirmed in the page for this launch: {"connection": "b601_dm" | "mock", "can_port",
-    "confirmed_at"}, or None. Never from the environment, never by default."""
+    """What the person confirmed in the page for this launch: {"connection": "b601_dm" | "openyam" | "mock",
+    "can_port", "confirmed_at"}, or None. Never from the environment, never by default."""
+    import re
     import time
 
     asked = project.get("real")
-    if not isinstance(asked, dict) or asked.get("connection") not in ("b601_dm", "mock"):
+    if not isinstance(asked, dict) or asked.get("connection") not in (*REAL_CONNECTIONS.values(), "mock"):
         return None
     if abs(time.time() - float(asked.get("confirmed_at") or 0.0)) > REAL_WINDOW_S:
         print("tulipulation: the project file asks for real hardware, but not for this launch (confirmed too long ago): building the simulated bench")
         return None
-    if asked["connection"] == "b601_dm" and not str(asked.get("can_port") or "").startswith("/dev/"):
+    port = str(asked.get("can_port") or "")
+    # the B601-DM's bus is its Damiao bridge's serial port; the OpenYAM's a SocketCAN interface (can0)
+    if asked["connection"] == "b601_dm" and not port.startswith("/dev/"):
+        return None
+    if asked["connection"] == "openyam" and not re.fullmatch(r"[a-z]*can\d+", port):
         return None
     return asked
 
@@ -70,12 +86,80 @@ def _scene_registration(perception: dict[str, Any], real: bool, knows_pose: bool
     )
 
 
+def _project_api(project: dict[str, Any]) -> str:
+    """The project as the app's server serves it (GET and PUT)."""
+    return project.get("project_api") or f"http://127.0.0.1:5575/apps/tulipulation/api/projects/{project.get('id', 'default')}"
+
+
 def _saved_poses(project: dict[str, Any]) -> Any:
     """The agent's tools for the project's saved poses: they read and write the project through the app's server."""
     from tulipulation.saved_poses import SavedPoses
 
-    api = project.get("project_api") or f"http://127.0.0.1:5575/apps/tulipulation/api/projects/{project.get('id', 'default')}"
-    return SavedPoses.blueprint(project_api=api)
+    return SavedPoses.blueprint(project_api=_project_api(project))
+
+
+def _taught_grasps(project: dict[str, Any]) -> Any:
+    """The agent's tools to teach a grasp from the arm's pose and hear how the last pick used it (taught_grasp.py)."""
+    from tulipulation.taught_grasp import TaughtGrasps
+
+    return TaughtGrasps.blueprint(project_api=_project_api(project))
+
+
+def real_open_cap(project: dict[str, Any], arm: Any) -> float:
+    """How far the real gripper may open: the limit measured on this project's arm (gripper_open_limit.py), else the
+    arm's default (arms.py)."""
+    # 2026-11-26: the owner decided the open limit belongs in DimOS's B601 adapter, not in Tulipulation: no cap here
+    # (the measured value stays stored with the project only as a record)
+    return 1.0
+    measured = (project.get("gripper_open_cap") or {}).get("cap")
+    try:
+        if measured is not None and 0.5 <= float(measured) <= 1.0:
+            return float(measured)
+    except (TypeError, ValueError):
+        pass
+    return float(arm.real_open_cap)
+
+
+def lens_usable(known: dict[str, Any] | None) -> bool:
+    """A lens measured by the calibration (hand_eye.solve_with_lens) for the size the camera runs at."""
+    lens = (known or {}).get("lens") or {}
+    return bool(lens.get("fx") and lens.get("fy") and (lens.get("width"), lens.get("height")) == WEBCAM_SIZE and len(lens.get("distortion") or []) >= 4)
+
+
+def calibrated_table(known: dict | None) -> float:
+    """The table top's height, world z, as the camera's calibration measured it (the board lies on the table:
+    hand_eye.target_height); 0 (the model's table) without one, or when it is not believable (beyond 6 cm)."""
+    z = (known or {}).get("table_z")
+    return float(z) if isinstance(z, (int, float)) and abs(float(z)) <= 0.06 else 0.0
+
+
+def place_height(table_z: float, aim: dict) -> float:
+    """The tool tip's height that sets a thing picked from the table back down on it, 5 mm above where it was picked:
+    a top-down pick with the table depth takes the tip to the table + DimOS's 5 mm + the fingertips' reach
+    (heuristic_grasp._tip_height with the grasp's support at the table)."""
+    return round(table_z + 0.005 + float(aim.get("fingertip_reach") or 0.0) + 0.005, 3)
+
+
+def lens_info(lens: dict[str, Any], frame_id: str) -> Any:
+    """DimOS's CameraInfo for a measured lens, no rectification: its model ("plumb_bob", or "equidistant" for a fisheye
+    such as the OpenYAM's own wrist camera) and coefficients as the calibration measured them."""
+    from dimos.msgs.sensor_msgs.CameraInfo import CameraInfo
+
+    fx, fy, cx, cy = (float(lens[k]) for k in ("fx", "fy", "cx", "cy"))
+    return CameraInfo(
+        height=int(lens["height"]), width=int(lens["width"]), distortion_model=str(lens.get("model") or "plumb_bob"), D=[float(v) for v in lens["distortion"]],
+        K=[fx, 0.0, cx, 0.0, fy, cy, 0.0, 0.0, 1.0], R=[1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0], P=[fx, 0.0, cx, 0.0, 0.0, fy, cy, 0.0, 0.0, 0.0, 1.0, 0.0],
+        frame_id=frame_id,
+    )
+
+
+def real_calibration(camera: dict[str, Any], tip_frame: str) -> dict[str, Any] | None:
+    """The camera's calibration made on the real arm, when it passed (or the person chose to use a rough one, which
+    the page then marks `rough`) and is for the hand it sits on."""
+    known = camera.get("calibration_real") or {}
+    if known.get("ok") and (known.get("pass", True) or known.get("rough")) and known.get("parent") == tip_frame and (camera.get("mount") or {}).get("parent") == "gripper":
+        return known
+    return None
 
 
 def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
@@ -84,18 +168,24 @@ def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
     Everything is DimOS's own, composed as DimOS's blueprints for Damiao arms compose it
     (dimos/robot/manipulators/seeed_b601_dm/blueprints/basic.py for the connection, the trajectory and the
     gripper; dimos/robot/manipulators/openyam/blueprints/teleop.py for the twist coordinator over a Damiao
-    connection): DamiaoTwistCoordinator, B601DMConnection, the stock planner and its skills. No gains, limits or
-    speeds are set here: they are the robot data's and the model's (seeed_b601_dm/config.py). Nothing of ours
-    commands the arm: no start pose, no priming.
+    connection): DamiaoTwistCoordinator, the arm's Damiao connection (B601DMConnection on the B601-DM's serial
+    bridge, OpenYamConnection on the OpenYAM's SocketCAN interface), the stock planner and its skills. No gains,
+    limits or speeds are set here: they are the robot data's and the model's (seeed_b601_dm/config.py,
+    openyam/config.py). Nothing of ours commands the arm: no start pose, no priming.
 
     `asked["connection"] == "mock"` composes DimOS's MockJointConnection instead (what DimOS's own blueprints do
     under --simulation): it opens no bus, and is how this variant is checked without an arm.
     """
     from dimos.robot.manipulators.damiao.damiao_blueprint import DamiaoTwistCoordinator, mock_initial_positions
 
-    if (project.get("arm") or "b601") != "b601":
-        raise ValueError("only the Seeed B601-DM can be run on real hardware by this app yet")
-    arm = arms.spec("b601", real=True)
+    arm_id = project.get("arm") or "b601"
+    if arm_id not in REAL_CONNECTIONS:
+        raise ValueError(f"the {arm_id} cannot be run on real hardware by this app yet (can: {sorted(REAL_CONNECTIONS)})")
+    if asked["connection"] not in ("mock", REAL_CONNECTIONS[arm_id]):
+        raise ValueError(f"the {arm_id} is not driven through the {asked['connection']!r} connection")
+    arm = arms.spec(arm_id, real=True)
+    # the planner's model: the arm's own, or one that tolerates the real arm resting on its stops (arms.ArmSpec)
+    planner_model = arm.planner_model or arm.model
     tasks = [
         TaskConfig(
             name=EEF_TWIST_TASK_NAME,
@@ -118,28 +208,52 @@ def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
         tasks=tasks,
         zero_stiffness_joints=[],
     )
+    # modules that only listen to the arm's bus (the real OpenYAM's motors): none on a mock connection
+    listeners: list[Blueprint] = []
     if asked["connection"] == "mock":
         from dimos.control.connection.mock_joint_connection import MockJointConnection
-        from dimos.robot.manipulators.seeed_b601_dm.config import B601_DM
+
+        if arm_id == "openyam":
+            from dimos.robot.manipulators.openyam.config import OPENYAM as robot
+        else:
+            from dimos.robot.manipulators.seeed_b601_dm.config import B601_DM as robot
 
         connection_class: Any = MockJointConnection
-        connection = MockJointConnection.blueprint(source="arm", model=B601_DM.model, initial_positions=mock_initial_positions(B601_DM))
+        connection = MockJointConnection.blueprint(source="arm", model=robot.model, initial_positions=mock_initial_positions(robot))
+    elif arm_id == "openyam":
+        # DimOS's connection for the OpenYAM: its Damiao motors on one SocketCAN interface (already up at 1 Mbit/s;
+        # the server checks that before it writes the launch), gravity compensated as DimOS's robot data says
+        from dimos.robot.manipulators.openyam.connection import OpenYamConnection
+
+        connection_class = OpenYamConnection
+        connection = OpenYamConnection.blueprint(source="arm", can_port=str(asked["can_port"]))
+        # What each motor reports (state, temperatures, torque), heard on the same interface: it only listens, and
+        # sends nothing (motor_health.py). DimOS's connection does not give these out. The motors are DimOS's robot data.
+        from dimos.robot.manipulators.openyam.config import OPENYAM
+
+        from tulipulation.motor_health import MotorHealth, motors_of
+
+        listeners.append(MotorHealth.blueprint(can_port=str(asked["can_port"]), motors=motors_of(OPENYAM)))
     else:
-        from dimos.robot.manipulators.seeed_b601_dm.connection import B601DMConnection
+        # DimOS's connection, with the motors' temperatures readable (b601_connection.py; the same class name)
+        from tulipulation.b601_connection import B601DMConnection
 
         connection_class = B601DMConnection
         connection = B601DMConnection.blueprint(source="arm", can_port=str(asked["can_port"]))
     parts: list[Blueprint] = [
         coordinator,
         connection,
+        *listeners,
         PlannerDoor.blueprint(
             instance_name="ManipulationModule",
             gripper_tasks={"manipulator": arm.gripper_task.name},
-            model=arm.model,
+            model=planner_model,
             planning_timeout=10.0,
             visualization={"backend": "none"},
             world_frame="world",
             trajectory_parametrization={"backend": "simple_trapezoid"},
+            # never fully open on the real arm: the motor would stall against its open stop (arms.py says why)
+            gripper_open_cap=real_open_cap(project, arm),
         ),
         ManipulationSkills.blueprint(),
         _saved_poses(project),
@@ -149,24 +263,118 @@ def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
     # from the project's mount, for the 3D view only. A real camera's place is never trusted for picking: DimOS's
     # scene registration runs in the camera's own frame (names of what is in the picture, no positions).
     cameras = mounts.resolve(arm.arm, list(project.get("cameras") or []))[:1]
-    if asked.get("camera") == "oak" and cameras and (cameras[0].get("mount") or {}).get("parent") == "gripper":
+    # A calibration made on this real arm (calibrate.js, with the printed chessboard) places the camera; one made on
+    # the simulated bench says nothing about the real camera and is not used here.
+    known = real_calibration(cameras[0], arm.tip_frame) if cameras else None
+    sees = False
+    # which real wrist camera the server found for this launch: an OAK, or a USB camera ("uvc", the OpenYAM's own)
+    camera_kind = asked.get("camera") if asked.get("camera") in ("oak", "uvc") else None
+    # a USB camera's depth from the table it looks at (table_depth.py): its picture undistorted and the depth of the
+    # table under it, for DimOS's scene registration; and its remaps (the registration reads those streams)
+    table_depth, more_remaps = False, []
+    table_top = 0.0
+    if camera_kind and cameras and (cameras[0].get("mount") or {}).get("parent") == "gripper":
         from tulipulation.camera_pose import CameraPoses
+        from tulipulation.hand_eye import HandEyeCalibration
         from tulipulation.oak_camera import OakCamera
         from tulipulation.preview import PicturePreview
 
         name = bench.CAMERA_NAMES[0]
-        translation, rotation = mounts.optical_in_hand(arm.arm, cameras[0]["mount"])
+        if known:
+            translation, rotation = known["translation_xyz"], known["rotation_xyzw"]
+        else:
+            translation, rotation = mounts.optical_in_hand(arm.arm, cameras[0]["mount"])
         poses = [
             {"frame": frame, "parent": arm.tip_frame, "translation_xyz": list(translation), "rotation_xyzw": list(rotation)}
-            for frame in (f"{name}_color_optical_frame", f"{name}_depth_optical_frame")
+            for frame in (f"{name}_color_optical_frame", f"{name}_depth_optical_frame", f"{WEBCAM_FRAME_PREFIX}/camera_optical")
         ]
-        parts += [
-            OakCamera.blueprint(frame_id=f"{name}_color_optical_frame"),
-            CameraPoses.blueprint(cameras=poses),
-            PicturePreview.blueprint(),
-        ]
+        if camera_kind == "oak":
+            parts += [
+                OakCamera.blueprint(frame_id=f"{name}_color_optical_frame"),
+                CameraPoses.blueprint(cameras=poses),
+                PicturePreview.blueprint(),
+                # the guided calibration against the real arm (calibrate.js): it only looks; the page moves the arm
+                # through the planner, one view per press
+                HandEyeCalibration.blueprint(hand_frame=arm.tip_frame, arm=arm.arm),
+            ]
+        else:
+            # A USB camera on the wrist, as DimOS's OpenYAM blueprints run the OpenYAM's own (learning_collection.py,
+            # learning_rollout.py): DimOS's WebcamModule, here at the size the recorder and the page use. It publishes
+            # no transform of its own (`transform=None`): CameraPoses places its frame from the project's mount, or from
+            # its calibration. It has no depth: the scene registration below runs on colour alone. Its lens is not
+            # known until the calibration measures it (with the camera's place on the hand, from the same chessboard
+            # views); a measured lens kept with the project is what the camera reports from then on.
+            from dimos.hardware.sensors.camera.module import WebcamModule
+            from dimos.hardware.sensors.camera.webcam import WebcamConfig
+
+            parts += [
+                WebcamModule.blueprint(
+                    instance_name="WristCamera",
+                    hardware=WebcamConfig(
+                        camera_index=str(asked["camera_device"]), width=WEBCAM_SIZE[0], height=WEBCAM_SIZE[1], fps=WEBCAM_FPS, frame_id_prefix=WEBCAM_FRAME_PREFIX,
+                        **({"camera_info": lens_info(known["lens"], f"{WEBCAM_FRAME_PREFIX}/camera_optical")} if lens_usable(known) else {}),
+                    ),
+                    frame_id=f"{WEBCAM_FRAME_PREFIX}/camera_optical",
+                    transform=None,
+                ),
+                CameraPoses.blueprint(cameras=poses),
+                PicturePreview.blueprint(),
+                # the guided calibration against the real arm, measuring the lens first (hand_eye.solve_with_lens)
+                HandEyeCalibration.blueprint(hand_frame=arm.tip_frame, arm=arm.arm, estimate_lens=True),
+            ]
+            # Calibrated on the arm (rough or not): depth from the table, so DimOS's seeing and pick skills run on this
+            # camera too. AprilTags on the table, when the project gives their size, set the table's height as seen
+            # (DimOS's MarkerDetectionStreamModule, fisheye aware, with the measured lens).
+            perceives = {**DEFAULT_FEATURES, **(project.get("features") or {})}["perception"]
+            table_top = calibrated_table(known)
+            table_depth = bool(known and perceives and not asked.get("camera_only"))
+            if table_depth:
+                from tulipulation.table_depth import TableDepth
+
+                looks = project.get("perception") or {}
+                parts.append(TableDepth.blueprint(table_z=table_top, object_mid_height=float(looks.get("object_mid_height") or 0.02)))
+                tags = looks.get("table_tags") or {}
+                if tags.get("size_m") and lens_usable(known):
+                    from dimos.perception.fiducial.marker_detection_stream_module import MarkerDetectionStreamModule
+
+                    parts.append(MarkerDetectionStreamModule.blueprint(
+                        marker_length_m=float(tags["size_m"]), aruco_dictionary=str(tags.get("dictionary") or "DICT_APRILTAG_36h11"),
+                        camera_info=lens_info(known["lens"], f"{WEBCAM_FRAME_PREFIX}/camera_optical"), world_frame="world",
+                    ))
+                    more_remaps.append((MarkerDetectionStreamModule, "detections", "table_markers"))
         features = {**DEFAULT_FEATURES, **(project.get("features") or {})}
-        if features["perception"]:
+        sees = bool(known and features["perception"] and not asked.get("camera_only") and (camera_kind == "oak" or table_depth))
+        if sees:
+            # Calibrated on this arm: the same seeing and pick skills as the simulated bench's, in the world frame.
+            from dimos.manipulation.pick_and_place_module import PickAndPlaceModule
+
+            from tulipulation.grasp_preview import GraspPreview
+            from tulipulation.scene_facts import SceneFacts
+            from tulipulation.standing_grasp import StandingGrasp
+
+            seen_with = project.get("perception") or {}
+            parts += [
+                GraspPreview.blueprint(),
+                SceneFacts.blueprint(),
+                PickAndPlaceModule.blueprint(planning_frame="world", robot=planner_model),
+                StandingGrasp.blueprint(instance_name="HeuristicGraspModule", project_api=_project_api(project), **arm.grasp_aim,
+                                        **({"support_z": table_top} if table_depth else {})),
+                _taught_grasps(project),
+                _scene_registration(
+                    seen_with, real=True, knows_pose=True,
+                    target_frame="world",
+                    distance_threshold=0.05,
+                    detect_on_request=True,
+                    max_distance=float(seen_with.get("max_distance") or 0.8),
+                    min_detections_for_permanent=1,
+                ),
+            ]
+            if table_depth:   # the registration reads the undistorted picture and the table's depth
+                from tulipulation.perception_tester import SceneRegistration
+
+                more_remaps += [(SceneRegistration, "color_image", "table_color_image"), (SceneRegistration, "camera_info", "table_camera_info"),
+                                (SceneRegistration, "depth_image", "table_depth_image")]
+        elif features["perception"]:
             from dimos.perception.experimental.object_scene_registration import ObjectSceneRegistrationModule
 
             from tulipulation.scene_facts import PictureFacts
@@ -174,10 +382,12 @@ def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
             seen_with = project.get("perception") or {}
             parts += [
                 PictureFacts.blueprint(),
-                # a real camera's place is not known: the camera's own frame, and tries give no positions
+                # a real camera's place is not known: the camera's own frame, and tries give no positions. A USB camera
+                # has no depth: the Perception panel's tries and description use its colour picture alone (color_only)
                 _scene_registration(
                     seen_with, real=True, knows_pose=False,
-                    target_frame=f"{name}_color_optical_frame",
+                    color_only=camera_kind == "uvc",
+                    target_frame=f"{name}_color_optical_frame" if camera_kind == "oak" else f"{WEBCAM_FRAME_PREFIX}/camera_optical",
                     distance_threshold=0.05,
                     detect_on_request=True,
                     max_distance=1.5,
@@ -185,7 +395,7 @@ def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
                 ),
             ]
     features = {**DEFAULT_FEATURES, **(project.get("features") or {})}
-    has_camera = bool(asked.get("camera") == "oak" and cameras and (cameras[0].get("mount") or {}).get("parent") == "gripper")
+    has_camera = bool(camera_kind and cameras and (cameras[0].get("mount") or {}).get("parent") == "gripper")
     # The agent, as in the simulated project: DimOS's MCP server and agent, the app's chat module. On real hardware
     # the camera's place is never trusted, so it has the picture-only notes (it names what is in the picture
     # through the scene registration's detect skill; pick, place and positions ask for calibration), or the
@@ -196,10 +406,14 @@ def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
         from tulipulation.agent_chat import AgentChat
         from tulipulation.prompts import system_prompt
 
-        picture = bool(has_camera and features["perception"])
+        # with `sees`, the seeing notes instead; a USB camera has no detect skill (no depth): the blind notes
+        picture = bool(has_camera and camera_kind == "oak" and features["perception"])
         parts += [
             McpServer.blueprint(port=MCP_PORT),
-            Agent.blueprint(system_prompt=system_prompt(arm, sees=False, cameras=1 if has_camera else 0, picture=picture, look_for=seeing.look_for(project.get("perception"), None), real=True, stand_in=bool(asked.get("camera_only")))),
+            # a USB camera has no depth: the agent describes its picture (describe_picture), calibrated or not
+            Agent.blueprint(system_prompt=system_prompt(arm, sees=sees, cameras=1 if has_camera else 0, picture=picture and not sees, look_for=seeing.look_for(project.get("perception"), None), real=True, stand_in=bool(asked.get("camera_only")),
+                                                        depthless=bool(has_camera and camera_kind == "uvc" and features["perception"] and not sees),
+                                                        table_place_z=place_height(table_top, arm.grasp_aim) if (sees and table_depth) else None)),
             # a real bench: the list is only what the user said is on it (it starts empty), never the simulated bench's words
             AgentChat.blueprint(objects={}, bin_inner=[[0.0, 0.0], [0.0, 0.0]], look_for=seeing.look_for(project.get("perception"), None)),
         ]
@@ -224,6 +438,7 @@ def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
     remappings = [
         (connection_class, "position_command", "arm_position_command"),
         (DamiaoTwistCoordinator, "arm_joint_state", "joint_state"),
+        *more_remaps,
     ]
     return autoconnect(*parts).remappings(remappings).global_config(n_workers=6)
 
@@ -386,7 +601,9 @@ def build(project: dict[str, Any]) -> Blueprint:
             PickAndPlaceModule.blueprint(planning_frame="world", robot=arm.model),
             # DimOS's stock grasp provider, aimed with the arm's gripper measurements.
             # DimOS's heuristic grasp provider, told what the object stands on (standing_grasp.py says why).
-            StandingGrasp.blueprint(instance_name="HeuristicGraspModule", **arm.grasp_aim),
+            StandingGrasp.blueprint(instance_name="HeuristicGraspModule", project_api=_project_api(project), **arm.grasp_aim),
+            # grasps taught from the arm's pose: the agent's teach_grasp and grasp_report (taught_grasp.py)
+            _taught_grasps(project),
             # DimOS's scene registration, with the project's detector (seeing.py: the default is DimOS's own
             # setting for a simulated grasp bench, dimos/robot/manipulators/xarm/blueprints/grasp.py).
             _scene_registration(

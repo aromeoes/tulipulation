@@ -13,8 +13,16 @@ from __future__ import annotations
 
 from typing import Any
 
+import math
+import threading
+import time
+
 from dimos.core.core import rpc
-from dimos.manipulation.manipulation_module import ManipulationModule
+from dimos.manipulation.manipulation_module import ManipulationModule, ManipulationModuleConfig
+from dimos.manipulation.manipulation_spec import CommandResult, CommandStatus
+from dimos.utils.logging_config import setup_logger
+
+logger = setup_logger()
 from dimos.manipulation.planning.planners.config import CartesianPathConfig
 from dimos.manipulation.visualization.operator import (
     CartesianTargetRequest,
@@ -46,11 +54,71 @@ def why_no_solution(names: list[str], joints: list[float], limits: dict[str, tup
     return "No joint solution: the target is out of the arm's reach, or the hand cannot be held like this there."
 
 
+class PlannerDoorConfig(ManipulationModuleConfig):
+    #: How far the gripper may open, as a fraction of its travel (arms.ArmSpec.real_open_cap; 1.0 in simulation).
+    gripper_open_cap: float = 1.0
+
+
 class PlannerDoor(ManipulationModule):
     """ManipulationModule + JSON RPCs over its operator facade."""
 
+    config: PlannerDoorConfig
     _door_operator: ManipulationOperator | None = None
     _door_plan: Any = None
+
+    # ───────── the gripper's opening cap (real B601: arms.py says why) ─────────
+    # Every opening asked of the planner comes here: the agent's open_gripper, set_gripper and go_home
+    # (ManipulationSkills), pick_object and place_at (PickAndPlaceModule opens through this before a grasp and after
+    # a place). The page's keys and buttons publish gripper_command themselves and send the cap (app.js).
+    @rpc
+    def set_gripper_position(self, position: float, planning_group: Any = None) -> CommandResult:
+        cap = float(self.config.gripper_open_cap)
+        if cap >= 1.0 or not math.isfinite(position) or position <= cap:
+            return super().set_gripper_position(position, planning_group)
+        result = super().set_gripper_position(cap, planning_group)
+        if result.status == CommandStatus.SUCCEEDED:
+            return CommandResult(CommandStatus.SUCCEEDED, "Gripper open" if position >= 1.0 else f"Gripper set to {position:.0%} open")
+        return result
+
+    @rpc
+    def door_gripper_cap(self) -> float:
+        """How far the gripper may open (1.0 unless capped on the real arm)."""
+        return float(self.config.gripper_open_cap)
+
+    @rpc
+    def door_set_gripper_cap(self, cap: float) -> float:
+        """A newly measured open limit (tests/manual/gripper_open_limit.py), for this run; the project keeps it for the
+        next. Only ever lowers what a run that was not capped may do on a capped arm: 0.5 to 1.0."""
+        if 0.5 <= float(cap) <= 1.0 and float(self.config.gripper_open_cap) < 1.0:
+            self.config.gripper_open_cap = float(cap)
+        return float(self.config.gripper_open_cap)
+
+    @rpc
+    def start(self) -> None:
+        super().start()
+        if float(self.config.gripper_open_cap) < 1.0:
+            threading.Thread(target=self._gripper_off_the_stop, daemon=True, name="gripper-cap").start()
+
+    def _gripper_off_the_stop(self) -> None:
+        """Once the arm is connected (DimOS's connect calibrates the gripper and leaves it fully open), bring it in to
+        the cap: a fresh project never sits against the open stop."""
+        cap = float(self.config.gripper_open_cap)
+        end = time.time() + 120.0
+        while time.time() < end:
+            try:
+                group = next(iter(self._world_monitor.planning_groups.list())) if self._world_monitor is not None else None
+                opening = self._get_group_gripper_position(group) if group is not None else None
+            except Exception:
+                opening = None
+            if opening is not None:
+                time.sleep(2.0)   # the connection's own gripper calibration ends before its readings start; a margin
+                opening = self._get_group_gripper_position(group)
+                if opening is not None and opening > cap + 0.02:
+                    result = self.set_gripper_position(cap)
+                    logger.info("Gripper brought in from its open stop", opening=round(opening, 3), cap=cap, result=str(result.message))
+                return
+            time.sleep(1.0)
+        logger.warning("Gripper opening not read within 120 s: not brought in to the cap")
 
     def _operator(self) -> ManipulationOperator:
         if self._door_operator is None:
@@ -126,6 +194,35 @@ class PlannerDoor(ManipulationModule):
                 "orientation": [pose.orientation.x, pose.orientation.y, pose.orientation.z, pose.orientation.w],
             },
         }
+
+    @rpc
+    def door_reach(self, poses: list[dict[str, Any]]) -> list[bool]:
+        """For each tip pose (world frame): does the arm reach it? Inverse kinematics only, no collision check: a
+        grasp pose lies inside its object's mapped cells, which the pick leaves out only once it starts. For ranking
+        grasp candidates (standing_grasp.py)."""
+        group = self._group()
+        # The inverse kinematics is local: from the arm's present joints it can miss a pose that is reachable (seen
+        # 2026-11-24 in simulation: the same grasps reachable in one run, not in the next). So it starts from the
+        # present joints, then from each joint preset (home, init), then from the answer of the pose before.
+        info = self.get_state().groups[group]
+        names = list(info.joints.name)
+        seeds: list[JointState | None] = [None] + [JointState({"name": names, "position": list(js.position)}) for js in (info.joint_presets or {}).values()]
+        out, last = [], None
+        for pose in poses:
+            x, y, z = (float(v) for v in pose["position"])
+            qx, qy, qz, qw = (float(v) for v in pose["orientation"])
+            target = PoseStamped(frame_id=self.config.world_frame, position=Vector3(x, y, z), orientation=Quaternion(qx, qy, qz, qw))
+            ok = False
+            for seed in seeds + ([last] if last is not None else []):
+                try:
+                    result = self.inverse_kinematics({group: target}, seed=seed, check_collision=False)
+                except Exception:
+                    continue
+                if result.is_success() and result.joint_state is not None:
+                    ok, last = True, result.joint_state
+                    break
+            out.append(ok)
+        return out
 
     @rpc
     def door_evaluate_pose(self, pose: dict[str, Any], seed: list[float] | None = None) -> dict[str, Any]:

@@ -49,6 +49,7 @@ def press_w(page, dimos, key: str = "w") -> dict:
 def refused(got: dict, who: str, lead: str, act: str, jog_by_another: bool = False) -> None:
     key = got["key"]
     assert key["no"] and not key["on"], f"{who}: the key is not amber: {key}"
+    assert key["colour"] == "rgb(245, 164, 44)", f"{who}: a refused key is not the brand Amber: {key}"
     assert got["sent"] == 0 and got["refused"] >= 1, f"{who}: this page sent {got['sent']} twists"
     if not jog_by_another:
         assert not got["jog_task_ran"], f"{who}: DimOS's twist task ran: {got['active']}"
@@ -80,6 +81,8 @@ def test_T6_a_key_pressed_while_someone_else_has_the_arm_is_amber_and_the_view_s
     free = press_w(page, dimos)
     out["free"] = free
     assert free["key"]["on"] and not free["key"]["no"] and free["sent"] > 5 and free["jog_task_ran"] and free["moved_rad"] > 0.002, free
+    # a working key is green in every mode (on real hardware the mode colour is a brown that read as "refused")
+    assert free["key"]["colour"] == "rgb(34, 144, 58)", free["key"]
     assert not free["strip"]["shown"] and free["strip"]["owner"] == "You have the arm", free["strip"]
     point(page, '.k[data-k="w"]', 2.5, "the arm is yours: the key moves it")
 
@@ -133,6 +136,8 @@ def test_T6_a_key_pressed_while_someone_else_has_the_arm_is_amber_and_the_view_s
     page.click("#mainbox")
     episode = record(page, dimos, name="Who has the arm", seconds=2.0)
     try:
+        # the list is drawn again after the save: wait for the new row before pressing its replay
+        page.wait_js(f"!!document.querySelector('.rrow[data-episode=\\'{episode['id']}\\'] [data-act=replay]')", 20, "the new episode's row")
         page.click(f'.rrow[data-episode="{episode["id"]}"] [data-act="replay"]')
         page.wait_js("tulip.replayState && tulip.replayState.frames > 2 && tulip.holder().who === 'replay'", 40, "the replay")
         got = press_w(page, dimos)
