@@ -133,6 +133,11 @@ input::placeholder,textarea::placeholder{color:var(--faint)}
 .rrow .upwhy{color:#B3261E;white-space:normal}
 .btn.lyr{height:22px;font-size:12px;padding:0 8px;flex:none}
 .btn.lyr[aria-pressed="true"]{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
+/* the gap under the gripper (gap.js): the numbers, at the 3D view's foot */
+.gapnote{position:absolute;left:8px;bottom:8px;z-index:2;max-width:calc(100% - 16px);padding:6px 10px;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-left:3px solid var(--accent);font-size:12px;line-height:1.35}
+.gapnote[hidden]{display:none}
+.gapnote b{font-size:15px;font-variant-numeric:tabular-nums}
+.gapnote[data-under="1"]{border-left-color:var(--stop)}
 .loading{position:absolute;inset:0;display:grid;place-items:center;color:var(--muted);z-index:1;text-align:center;padding:12px}
 /* the 3D panel's own state line covers the view until the bench can be drawn where it is, then fades */
 #main-load{background:#262628;color:#C9C9C9;transition:opacity .25s ease;opacity:1}
@@ -798,8 +803,8 @@ details.adv .in{display:flex;flex-direction:column;gap:14px;padding-top:12px}
       <div class="pb" id="pose-list"></div>
     </section>
     <section class="panel" data-id="view" data-title="3D view">
-      <div class="ph"><span class="t">3D view</span><span class="s" id="view-sub">MuJoCo state</span><span class="sp"></span><button class="btn lyr" id="obs-clear" hidden title="Take the scanned objects out of the planner's world again">Clear</button><button class="btn lyr" id="obs-sync" hidden title="DimOS's refresh_obstacles: put the scanned objects into the planner's world">Add scanned</button><button class="btn lyr" id="obs-toggle" aria-pressed="false" title="Draw what the planner believes is in the way">Planner obstacles</button><button class="btn lyr" id="grasp-btn" title="Show how the arm would grasp a scanned object">Grasps</button><button class="btn lyr" id="view-reset" title="Back to the whole arm and table (or double-click empty space). Drag: turn the view. Scroll or pinch: zoom. Right-drag, Shift+drag or two fingers on a trackpad: move the view.">Reset view</button></div>
-      <div class="viewbox" id="mainbox"><canvas id="main"></canvas><div class="loading" id="main-load">Loading the scene…</div>
+      <div class="ph"><span class="t">3D view</span><span class="s" id="view-sub">MuJoCo state</span><span class="sp"></span><button class="btn lyr" id="obs-clear" hidden title="Take the scanned objects out of the planner's world again">Clear</button><button class="btn lyr" id="obs-sync" hidden title="DimOS's refresh_obstacles: put the scanned objects into the planner's world">Add scanned</button><button class="btn lyr" id="obs-toggle" aria-pressed="false" title="Draw what the planner believes is in the way">Planner obstacles</button><button class="btn lyr" id="grasp-btn" title="Show how the arm would grasp a scanned object">Grasps</button><button class="btn lyr" id="gap-btn" aria-pressed="false" title="Measure from the gripper's lowest point down to the table, as the app believes both are: to compare with a ruler">Table gap</button><button class="btn lyr" id="view-reset" title="Back to the whole arm and table (or double-click empty space). Drag: turn the view. Scroll or pinch: zoom. Right-drag, Shift+drag or two fingers on a trackpad: move the view.">Reset view</button></div>
+      <div class="viewbox" id="mainbox"><canvas id="main"></canvas><div class="loading" id="main-load">Loading the scene…</div><div class="gapnote" id="gap-note" hidden role="status" aria-live="polite"></div>
         <!-- who has the arm, when it is not this page: shown while someone else holds it, and at once when a teleop key is pressed in vain -->
         <div class="armhold" id="armhold" hidden role="status" aria-live="polite"><i aria-hidden="true"></i><span class="armhold-say"><b id="armhold-who"></b><span id="armhold-why"></span></span><button class="btn pmini" type="button" id="armhold-act" hidden></button></div></div>
     </section>
@@ -1133,6 +1138,7 @@ details.adv .in{display:flex;flex-direction:column;gap:14px;padding-top:12px}
 <script src="calibdemo.js"></script>
 <script src="calibrate.js"></script>
 <script src="layers.js"></script>
+<script src="gap.js"></script>
 <script type="module" src="bus.js"></script>
 </body>
 </html>
