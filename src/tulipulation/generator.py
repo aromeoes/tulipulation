@@ -208,6 +208,8 @@ def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
         tasks=tasks,
         zero_stiffness_joints=[],
     )
+    # modules that only listen to the arm's bus (the real OpenYAM's motors): none on a mock connection
+    listeners: list[Blueprint] = []
     if asked["connection"] == "mock":
         from dimos.control.connection.mock_joint_connection import MockJointConnection
 
@@ -225,6 +227,13 @@ def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
 
         connection_class = OpenYamConnection
         connection = OpenYamConnection.blueprint(source="arm", can_port=str(asked["can_port"]))
+        # What each motor reports (state, temperatures, torque), heard on the same interface: it only listens, and
+        # sends nothing (motor_health.py). DimOS's connection does not give these out. The motors are DimOS's robot data.
+        from dimos.robot.manipulators.openyam.config import OPENYAM
+
+        from tulipulation.motor_health import MotorHealth, motors_of
+
+        listeners.append(MotorHealth.blueprint(can_port=str(asked["can_port"]), motors=motors_of(OPENYAM)))
     else:
         # DimOS's connection, with the motors' temperatures readable (b601_connection.py; the same class name)
         from tulipulation.b601_connection import B601DMConnection
@@ -234,6 +243,7 @@ def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
     parts: list[Blueprint] = [
         coordinator,
         connection,
+        *listeners,
         PlannerDoor.blueprint(
             instance_name="ManipulationModule",
             gripper_tasks={"manipulator": arm.gripper_task.name},

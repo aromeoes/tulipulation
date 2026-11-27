@@ -110,6 +110,7 @@ Counts (69 stories in results.json): pass 60, partly 2 (C1, S3), built and waiti
 | Check | What it covers |
 |---|---|
 | `test_slice5_other_arms.py` | xArm7 and OpenYAM: calibration, agent pick and place in the bin, replay, export, mount change |
+| `test_motor_health.py` (offline) | The real OpenYAM's Motors panel: frames heard on the arm decode to DimOS's own joint_state numbers, faults said in words, hot and warm from Damiao's limits, the listener only ever receives (a filtered raw CAN socket, nothing that sends), it is in the real OpenYAM launch only, and the panel on a stand-in (`screens/real/motors.png`, `motors-alerts.png`) |
 | `test_follow.py` | Two pages: an open page follows the project another page opens, restarts or leaves |
 | `test_link.py` | The jog works again after the gateway's deadman fired; a held jog ends |
 | `test_view.py` | Motion drawn without steps; the whole arm framed for the three arms; turn, move, zoom and reset the view; JPEG pictures with 1 and 3 cameras |

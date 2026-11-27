@@ -301,7 +301,7 @@ def story_project() -> dict:
 
 
 #: DimOS's connection modules that drive real hardware. A run with one of them is a person's, at the arm.
-REAL_CONNECTIONS = {"B601DMConnection"}
+REAL_CONNECTIONS = {"B601DMConnection", "OpenYamConnection"}
 
 
 def real_run() -> str | None:
