@@ -51,6 +51,21 @@ def test_each_pixel_s_depth_puts_it_on_the_plane():
     assert depth.max() <= 2.0
 
 
+def test_the_arm_s_own_base_has_no_depth_so_it_is_never_a_thing_to_pick():
+    """On the real OpenYAM the detector named the base's connector "charger": table points near the base get no depth."""
+    w, h, fx, cx, cy = 320, 180, 160.0, 160.0, 90.0
+    u, v = np.meshgrid(np.arange(w, dtype=float), np.arange(h, dtype=float))
+    rays_x, rays_y = (u - cx) / fx, (v - cy) / fx
+    pose = camera_pose(height=0.30, look_down_deg=80.0)   # above x 0.15, looking almost straight down: the base in view
+    depth = table_depth.plane_depth(rays_x, rays_y, pose, 0.02, 2.0)
+    cleared = table_depth.clear_base(depth.copy(), rays_x, rays_y, pose, (0.0, 0.0), 0.16)
+    world = np.stack([rays_x * depth, rays_y * depth, depth, np.ones_like(depth)], axis=-1) @ pose.T
+    near = np.hypot(world[..., 0], world[..., 1]) < 0.16
+    assert (depth > 0).all() and near.any() and (~near).any(), "the view has both the base's surroundings and the table beyond"
+    assert (cleared[near] == 0).all() and np.array_equal(cleared[~near], depth[~near])
+    assert np.array_equal(table_depth.clear_base(depth.copy(), rays_x, rays_y, pose, (0.0, 0.0), 0.0), depth)
+
+
 def test_the_table_height_comes_from_the_tags_seen_lately_else_the_default():
     assert table_depth.table_height([], 100.0, 5.0, 0.0) == 0.0
     assert table_depth.table_height([(97.0, 0.004), (99.0, 0.006)], 100.0, 5.0, 0.0) == pytest.approx(0.005)

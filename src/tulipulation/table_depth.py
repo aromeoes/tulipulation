@@ -42,6 +42,20 @@ def plane_depth(rays_x: np.ndarray, rays_y: np.ndarray, world_T_camera: np.ndarr
     return depth
 
 
+def clear_base(depth: np.ndarray, rays_x: np.ndarray, rays_y: np.ndarray, world_T_camera: np.ndarray, centre_xy: tuple[float, float], radius_m: float) -> np.ndarray:
+    """`depth` with no depth (0) where its table point lies within `radius_m` of the arm's base (`centre_xy`, world):
+    the arm's own base is not a thing on the table. DimOS's scene registration builds each thing from its depth points
+    and skips one with fewer than 10, so a detection there (on the real OpenYAM on 2026-11-27 the detector named
+    the base's black connector "charger") gives no thing to pick."""
+    if radius_m <= 0:
+        return depth
+    rotation, origin = world_T_camera[:3, :3], world_T_camera[:3, 3]
+    x = origin[0] + depth * (rotation[0, 0] * rays_x + rotation[0, 1] * rays_y + rotation[0, 2])
+    y = origin[1] + depth * (rotation[1, 0] * rays_x + rotation[1, 1] * rays_y + rotation[1, 2])
+    depth[(x - centre_xy[0]) ** 2 + (y - centre_xy[1]) ** 2 < radius_m ** 2] = 0.0
+    return depth
+
+
 def table_height(markers: list[tuple[float, float]], now: float, window_s: float, default: float) -> float:
     """The table top's height: the tags' mean height when some were seen in the last `window_s`, else `default`.
     `markers`: (time, height) of tags seen."""
@@ -58,6 +72,10 @@ class TableDepthConfig(ModuleConfig):
     #: depth pictures a second (the picture is undistorted and the depth computed for each)
     rate_hz: float = 5.0
     max_range_m: float = 2.0
+    #: the arm's own base, in the world frame (each arm's origin), and how far around it is not the table: on the
+    #: OpenYAM the base's black connector, seen from the table view, spread to 16 cm from the origin
+    base_xy: tuple[float, float] = (0.0, 0.0)
+    base_clear_radius_m: float = 0.16
     #: tags seen this recently set the table top's height
     marker_window_s: float = 5.0
 
@@ -128,7 +146,9 @@ class TableDepth(Module):
             self._rays = (key, (u - cx) / fx, (v - cy) / fy)
         with self._lock:
             table = table_height(self._markers, now, self.config.marker_window_s, self.config.table_z)
-        depth = plane_depth(self._rays[1], self._rays[2], camera.to_matrix(), table + self.config.object_mid_height, self.config.max_range_m)
+        pose = camera.to_matrix()
+        depth = plane_depth(self._rays[1], self._rays[2], pose, table + self.config.object_mid_height, self.config.max_range_m)
+        depth = clear_base(depth, self._rays[1], self._rays[2], pose, self.config.base_xy, self.config.base_clear_radius_m)
         millimetres = np.clip(np.round(depth * 1000.0), 0, 65535).astype(np.uint16)
         self.table_color_image.publish(picture)
         self.table_camera_info.publish(pinhole)
