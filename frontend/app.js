@@ -647,7 +647,12 @@
     for (var i = 0; i < 4; i++) { var on = i < p.cameras.length; removePanel('cam' + i); if (on) { camHead(i, camOf(p.cameras[i].type).name, mode ? 'real' : 'simulated'); P['cam' + i].dataset.title = camTitle(i); } }
     removePanel('motors');
     if (!layout.length) layout.push({ w: null, items: [] });
-    p.cameras.forEach(function (c, i) { layout[0].items.splice(i, 0, { id: 'cam' + i, f: 0.8 }); });
+    // the cameras at the top of the left column; while Perception is there (the default), the first camera above it
+    // and any others under it, so Perception stays next to the wrist camera
+    p.cameras.forEach(function (c, i) {
+      var perc = layout[0].items.map(function (it) { return it.id; }).indexOf('perception');
+      layout[0].items.splice(i === 0 || perc < 0 ? i : perc + i, 0, { id: 'cam' + i, f: 0.8 });
+    });
     // the Motors panel: only on real hardware, when the run listens to the arm's motors (the real OpenYAM), under the 3D view
     if (motorsShown()) { var at3 = find('view') || { c: layout.length - 1, i: layout[layout.length - 1].items.length - 1 }; layout[at3.c].items.splice(at3.i + 1, 0, { id: 'motors', f: 0.62 }); }
     layout.forEach(function (c) { var sum = c.items.reduce(function (x, y) { return x + y.f; }, 0) || 1; c.items.forEach(function (it) { it.f = it.f / sum; }); });
@@ -724,7 +729,9 @@
     $('stash').insertBefore(sct, $('stash').firstChild);
   }
   var P = {}; document.querySelectorAll('#stash .panel').forEach(function (p) { P[p.dataset.id] = p; });
-  var layout = [{ w: 300, items: [{ id: 'teleop', f: 1 }] }, { w: null, items: [{ id: 'view', f: 0.66 }, { id: 'recs', f: 0.34 }] }, { w: 330, items: [{ id: 'agent', f: 0.60 }, { id: 'perception', f: 0.27 }, { id: 'poses', f: 0.13 }] }];   // the chat needs the height: its messages, the line under them, the chips and the field
+  // Perception sits under the wrist camera (the first camera goes above it when a project opens): what is found next to
+  // the picture it is found in (the owner's choice, 2026-11-27); the right column is the agent's and the poses'
+  var layout = [{ w: 300, items: [{ id: 'perception', f: 0.85 }, { id: 'teleop', f: 1 }] }, { w: null, items: [{ id: 'view', f: 0.66 }, { id: 'recs', f: 0.34 }] }, { w: 330, items: [{ id: 'agent', f: 0.80 }, { id: 'poses', f: 0.20 }] }];   // the chat needs the height: its messages, the line under them, the chips and the field
   var maxId = null;
   Object.keys(P).forEach(function (id) {
     var ph = P[id].querySelector('.ph');
