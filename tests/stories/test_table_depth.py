@@ -135,3 +135,67 @@ def test_a_calibrated_usb_camera_gets_depth_from_the_table_and_dimos_pick_skills
         entries, _ = _entries(proj, how)
         assert "TableDepth" not in entries and "PickAndPlaceModule" not in entries
         assert prompts.DEPTHLESS_ANSWER in entries["Agent"].kwargs["system_prompt"]
+
+
+# The real table's height (2026-11-27): the fingertips met the table 2.2 cm lower than the model said, and the board on
+# the table measured 2.5 to 3 cm up in the arm's coordinates. The calibration measures it from its board views, the
+# launch uses it for the table depth, the grasp's support and the agent's place height.
+
+def test_the_calibration_measures_the_table_s_height_from_the_board_on_it():
+    from tulipulation.hand_eye import board_points, target_height
+
+    rng = np.random.default_rng(3)
+    points = board_points((9, 6), 0.024)
+    world_T_board = np.eye(4)
+    world_T_board[:3, 3] = [0.30, -0.06, 0.027]   # flat on a table 2.7 cm above the model's
+    hand_T_camera = np.eye(4)
+    hand_T_camera[:3, :3] = Rotation.from_euler("z", 90, degrees=True).as_matrix()
+    hand_T_camera[:3, 3] = [0.07, -0.02, -0.066]
+    samples, views = [], []
+    for _ in range(8):
+        world_T_hand = np.eye(4)
+        world_T_hand[:3, :3] = Rotation.from_euler("xyz", [180 + rng.uniform(-20, 20), rng.uniform(-20, 20), rng.uniform(-40, 40)], degrees=True).as_matrix()
+        world_T_hand[:3, 3] = [0.30 + rng.uniform(-0.05, 0.05), rng.uniform(-0.05, 0.05), 0.35 + rng.uniform(-0.05, 0.05)]
+        camera_T_board = np.linalg.inv(world_T_hand @ hand_T_camera) @ world_T_board
+        samples.append((world_T_hand, camera_T_board))
+        views.append((None, None, None, points))
+    assert target_height(samples, views, hand_T_camera) == pytest.approx(0.027, abs=1e-9)
+    assert target_height(samples, [], hand_T_camera) == pytest.approx(0.027, abs=1e-9), "the board's origin without its points"
+
+
+def test_the_grasp_keeps_the_fingertips_clear_of_the_table_not_of_the_plane_things_lie_on():
+    import open3d as o3d
+
+    from dimos.msgs.sensor_msgs.PointCloud2 import PointCloud2
+    from tulipulation import arms
+    from tulipulation.standing_grasp import StandingGrasp, StandingGraspConfig
+
+    flat = np.c_[np.random.default_rng(1).uniform(0.30, 0.33, (200, 2)), np.full(200, 0.045)]   # table 0.025 + 2 cm
+    cloud = o3d.geometry.PointCloud()
+    cloud.points = o3d.utility.Vector3dVector(flat)
+    told = types.SimpleNamespace(config=StandingGraspConfig(support_z=0.025, fingertip_reach=0.021, pad_behind_tcp=0.005), _standing={}, _scene=None)
+    both = StandingGrasp._standing_on(told, PointCloud2(cloud, frame_id="world", ts=1.0)).points_f32()
+    assert told._standing["used"] and told._standing["told"] and np.isclose(both[:, 2].min(), 0.025)
+    low, high = np.quantile(both[:, 2], [0.05, 0.95])
+    tip = StandingGrasp._tip_height(told, float(low), float(high))
+    assert tip - 0.021 == pytest.approx(0.025 + 0.005, abs=1e-6), "DimOS's 5 mm above the table, not above the plane"
+    assert generator.place_height(0.025, arms.OPENYAM_AIM) == pytest.approx(tip + 0.005, abs=1e-3)
+
+
+def test_the_launch_uses_the_calibrated_table_and_the_page_keeps_it(monkeypatch):
+    from tulipulation import arms
+
+    monkeypatch.setenv("OPENAI_API_KEY", "not-used-offline")
+    asked = {"connection": "openyam", "can_port": "can0", "camera": "uvc", "camera_device": "/dev/v4l/by-id/cam-video-index0"}
+    project = {"arm": "openyam", "cameras": [{**WRIST, "calibration_real": {**ROUGH, "table_z": 0.025}}], "features": {"agent": True, "recorder": False, "perception": True}}
+    entries, _ = _entries(project, asked)
+    assert entries["TableDepth"].kwargs["table_z"] == 0.025 and entries["StandingGrasp"].kwargs["support_z"] == 0.025
+    said = entries["Agent"].kwargs["system_prompt"]
+    assert generator.place_height(0.025, arms.OPENYAM_AIM) == 0.056 and "z = 0.056" in said
+    for z, used in ((None, 0.0), (0.2, 0.0), (-0.01, -0.01)):   # none, not believable, a lower table
+        assert generator.calibrated_table({"table_z": z}) == used
+    page = (REPO / "frontend" / "calibrate.js").read_text()
+    assert page.count("table_z: r.table_z == null ? null : r.table_z") == 2, "both ways of keeping a calibration keep the table"
+    # a saved fisheye lens is looked through as a fisheye (before, as an ordinary lens: a wrong board pose)
+    look = (REPO / "src" / "tulipulation" / "hand_eye.py").read_text()
+    assert 'model = "equidistant" if (info.distortion_model or "").lower() in ("equidistant", "fisheye", "kannala_brandt") else "plumb_bob"' in look

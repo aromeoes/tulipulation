@@ -93,6 +93,11 @@ class StandingGraspConfig(HeuristicGraspModuleConfig):
     opening_m: float = 0.10
     #: offer the angled and side grasps as well as the top-down one
     side_grasps: bool = True
+    #: the height of what things stand on, world z, when it is known instead of seen: with a camera whose depth comes
+    #: from the table (table_depth.py) every thing's points lie on one plane above it, so its foot is not in the
+    #: scene's depth; the fingertips then keep clear of this height, not of that plane (2.5 cm up: on the real OpenYAM
+    #: on 2026-11-27 that left a flat charger out of reach of the pads)
+    support_z: float | None = None
 
 
 def frame(approach: np.ndarray, closing: np.ndarray) -> Quaternion:
@@ -246,13 +251,16 @@ class StandingGrasp(HeuristicGraspModule):
         points = cloud.points_f32()
         if points.ndim != 2 or len(points) < 3:
             return None
-        scene = self._scene.get_full_scene_pointcloud()
-        if scene is None or scene.frame_id != cloud.frame_id:
-            self._standing["why"] = "no scene points in the object's frame"
-            return None
         low = float(np.quantile(points[:, 2], 0.05))
-        surface = support_height(points, scene.points_f32())
-        self._standing.update(seen_low=round(low, 4), surface=None if surface is None else round(surface, 4))
+        if self.config.support_z is not None:   # told: the table under a camera without depth
+            surface = float(self.config.support_z)
+        else:
+            scene = self._scene.get_full_scene_pointcloud()
+            if scene is None or scene.frame_id != cloud.frame_id:
+                self._standing["why"] = "no scene points in the object's frame"
+                return None
+            surface = support_height(points, scene.points_f32())
+        self._standing.update(seen_low=round(low, 4), surface=None if surface is None else round(surface, 4), told=self.config.support_z is not None)
         if surface is None or surface > low - 0.004:   # the points already reach the surface
             return None
         import open3d as o3d  # type: ignore[import-untyped]

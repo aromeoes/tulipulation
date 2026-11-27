@@ -123,6 +123,12 @@ TABLE_ONLY_NOTE = """- This camera measures nothing itself: where a thing is com
 standing on the table, not for a thing on top of another or held up: for those, say so instead of picking.
 """
 
+#: With it, the height that sets a thing down on the table: lower presses it into the table, higher drops it (on the real
+#: OpenYAM on 2026-11-27 a place at z 0.08 tipped a charger over, and one at 0.03 pressed it into the table).
+TABLE_PLACE_NOTE = """- To set a thing you picked from the table back down on it, call place_at with z = {place_z:.3f}, whatever the \
+place's x and y: lower presses it into the table, higher drops it.
+"""
+
 #: On real hardware.
 #: the real arm once its camera is calibrated: the bench notes above were written for the simulated bench
 REAL_SEEING_NOTE = """- On the real arm the note above wins over the bench notes: do not go_home before a pick unless asked; scan \
@@ -226,12 +232,13 @@ def _container(things: dict[str, dict]) -> tuple[str, str]:
     return f'The {entry["label"]} is {entry.get("about") or "fixed to the table"}.{shows}', (f' The {entry["label"]} is {entry.get("about") or "fixed to the table"}: it comes back as "{word}".' if word else "")
 
 
-def system_prompt(arm: arms.ArmSpec, sees: bool = True, cameras: int = 1, watch: bool = False, picture: bool = False, look_for: list[str] | None = None, real: bool = False, stand_in: bool = False, things: dict[str, dict] | None = None, depthless: bool = False, table_only: bool = False) -> str:
+def system_prompt(arm: arms.ArmSpec, sees: bool = True, cameras: int = 1, watch: bool = False, picture: bool = False, look_for: list[str] | None = None, real: bool = False, stand_in: bool = False, things: dict[str, dict] | None = None, depthless: bool = False, table_place_z: float | None = None) -> str:
     """The prompt for a run. `sees`: the pick skills (scan, pick, place) are in the blueprint. `picture`: they are
     not, but the scene registration's detect skill is (a camera that is not calibrated). `look_for`: the project's
     list of things to look for. `real`: the real arm; with `stand_in` the real camera only, on DimOS's mock connection.
     `depthless`: the camera gives a picture without depth (a USB camera): describe_picture only, calibrated or not.
-    `table_only`: its depth comes from the table it looks at (table_depth.py): only things standing on it are placed."""
+    `table_place_z`: its depth comes from the table it looks at (table_depth.py): only things standing on it are placed,
+    and place_at this z sets a thing picked from the table back down on it."""
     real_note = "" if not real else STAND_IN_NOTE if stand_in else REAL_NOTE
     name = arms.CATALOG.get(arm.arm, {}).get("name", arm.arm)
     if depthless and cameras:
@@ -267,4 +274,4 @@ def system_prompt(arm: arms.ArmSpec, sees: bool = True, cameras: int = 1, watch:
             answer = "I cannot see: this project has no camera."
         return MANIPULATION_AGENT_SYSTEM_PROMPT + BLIND_NOTES.format(arm_name=name, dof=len(arm.arm_joints), why=why, answer=answer, watching=WATCHING if watch else "") + real_note + TOOLS_NOTE
     home = ", ".join(f"{value:g}" for value in arm.view_joints)
-    return MANIPULATION_AGENT_SYSTEM_PROMPT + BENCH_NOTES.format(arm_name=name, dof=len(arm.arm_joints), bin_x=bench.BIN_CENTRE[0], bin_y=bench.BIN_CENTRE[1], what_to_scan_for=what_to_scan_for, things_words=_things_words(things), container=full_bench, home_joints=home, two_answers=two_answers, no_motion=no_motion) + (real_note + REAL_SEEING_NOTE if real else "") + (TABLE_ONLY_NOTE if table_only else "") + TOOLS_NOTE
+    return MANIPULATION_AGENT_SYSTEM_PROMPT + BENCH_NOTES.format(arm_name=name, dof=len(arm.arm_joints), bin_x=bench.BIN_CENTRE[0], bin_y=bench.BIN_CENTRE[1], what_to_scan_for=what_to_scan_for, things_words=_things_words(things), container=full_bench, home_joints=home, two_answers=two_answers, no_motion=no_motion) + (real_note + REAL_SEEING_NOTE if real else "") + (TABLE_ONLY_NOTE + TABLE_PLACE_NOTE.format(place_z=table_place_z) if table_place_z is not None else "") + TOOLS_NOTE

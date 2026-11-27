@@ -524,7 +524,7 @@
   $('calib-no').addEventListener('click', function () { var moving = state && (state.running || state.moving); run++; if (moving) rpc('planner', 'door_cancel').catch(function () {}); $('calib').hidden = true; lensStop(); if (tulip.calibDemo) tulip.calibDemo.hide(); });
   $('calib-rough').addEventListener('click', function () {
     var i = +$('calib').dataset.camera, r = state.result; if (!real() || !r || !r.ok || r.pass !== false || tulip.cameraOnly) return;
-    var made = { ok: true, pass: false, rough: true, why: r.why || '', parent: r.parent, translation_xyz: r.translation_xyz, rotation_xyzw: r.rotation_xyzw, error_mm: r.error_mm, reprojection_px: r.reprojection_px == null ? null : r.reprojection_px, samples: r.samples, mount: r.mount || null, date: Date.now() / 1000, target: state.target, lens: r.lens || null };
+    var made = { ok: true, pass: false, rough: true, why: r.why || '', parent: r.parent, translation_xyz: r.translation_xyz, rotation_xyzw: r.rotation_xyzw, error_mm: r.error_mm, reprojection_px: r.reprojection_px == null ? null : r.reprojection_px, samples: r.samples, mount: r.mount || null, table_z: r.table_z == null ? null : r.table_z, date: Date.now() / 1000, target: state.target, lens: r.lens || null };
     cam(i).calibration_real = made;
     var cams = (C.proj.whole || C.proj).cameras.map(function (c) { return { type: c.type, mount: c.mount, calibration: c.calibration || null, calibration_real: c.calibration_real || null }; });
     C.saveProject({ cameras: cams }).then(function () {
@@ -534,7 +534,7 @@
   });
   $('calib-use').addEventListener('click', function () {
     var i = +$('calib').dataset.camera, r = state.result; if (!r || !r.ok || (real() && r.pass === false)) return;
-    var made = { ok: true, pass: r.pass !== false, why: r.why || '', parent: r.parent, translation_xyz: r.translation_xyz, rotation_xyzw: r.rotation_xyzw, error_mm: r.error_mm, reprojection_px: r.reprojection_px == null ? null : r.reprojection_px, samples: r.samples, mount: r.mount || null, date: Date.now() / 1000, lens: r.lens || null };
+    var made = { ok: true, pass: r.pass !== false, why: r.why || '', parent: r.parent, translation_xyz: r.translation_xyz, rotation_xyzw: r.rotation_xyzw, error_mm: r.error_mm, reprojection_px: r.reprojection_px == null ? null : r.reprojection_px, samples: r.samples, mount: r.mount || null, table_z: r.table_z == null ? null : r.table_z, date: Date.now() / 1000, lens: r.lens || null };
     // the project's whole camera list: on real hardware the page runs with the wrist camera alone (proj.whole has them all)
     var cams = function () { return (C.proj.whole || C.proj).cameras.map(function (c) { return { type: c.type, mount: c.mount, calibration: c.calibration || null, calibration_real: c.calibration_real || null }; }); };
     if (real()) {

@@ -126,6 +126,20 @@ def lens_usable(known: dict[str, Any] | None) -> bool:
     return bool(lens.get("fx") and lens.get("fy") and (lens.get("width"), lens.get("height")) == WEBCAM_SIZE and len(lens.get("distortion") or []) >= 4)
 
 
+def calibrated_table(known: dict | None) -> float:
+    """The table top's height, world z, as the camera's calibration measured it (the board lies on the table:
+    hand_eye.target_height); 0 (the model's table) without one, or when it is not believable (beyond 6 cm)."""
+    z = (known or {}).get("table_z")
+    return float(z) if isinstance(z, (int, float)) and abs(float(z)) <= 0.06 else 0.0
+
+
+def place_height(table_z: float, aim: dict) -> float:
+    """The tool tip's height that sets a thing picked from the table back down on it, 5 mm above where it was picked:
+    a top-down pick with the table depth takes the tip to the table + DimOS's 5 mm + the fingertips' reach
+    (heuristic_grasp._tip_height with the grasp's support at the table)."""
+    return round(table_z + 0.005 + float(aim.get("fingertip_reach") or 0.0) + 0.005, 3)
+
+
 def lens_info(lens: dict[str, Any], frame_id: str) -> Any:
     """DimOS's CameraInfo for a measured lens, no rectification: its model ("plumb_bob", or "equidistant" for a fisheye
     such as the OpenYAM's own wrist camera) and coefficients as the calibration measured them."""
@@ -248,6 +262,7 @@ def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
     # a USB camera's depth from the table it looks at (table_depth.py): its picture undistorted and the depth of the
     # table under it, for DimOS's scene registration; and its remaps (the registration reads those streams)
     table_depth, more_remaps = False, []
+    table_top = 0.0
     if camera_kind and cameras and (cameras[0].get("mount") or {}).get("parent") == "gripper":
         from tulipulation.camera_pose import CameraPoses
         from tulipulation.hand_eye import HandEyeCalibration
@@ -301,12 +316,13 @@ def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
             # camera too. AprilTags on the table, when the project gives their size, set the table's height as seen
             # (DimOS's MarkerDetectionStreamModule, fisheye aware, with the measured lens).
             perceives = {**DEFAULT_FEATURES, **(project.get("features") or {})}["perception"]
+            table_top = calibrated_table(known)
             table_depth = bool(known and perceives and not asked.get("camera_only"))
             if table_depth:
                 from tulipulation.table_depth import TableDepth
 
                 looks = project.get("perception") or {}
-                parts.append(TableDepth.blueprint(table_z=0.0, object_mid_height=float(looks.get("object_mid_height") or 0.02)))
+                parts.append(TableDepth.blueprint(table_z=table_top, object_mid_height=float(looks.get("object_mid_height") or 0.02)))
                 tags = looks.get("table_tags") or {}
                 if tags.get("size_m") and lens_usable(known):
                     from dimos.perception.fiducial.marker_detection_stream_module import MarkerDetectionStreamModule
@@ -331,7 +347,8 @@ def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
                 GraspPreview.blueprint(),
                 SceneFacts.blueprint(),
                 PickAndPlaceModule.blueprint(planning_frame="world", robot=planner_model),
-                StandingGrasp.blueprint(instance_name="HeuristicGraspModule", project_api=_project_api(project), **arm.grasp_aim),
+                StandingGrasp.blueprint(instance_name="HeuristicGraspModule", project_api=_project_api(project), **arm.grasp_aim,
+                                        **({"support_z": table_top} if table_depth else {})),
                 _taught_grasps(project),
                 _scene_registration(
                     seen_with, real=True, knows_pose=True,
@@ -386,7 +403,7 @@ def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
             # a USB camera has no depth: the agent describes its picture (describe_picture), calibrated or not
             Agent.blueprint(system_prompt=system_prompt(arm, sees=sees, cameras=1 if has_camera else 0, picture=picture and not sees, look_for=seeing.look_for(project.get("perception"), None), real=True, stand_in=bool(asked.get("camera_only")),
                                                         depthless=bool(has_camera and camera_kind == "uvc" and features["perception"] and not sees),
-                                                        table_only=bool(sees and table_depth))),
+                                                        table_place_z=place_height(table_top, arm.grasp_aim) if (sees and table_depth) else None)),
             # a real bench: the list is only what the user said is on it (it starts empty), never the simulated bench's words
             AgentChat.blueprint(objects={}, bin_inner=[[0.0, 0.0], [0.0, 0.0]], look_for=seeing.look_for(project.get("perception"), None)),
         ]

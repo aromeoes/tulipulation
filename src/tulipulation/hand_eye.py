@@ -323,6 +323,20 @@ def target_of(given: dict[str, Any] | None, config: Any) -> dict[str, Any]:
     return {"type": "apriltag", "size_m": float(given.get("size_m") or config.marker_length_m)}
 
 
+def target_height(samples: list[tuple[np.ndarray, np.ndarray]], views: list, hand_T_camera: np.ndarray) -> float:
+    """The target's height in the world: its points' mean height in each view (its origin when the views do not
+    carry them), the median over the views. The board lies flat on the table, so this is where the table top is in
+    the arm's own coordinates: on the real OpenYAM on 2026-11-27 the board measured 2.5 to 3 cm above the model's
+    table (z 0), and the fingertips met the table 2.2 cm lower than the model said."""
+    heights = []
+    for i, (hand, tag) in enumerate(samples):
+        points = views[i][3] if len(views) == len(samples) and views[i] is not None and len(views[i]) > 3 else None
+        points = np.zeros((1, 3)) if points is None else np.asarray(points, dtype=np.float64).reshape(-1, 3)
+        world = hand @ hand_T_camera @ tag @ np.c_[points, np.ones(len(points))].T
+        heights.append(float(world[2].mean()))
+    return float(np.median(heights))
+
+
 def verdict(samples: int, spread_mm: float, pixels: float | None) -> tuple[bool, str]:
     """Whether a solved calibration is good enough to use, and why (a sentence for the person)."""
     if samples < MIN_SAMPLES:
@@ -456,6 +470,8 @@ def solve(samples: list[tuple[np.ndarray, np.ndarray]], views: list, arm: str, h
         "translation_xyz": [round(float(v), 5) for v in hand_T_camera[:3, 3]],
         "rotation_xyzw": [round(float(v), 6) for v in Rotation.from_matrix(hand_T_camera[:3, :3]).as_quat()],
         "tag_world": [round(float(v), 4) for v in tag_world],
+        # the board lies on the table: the table top's height as the arm meets it (the table depth and the grasps use it)
+        "table_z": round(target_height(samples, views, hand_T_camera), 4),
     }
 
 
@@ -537,7 +553,8 @@ class HandEyeCalibration(Module):
         matrix = np.asarray(camera_matrix, dtype=np.float64)
         dist = None if dist_coeffs is None else np.asarray(dist_coeffs, dtype=np.float64)
         measured = self._lens.get(camera)
-        model = "plumb_bob"
+        # the lens the camera reports (a measured one saved with the project): its own model, a fisheye's included
+        model = "equidistant" if (info.distortion_model or "").lower() in ("equidistant", "fisheye", "kannala_brandt") else "plumb_bob"
         if measured is not None:   # the lens step measured it in this run: every look uses that, not the reported one
             matrix, dist, model = measured["matrix"], measured["dist"], measured.get("model", "plumb_bob")
         gray = image.to_grayscale().as_numpy()
