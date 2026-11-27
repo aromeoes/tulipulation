@@ -56,6 +56,8 @@
         // the run's real wrist camera: the OAK, or a USB camera through DimOS's WebcamModule (the OpenYAM's own)
         if (has('oak_status') || m['class'] === 'WebcamModule') mods.oak = m.id;
         if (has('motor_temperatures')) mods.motors = m.id;
+        // the real OpenYAM's motors as they report themselves on its CAN bus (motor_health.py; the Motors panel)
+        if (has('motor_health')) mods.motorHealth = m.id;
         if (has('teach_now')) mods.teach = m.id;
         if (has('preview_grasps')) mods.grasps = m.id;
         if (has('get_detected_objects')) mods.scene = m.id;
@@ -643,8 +645,11 @@
     // "plugged in", not "connected": in simulation and in Camera only the real arm is not used, whatever is on the USB port
     $('band-hw-txt').textContent = a.found ? a.name + ' plugged in' : 'No real ' + a.name + ' plugged in'; $('band-hw').title = a.found ? (tulip.real === 'real' ? 'This project is driving the real arm.' : 'The real arm is plugged into this computer. It is not used in this mode.') : 'The real arm is not plugged into this computer.'; $('band-hw').classList.toggle('none', !a.found);
     for (var i = 0; i < 4; i++) { var on = i < p.cameras.length; removePanel('cam' + i); if (on) { camHead(i, camOf(p.cameras[i].type).name, mode ? 'real' : 'simulated'); P['cam' + i].dataset.title = camTitle(i); } }
+    removePanel('motors');
     if (!layout.length) layout.push({ w: null, items: [] });
     p.cameras.forEach(function (c, i) { layout[0].items.splice(i, 0, { id: 'cam' + i, f: 0.8 }); });
+    // the Motors panel: only on real hardware, when the run listens to the arm's motors (the real OpenYAM), under the 3D view
+    if (motorsShown()) { var at3 = find('view') || { c: layout.length - 1, i: layout[layout.length - 1].items.length - 1 }; layout[at3.c].items.splice(at3.i + 1, 0, { id: 'motors', f: 0.62 }); }
     layout.forEach(function (c) { var sum = c.items.reduce(function (x, y) { return x + y.f; }, 0) || 1; c.items.forEach(function (it) { it.f = it.f / sum; }); });
     maxId = null; renderDock();
     launched = true; tulip.launching = null; $('setup').hidden = true; resetSetupFooter(); renderTask(); band();
@@ -769,6 +774,8 @@
   }
   function mountMenu2(i, anchor, mount) { var keep = proj.cameras[i].mount; proj.cameras[i].mount = mount; mountMenu.pending = true; mountMenu(i, anchor); proj.cameras[i].mount = keep; }
   document.querySelectorAll('.mnt').forEach(function (b) { b.addEventListener('click', function () { mountMenu.pending = false; mountMenu(+b.dataset.cam, b); }); });
+  /** The Motors panel has something to show: a real run that listens to its arm's motors (generator.build_real). */
+  function motorsShown() { return tulip.real === 'real' && !!mods.motorHealth; }
   function find(id) { for (var c = 0; c < layout.length; c++) for (var i = 0; i < layout[c].items.length; i++) if (layout[c].items[i].id === id) return { c: c, i: i }; return null; }
   function removePanel(id) { var at = find(id); if (!at) return; layout[at.c].items.splice(at.i, 1); if (!layout[at.c].items.length) layout.splice(at.c, 1); if (layout.length && !layout.some(function (c) { return c.w === null; })) layout.reduce(function (a, b) { return a.w > b.w ? a : b; }).w = null; }
   function renderDock() {
@@ -837,7 +844,7 @@
   function item(m, text, fn, cls, right) { var b = el('button', cls || ''); b.type = 'button'; b.appendChild(el('span', '', text)); if (right) b.appendChild(el('span', 'muted', right)); b.addEventListener('click', function () { closeMenu(); fn(); }); m.appendChild(b); return b; }
   $('panels-btn').addEventListener('click', function () {
     openMenu($('panels-btn'), function (m) {
-      Object.keys(P).forEach(function (id) { if (/^cam/.test(id) && +id.slice(3) >= (proj ? proj.cameras.length : 1)) return; var open = !!find(id); var b = item(m, P[id].dataset.title, function () { maxId = null; if (open) removePanel(id); else if (layout.length) layout[layout.length - 1].items.push({ id: id, f: 0.5 }); else layout.push({ w: null, items: [{ id: id, f: 1 }] }); renderDock(); }, '', open ? 'shown' : 'hidden'); b.dataset.panel = id; });
+      Object.keys(P).forEach(function (id) { if (/^cam/.test(id) && +id.slice(3) >= (proj ? proj.cameras.length : 1)) return; if (id === 'motors' && !motorsShown()) return; var open = !!find(id); var b = item(m, P[id].dataset.title, function () { maxId = null; if (open) removePanel(id); else if (layout.length) layout[layout.length - 1].items.push({ id: id, f: 0.5 }); else layout.push({ w: null, items: [{ id: id, f: 1 }] }); renderDock(); }, '', open ? 'shown' : 'hidden'); b.dataset.panel = id; });
     });
   });
 

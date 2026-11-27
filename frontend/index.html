@@ -350,6 +350,30 @@ button.chip:hover{color:var(--ink);border-color:var(--faint)}
 .mtemp{margin:6px 10px 0;font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums}
 .mtemp.warm{color:#8A5A00}
 .mtemp.hot{color:#B3261E;font-weight:600}
+/* the Motors panel (motors.js, real OpenYAM only): one row per motor, as it reports itself on the CAN bus.
+   Amber (--real) is warm, Ember (--stop) is hot, a fault, or a motor that does not answer; Verdant (--ok) is enabled */
+.motors{width:100%;border-collapse:collapse;font-size:12px}
+.motors th{position:sticky;top:0;z-index:1;background:var(--panel);text-align:right;font-weight:400;color:var(--muted);padding:5px 8px;white-space:nowrap;border-bottom:1px solid var(--line)}
+.motors th:first-child,.motors th.st{text-align:left}
+.motors td{padding:4px 8px;border-bottom:1px solid var(--line);font-family:var(--mono);font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+.motors td:first-child{font-family:var(--sans);font-weight:500;text-align:left}
+.motors td small{color:var(--muted);font-size:11px;margin-left:5px}
+.motors td.st{font-family:var(--sans);text-align:left}
+.motors td.st i{display:inline-block;width:7px;height:7px;border-radius:50% !important;margin-right:6px;background:var(--faint);vertical-align:1px}   /* round, as the Teleop panel's "You have the arm" dot */
+.motors tr[data-state="enabled"] td.st i{background:var(--ok)}
+.motors tr[data-fault="1"]{background:color-mix(in srgb,var(--stop) 9%,var(--panel))}
+.motors tr[data-fault="1"] td.st{color:var(--stop);font-weight:600}
+.motors tr[data-fault="1"] td.st i{background:var(--stop)}
+.motors td[data-heat="warm"]{color:var(--real);font-weight:600}
+.motors td[data-heat="hot"]{color:var(--stop);font-weight:700}
+.motors tr[data-silent="1"] td:not(:first-child){color:var(--faint)}
+.motors tr[data-silent="1"] td.st i{background:var(--faint)}
+.motors tr[data-silent="1"] td.age{color:var(--stop);font-weight:600}
+.motors[data-stale="1"] td{color:var(--faint)}
+#motors-sub[data-alert="fault"],#motors-sub[data-alert="hot"]{color:var(--stop);font-weight:600}
+#motors-sub[data-alert="warm"]{color:var(--real);font-weight:600}
+.mfoot{margin:0;padding:7px 10px 9px;font-size:11.5px;line-height:1.45;color:var(--muted)}
+.mfoot b{font-weight:600;color:var(--ink)}
 /* the calibration on the real arm: a sheet at the side that leaves the page (E-STOP, the camera's picture, the arm) in view and usable */
 .scrim.side{background:transparent;backdrop-filter:none;pointer-events:none;place-items:end end}
 .scrim.side .modal{pointer-events:auto;max-height:min(100%,640px)}
@@ -921,6 +945,18 @@ details.adv .in{display:flex;flex-direction:column;gap:14px;padding-top:12px}
         </div>
       </div>
     </section>
+    <!-- the real OpenYAM's motors, as each reports itself on the CAN bus (motors.js): in the dock on real hardware only -->
+    <section class="panel" data-id="motors" data-title="Motors">
+      <div class="ph"><span class="t">Motors</span><span class="s" id="motors-sub"></span><span class="sp"></span></div>
+      <div class="pb">
+        <p class="empty" id="motors-wait">Listening to the arm's motors…</p>
+        <div class="scrollx" id="motors-box" hidden><table class="motors" id="motors-table" aria-describedby="motors-foot">
+          <thead><tr><th scope="col">Motor</th><th scope="col" class="st">State</th><th scope="col">Position</th><th scope="col">Velocity</th><th scope="col">Torque</th><th scope="col" title="Temperature of the driver's MOSFETs">MOS</th><th scope="col" title="Temperature of the motor's coil">Rotor</th><th scope="col" title="How long ago the motor's last frame arrived">Last frame</th></tr></thead>
+          <tbody id="motors-rows"></tbody>
+        </table></div>
+        <p class="mfoot" id="motors-foot"></p>
+      </div>
+    </section>
     <section class="panel" data-id="recs" data-title="Recordings">
       <div class="ph"><span class="t">Recordings</span><span class="s" id="recs-sub"></span><span class="sp"></span></div>
       <div class="rtools">
@@ -1139,6 +1175,7 @@ details.adv .in{display:flex;flex-direction:column;gap:14px;padding-top:12px}
 <script src="calibrate.js"></script>
 <script src="layers.js"></script>
 <script src="gap.js"></script>
+<script src="motors.js"></script>
 <script type="module" src="bus.js"></script>
 </body>
 </html>

@@ -119,7 +119,7 @@ def main() -> int:
         if not TOKEN:
             print("refused: set TULIP_CHECKS_TOKEN (any word) so that the run is known as yours afterwards.")
             return 3
-        real = [m["class"] for m in call("GET", "gateways/dimos/active/modules").get("modules", []) if m.get("class") in ("B601DMConnection",)]
+        real = [m["class"] for m in call("GET", "gateways/dimos/active/modules").get("modules", []) if m.get("class") in ("B601DMConnection", "OpenYamConnection")]
         if real:
             print(f"refused: the running project is connected to a real arm ({real[0]}).")
             return 3
@@ -133,7 +133,7 @@ def main() -> int:
         if refused():
             return 3
         # never from here when a real arm is connected: stopping switches its motors off and the arm drops
-        real = [m["class"] for m in call("GET", "gateways/dimos/active/modules").get("modules", []) if m.get("class") in ("B601DMConnection",)]
+        real = [m["class"] for m in call("GET", "gateways/dimos/active/modules").get("modules", []) if m.get("class") in ("B601DMConnection", "OpenYamConnection")]
         if real:
             print(f"refused: the running project is connected to a real arm ({real[0]}). Stop it from the page, at the arm.")
             return 3
