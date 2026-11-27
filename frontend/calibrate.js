@@ -391,6 +391,7 @@
   function lensArm() {
     if (!lens.on || lens.arming || C.blocked()) return;
     var mine = ++lens.armRun; lens.arming = true; lens.note = ''; lensMode();
+    if (tulip.calibDemo) tulip.calibDemo.hide();   // the calibration has started: the arm moves
     rpc('planner', 'door_status').then(function (st) {
       var start = st.joints.position.slice(), k = 0;
       lensSay('The arm turns the camera around the board, one small move at a time…');
@@ -420,6 +421,7 @@
   $('calib-lens-stop').addEventListener('click', function () { lens.armRun++; lens.arming = false; rpc('planner', 'door_cancel').catch(function () {}); lensMode(); lensSay('Stopped. The arm stays where it is.'); });
   function lensShow(v) {
     lens.shots = v.shots;
+    if (v.shots > 0 && tulip.calibDemo) tulip.calibDemo.hide();   // the calibration has started: a shot is in
     // a message about the arm's round (not enough shots, held by the E-STOP) stays until the person does something
     if (lens.note && !lens.arming) { $('calib-lens-count').textContent = 'Shots ' + v.shots + ' of ' + lens.wanted; $('calib-lens-cover').textContent = 'Covered ' + Math.round((v.coverage || 0) * 100) + ' %'; lensSay(lens.note, 'bad'); lensButtonsOnly(v); return; }
     $('calib-lens-count').textContent = 'Shots ' + v.shots + ' of ' + lens.wanted;
@@ -503,15 +505,17 @@
     lensStop();
     $('calib').hidden = false; $('calib').dataset.camera = i;
     // what the calibration will do, until it starts (calibdemo.js): nothing has started in a step just opened. A
-    // camera whose lens is to be measured first has the lens step instead, and the demo after it.
-    if (!real()) { if (tulip.calibDemo) tulip.calibDemo.show(i); return; }
+    // camera whose lens is to be measured first shows it too, above the lens step, until its first shot or the arm's
+    // first move (lensShow, lensArm): before, the lens step came first and the demo only after it, and in the
+    // automatic way step 2 started by itself, so on the OpenYAM's USB camera the demo was never seen.
+    if (tulip.calibDemo) tulip.calibDemo.show(i);
+    if (!real()) return;
     var opened = run;
     rpc('calibration', 'lens_status', [i]).then(function (st) {
       if (opened !== run || $('calib').hidden) return;
       if (st && st.needed && !st.measured) { lensStart(i, st); return; }
       if (st && st.measured) line('The lens was measured in this run' + (st.measured.fx ? ' (focal length ' + Math.round(st.measured.fx) + ' px)' : '') + ': the views use it.');
-      if (tulip.calibDemo) tulip.calibDemo.show(i);
-    }).catch(function () { if (opened === run && tulip.calibDemo) tulip.calibDemo.show(i); });
+    }).catch(function () {});
   }
   $('calib-go').addEventListener('click', function () { start(+$('calib').dataset.camera); });
   $('calib-solve').addEventListener('click', function () { solveReal(+$('calib').dataset.camera); });

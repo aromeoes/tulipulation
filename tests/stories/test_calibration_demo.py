@@ -40,6 +40,13 @@ def test_the_step_shows_it_only_until_the_calibration_starts():
     closed = page[page.index("$('calib-no').addEventListener"):]
     closed = closed[: closed.index("\n")]
     assert "tulip.calibDemo.hide()" in closed
+    # shown on opening on the real arm too, before the lens step (the OpenYAM's USB camera): hidden at its first
+    # shot or the arm's first move
+    assert opened.index("tulip.calibDemo.show(i)") < opened.index("rpc('calibration', 'lens_status'")
+    arm = page[page.index("  function lensArm() {"):]
+    assert "tulip.calibDemo.hide()" in arm[: arm.index("rpc('planner', 'door_status')")]
+    shown = page[page.index("  function lensShow(v) {"):]
+    assert "if (v.shots > 0 && tulip.calibDemo) tulip.calibDemo.hide();" in shown[: shown.index("\n  }\n")]
     # First look on the real arm and Start in simulation both go through start()
     assert "$('calib-go').addEventListener('click', function () { start(+$('calib').dataset.camera); });" in page
 
