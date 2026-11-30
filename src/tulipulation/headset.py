@@ -10,3 +10,14 @@ from dimos.msgs.tf2_msgs.TFMessage import TFMessage
 
 class BenchTeleopCoordinator(TeleopControlCoordinator):
     tf: Out[TFMessage]
+
+
+def real_teleop_coordinator():
+    """The same for the real OpenYAM: DimOS's DamiaoTeleopCoordinator (the connection's command and joint state streams,
+    the headset's poses and the keyboard's twists) with the tf output."""
+    from dimos.robot.manipulators.damiao.damiao_blueprint import DamiaoTeleopCoordinator
+
+    class RealTeleopCoordinator(DamiaoTeleopCoordinator):
+        tf: Out[TFMessage]
+
+    return RealTeleopCoordinator

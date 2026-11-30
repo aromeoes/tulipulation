@@ -202,7 +202,28 @@ def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
         arm.gripper_task,
         operator_hold_task(),
     ]
-    coordinator = DamiaoTwistCoordinator.blueprint(
+    # Headset teleop on the real OpenYAM, as DimOS's teleop_webxr_openyam has it: ArmTeleopModule serves the WebXR page,
+    # DimOS's OpenYAM teleop_ik task follows the right controller while its grip is held, above the jog and planned moves
+    # (priority 30, as on the simulated bench); the coordinator takes both the headset's poses and the keyboard's twists.
+    wants_headset = bool({**DEFAULT_FEATURES, **(project.get("features") or {})}.get("headset")) and arm_id == "openyam"
+    coordinator_class: Any = DamiaoTwistCoordinator
+    headset_parts: list[Blueprint] = []
+    headset_remaps: list[tuple[Any, str, str]] = []
+    if wants_headset:
+        from dimos.robot.manipulators.openyam.blueprints.teleop import openyam_quest_tasks
+        from dimos.teleop.webxr.extensions import ArmTeleopModule
+
+        from tulipulation.headset import real_teleop_coordinator
+
+        stock = openyam_quest_tasks()[0]
+        tasks.insert(0, TaskConfig(name=stock.name, type=stock.type, joint_names=list(stock.joint_names), priority=30, params=dict(stock.params)))
+        coordinator_class = real_teleop_coordinator()
+        headset_parts = [ArmTeleopModule.blueprint(server_port=HEADSET_PORT)]
+        headset_remaps = [
+            (ArmTeleopModule, "right_controller_output", "right_cartesian_command"),
+            (ArmTeleopModule, "right_gripper_command", "gripper_command"),   # the trigger: the same stream as the keyboard's [ and ]
+        ]
+    coordinator = coordinator_class.blueprint(
         instance_name="ControlCoordinator",
         model=arm.model.model,
         tasks=tasks,
@@ -244,6 +265,7 @@ def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
         coordinator,
         connection,
         *listeners,
+        *headset_parts,
         PlannerDoor.blueprint(
             instance_name="ManipulationModule",
             gripper_tasks={"manipulator": arm.gripper_task.name},
@@ -437,7 +459,8 @@ def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
     # as DimOS's arm_remaps: the connection's command stream and the coordinator's joint state
     remappings = [
         (connection_class, "position_command", "arm_position_command"),
-        (DamiaoTwistCoordinator, "arm_joint_state", "joint_state"),
+        (coordinator_class, "arm_joint_state", "joint_state"),
+        *headset_remaps,
         *more_remaps,
     ]
     return autoconnect(*parts).remappings(remappings).global_config(n_workers=6)
