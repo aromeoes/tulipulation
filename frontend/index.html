@@ -146,6 +146,10 @@ input::placeholder,textarea::placeholder{color:var(--faint)}
 .btn.lyr{height:22px;font-size:12px;padding:0 8px;flex:none}
 .btn.lyr[aria-pressed="true"]{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
 /* the gap under the gripper (gap.js): the numbers, at the 3D view's foot */
+.menu button.peye{justify-content:space-between}
+.menu button.peye .eye{display:inline-flex;margin-left:12px;color:var(--ink)}
+.menu button.peye[data-shown="0"] .eye{color:var(--faint)}
+.menu button.peye .eye svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.4}
 .gapnote{position:absolute;left:8px;bottom:8px;z-index:2;max-width:calc(100% - 16px);display:inline-flex;align-items:baseline;gap:4px;padding:5px 10px;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-left:3px solid var(--line);font-size:12px;line-height:1.35;cursor:pointer;text-align:left}
 .gapnote:hover{border-color:var(--ink);border-left-color:var(--ink)}
 .gapnote[aria-pressed="true"]{border-left-color:var(--accent)}

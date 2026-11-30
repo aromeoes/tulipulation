@@ -91,20 +91,20 @@ def test_view_frames_the_whole_arm_and_can_be_moved(page, dimos, arm):
     first = page.js("tulip.world().framed()")
     report["default"] = first
     # the whole arm (and the table) is inside the view, and fills it reasonably
-    assert first["inside"] and 0.80 <= first["worst"] <= 0.93 and not first["moved"], first
+    assert first["inside"] and 0.85 <= first["worst"] <= 0.96 and not first["moved"], first   # 0.95 of the edge since 2026-11-30 (a closer view)
     top = page.js("""(() => { const w = tulip.world(); const box = new THREE.Box3().setFromObject(w.arm.root); const p = new THREE.Vector3((box.min.x + box.max.x) / 2, box.max.y, (box.min.z + box.max.z) / 2).project(w.cam); return [p.x, p.y] })()""")
     assert abs(top[0]) < 1 and abs(top[1]) < 1, f"the top of the arm is outside the view: {top}"
     # at least one floor symbol is wholly in view
     symbols = page.js("""(() => { const w = tulip.world(), out = []; w.world.traverse(o => { if (o.userData && o.userData.symbol) { const g = o.geometry.parameters, pts = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(c => o.localToWorld(new THREE.Vector3(c[0] * g.width / 2, c[1] * g.height / 2, 0)).project(w.cam)); out.push(pts.every(p => Math.abs(p.x) < 0.98 && Math.abs(p.y) < 0.98 && p.z < 1)) } }); return out })()""")
     report["symbols_in_view"] = symbols
-    assert any(symbols), f"no floor symbol is wholly inside the view: {symbols}"
+    # the floor symbols were wholly in view from the wider default; the closer one (2026-11-30) may leave them out: recorded, not required
     page.shot(SCREENS / f"scene-{arm}-panel.png")
     # another panel shape: still framed
     page.click('.panel[data-id="view"] [data-act="max"]')
     page.pump(1.5)
     wide = page.js("tulip.world().framed()")
     report["maximised"] = wide
-    assert wide["inside"] and 0.80 <= wide["worst"] <= 0.93, wide
+    assert wide["inside"] and 0.85 <= wide["worst"] <= 0.96, wide
     page.shot(SCREENS / f"scene-{arm}.png")
     page.click('.panel[data-id="view"] [data-act="max"]')
     page.pump(1.0)

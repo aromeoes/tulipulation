@@ -8,6 +8,8 @@
   var cssv = function (n) { return getComputedStyle(app).getPropertyValue(n).trim(); };
   var T = window.THREE;
   var ICON = {
+    eye: '<svg viewBox="0 0 16 16"><path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8s-2.4 4.5-6.5 4.5S1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/></svg>',   // the Panels menu: a panel shown
+    eyeOff: '<svg viewBox="0 0 16 16"><path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8s-2.4 4.5-6.5 4.5S1.5 8 1.5 8z"/><path d="M2.5 13.5l11-11"/></svg>',   // a panel hidden
     max: '<svg viewBox="0 0 16 16"><path d="M3 6V3h3M13 6V3h-3M3 10v3h3M13 10v3h-3"/></svg>',
     min: '<svg viewBox="0 0 16 16"><path d="M4 8h8"/></svg>',
     open: '<svg viewBox="0 0 16 16"><path d="M3.5 4.5h9v7h-9z"/><path d="M3.5 6.5h9"/></svg>',                  // a minimised panel: open it again
@@ -976,7 +978,7 @@
   function item(m, text, fn, cls, right) { var b = el('button', cls || ''); b.type = 'button'; b.appendChild(el('span', '', text)); if (right) b.appendChild(el('span', 'muted', right)); b.addEventListener('click', function () { closeMenu(); fn(); }); m.appendChild(b); return b; }
   $('panels-btn').addEventListener('click', function () {
     openMenu($('panels-btn'), function (m) {
-      Object.keys(P).forEach(function (id) { if (/^cam/.test(id) && +id.slice(3) >= (proj ? proj.cameras.length : 1)) return; if (id === 'motors' && !motorsShown()) return; var open = !!find(id); var b = item(m, P[id].dataset.title, function () { maxId = null; if (open) removePanel(id); else addPanel(id); renderDock(); }, '', open ? 'shown' : 'hidden'); b.dataset.panel = id; });
+      Object.keys(P).forEach(function (id) { if (/^cam/.test(id) && +id.slice(3) >= (proj ? proj.cameras.length : 1)) return; if (id === 'motors' && !motorsShown()) return; var open = !!find(id); var b = item(m, P[id].dataset.title, function () { maxId = null; if (open) removePanel(id); else addPanel(id); renderDock(); }, 'peye'); b.dataset.panel = id; var eye = el('span', 'eye'); eye.innerHTML = open ? ICON.eye : ICON.eyeOff; eye.setAttribute('aria-hidden', 'true'); b.appendChild(eye); b.dataset.shown = open ? '1' : '0'; b.setAttribute('aria-pressed', String(open)); b.title = open ? 'Shown: press to hide it' : 'Hidden: press to show it'; });
     });
   });
 
@@ -1115,7 +1117,9 @@
       arm.root.updateMatrixWorld(true);
       var box = new T.Box3().setFromObject(arm.root);
       world.updateMatrixWorld(true);
-      [[-0.15, -0.40, -0.04], [0.75, 0.40, 0.10]].forEach(function (c) { box.expandByPoint(world.localToWorld(new T.Vector3(c[0], c[1], c[2]))); });
+      // the arm, wherever it is, and the work area in front of it: the bin (x 0.17), the tag (y -0.21) and picks out to
+      // 0.48 m; 2026-11-30 the owner asked for a closer view (until then x -0.15 to 0.75, y +-0.40: the arm looked small)
+      [[-0.08, -0.28, -0.04], [0.55, 0.28, 0.10]].forEach(function (c) { box.expandByPoint(world.localToWorld(new T.Vector3(c[0], c[1], c[2]))); });
       return box;
     }
     function worstCorner(box) {
@@ -1129,7 +1133,7 @@
       orbit.target.copy(centre);
       for (var i = 0; i < 22; i++) {   // the nearest distance at which every corner of the box is inside, with a margin
         var d = (lo + hi) / 2; cam.position.copy(centre).addScaledVector(VIEW_DIR, d); cam.lookAt(centre); cam.updateMatrixWorld(true);
-        if (worstCorner(box) > 0.9) lo = d; else hi = d;
+        if (worstCorner(box) > 0.95) lo = d; else hi = d;
       }
       cam.position.copy(centre).addScaledVector(VIEW_DIR, hi); cam.lookAt(centre); cam.updateMatrixWorld(true); orbit.update(); userMoved = false; framedOnce = true;
     }

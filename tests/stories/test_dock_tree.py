@@ -86,6 +86,23 @@ def test_the_camera_beside_the_view_and_the_recordings_across_both_below(chrome,
         page.pump(0.3)
         width1 = page.js(BOXES)["cam0"]["r"] - page.js(BOXES)["cam0"]["l"]
         assert 70 <= width1 - width0 <= 90, (width0, width1)
+
+        # the Panels menu: an open eye for a shown panel, a closed one for a hidden panel, no words (2026-11-30)
+        page.js("document.getElementById('panels-btn').click()")
+        page.pump(0.3)
+        items = page.js("[...document.querySelectorAll('.menu button.peye')].map(b => ({panel: b.dataset.panel, shown: b.dataset.shown, pressed: b.getAttribute('aria-pressed'), text: b.textContent.trim(), eye: !!b.querySelector('.eye svg'), open: !!b.querySelector('.eye svg circle'), slash: b.querySelectorAll('.eye svg path').length === 2}))")
+        assert items and all(i["eye"] for i in items), items
+        assert not [i for i in items if "shown" in i["text"] or "hidden" in i["text"]], "words instead of the eye"
+        recs = next(i for i in items if i["panel"] == "recs")
+        assert recs["shown"] == "1" and recs["pressed"] == "true" and recs["open"] and not recs["slash"], recs   # open eye: the outline and the circle
+        page.js("[...document.querySelectorAll('.menu button.peye')].find(b => b.dataset.panel === 'recs').click()")
+        page.pump(0.3)
+        page.js("document.getElementById('panels-btn').click()")
+        page.pump(0.3)
+        recs = page.js("(() => { const b = [...document.querySelectorAll('.menu button.peye')].find(b => b.dataset.panel === 'recs'); return {shown: b.dataset.shown, title: b.title, open: !!b.querySelector('.eye svg circle'), slash: b.querySelectorAll('.eye svg path').length === 2}; })()")
+        assert recs == {"shown": "0", "title": "Hidden: press to show it", "open": False, "slash": True}, recs   # closed eye: the outline and a slash
+        assert not page.js("!!document.querySelector('#dock .panel[data-id=\"recs\"]')")
+        page.shot(SHOTS / "panels-menu-eyes.png")
     finally:
         stand.says()
         chrome.close_tab(page.ident)
