@@ -216,7 +216,11 @@ def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
         from tulipulation.headset import real_teleop_coordinator
 
         stock = openyam_quest_tasks()[0]
-        tasks.insert(0, TaskConfig(name=stock.name, type=stock.type, joint_names=list(stock.joint_names), priority=30, params=dict(stock.params)))
+        # with the planner's model: the folded arm rests on its stops a little past zero (joint 2 read -0.0097 on 2026-11-30)
+        # and DimOS's stock model allows 0.001 there, so every grip was refused ("Measured joint feedback exceeds Pink
+        # limit tolerance"); the planner's model allows 0.015 at joints 2 and 3 (arms.REAL_OPENYAM_STOP_TOLERANCE)
+        params = {**stock.params, "robot_model": planner_model}
+        tasks.insert(0, TaskConfig(name=stock.name, type=stock.type, joint_names=list(stock.joint_names), priority=30, params=params))
         coordinator_class = real_teleop_coordinator()
         headset_parts = [ArmTeleopModule.blueprint(server_port=HEADSET_PORT)]
         headset_remaps = [

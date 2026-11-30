@@ -380,6 +380,10 @@ def test_headset_teleop_on_the_real_openyam_is_dimos_webxr_teleop_and_the_button
     assert entries["ArmTeleopModule"].kwargs["server_port"] == generator.HEADSET_PORT
     tasks = entries["RealTeleopCoordinator"].kwargs["tasks"]
     assert (tasks[0].name, tasks[0].type, tasks[0].priority) == ("teleop_openyam", "teleop_ik", 30) and [t.name for t in tasks[1:]] == ["eef_twist_arm", "joint_trajectory", "arm_gripper", "operator_hold"]
+    # the folded arm rests a little past joint 2's zero: the headset task takes the planner's tolerant model, or no grip
+    # engages from Home (2026-11-30)
+    limits = {x.name: x.lower for x in tasks[0].params["robot_model"].model._joint_position_limits}
+    assert limits["yam_joint2"] <= -0.0097 and limits["yam_joint3"] <= -0.0097, limits
     remaps = {(k[0], k[1]): v for k, v in with_headset.remapping_map.items()}
     assert remaps[("armteleopmodule", "right_controller_output")] == "right_cartesian_command" and remaps[("armteleopmodule", "right_gripper_command")] == "gripper_command"
     assert remaps[("ControlCoordinator", "arm_joint_state")] == "joint_state" and remaps[("openyamconnection", "position_command")] == "arm_position_command"
