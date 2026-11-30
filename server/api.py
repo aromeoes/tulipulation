@@ -75,7 +75,11 @@ ARMS = [
     {"id": "xarm7", "name": "UFACTORY xArm7", "model": "xarm7", "sim": True, "mount_z": 0.0,
      "tcp": {"link": "link_tcp", "xyz": [0.0, 0.0, 0.0], "rpy": [0.0, 0.0, 0.0]}, "gripper_joint": "arm/gripper", "gripper_asset": "drive_joint", "dof": 7, "jog": {"lin": 0.06, "ang": 0.5}},
     {"id": "openyam", "name": "OpenYAM", "model": "openyam", "sim": True, "real": True, "mount_z": 0.0764,
-     "tcp": {"link": "tcp", "xyz": [0.0, 0.0, 0.0], "rpy": [0.0, 0.0, 0.0]}, "gripper_joint": "arm/joint7", "dof": 6, "jog": {"lin": 0.05, "ang": 0.5}},
+     "tcp": {"link": "tcp", "xyz": [0.0, 0.0, 0.0], "rpy": [0.0, 0.0, 0.0]}, "gripper_joint": "arm/joint7", "dof": 6, "jog": {"lin": 0.05, "ang": 0.5},
+     # DimOS's OpenYAM (real and mock connections) reports joint7 open at the lower end of its range (the gripper task's
+     # open_at "lower"); the drawn model opens at the upper end. The page mirrors the value in that range to draw it
+     # (seen 2026-11-30: the real jaw open, drawn closed)
+     "real_jaw": {"range": [0.01081, 0.0594641], "open_at": "lower"}},
 ]
 #: The bench as tulipulation/bench.py builds it (kept in step by tests/stories/test_slice4.py).
 SCENE = {

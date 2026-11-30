@@ -654,7 +654,7 @@
       layout[0].items.splice(i === 0 || perc < 0 ? i : perc + i, 0, { id: 'cam' + i, f: 0.8 });
     });
     // the Motors panel: only on real hardware, when the run listens to the arm's motors (the real OpenYAM), under the 3D view
-    if (motorsShown()) { var at3 = find('view') || { c: layout.length - 1, i: layout[layout.length - 1].items.length - 1 }; layout[at3.c].items.splice(at3.i + 1, 0, { id: 'motors', f: 0.62 }); }
+    if (motorsShown()) { var at3 = find('view') || { c: layout.length - 1, i: layout[layout.length - 1].items.length - 1 }; layout[at3.c].items.splice(at3.i + 1, 0, { id: 'motors', f: 0.62, min: true }); }   // minimised: its header says the worst and shows the warm circle
     layout.forEach(function (c) { var sum = c.items.reduce(function (x, y) { return x + y.f; }, 0) || 1; c.items.forEach(function (it) { it.f = it.f / sum; }); });
     maxId = null; renderDock();
     launched = true; tulip.launching = null; $('setup').hidden = true; resetSetupFooter(); renderTask(); band();
@@ -1037,7 +1037,7 @@
     /** Joint positions by DimOS name ("arm/joint1"): the drawn arm follows them. */
     function setJoints(names, positions) {
       var known = 0; drawn = { name: names, position: Array.prototype.slice.call(positions) };
-      for (var i = 0; i < names.length; i++) { var full = names[i], n = full === armInfo.gripper_joint && armInfo.gripper_asset ? armInfo.gripper_asset : arm.joints[full] ? full : full.split('/').pop(); if (arm.joints[n]) known++; arm.setQ(n, positions[i]); }
+      for (var i = 0; i < names.length; i++) { var full = names[i], n = full === armInfo.gripper_joint && armInfo.gripper_asset ? armInfo.gripper_asset : arm.joints[full] ? full : full.split('/').pop(); if (arm.joints[n]) known++; arm.setQ(n, full === armInfo.gripper_joint ? drawnJaw(armInfo, positions[i]) : positions[i]); }
       return known;   // how many of these joints the drawn arm has: none means they belong to another arm
     }
     var wp = new T.Vector3(), wq = new T.Quaternion(), wqi = new T.Quaternion(), eu = new T.Euler();
@@ -1209,6 +1209,12 @@
   }
   var poseT = 0;
   /** The gripper's reading in its own unit: a sliding finger in millimetres, a turning one in degrees. */
+  /** The jaw's value as the drawn model takes it. DimOS's OpenYAM connections (real, mock) report joint7 open at the
+      lower end of its range; the drawn model opens at the upper end: mirrored in that range (arm info `real_jaw`). */
+  function drawnJaw(info, v) {
+    var j = info && info.real_jaw;
+    return tulip.real && j && j.open_at === 'lower' && typeof v === 'number' ? j.range[0] + j.range[1] - v : v;
+  }
   function gripText(v) {
     var info = armOf(proj.arm), kind = world3 && world3.jointKind ? world3.jointKind(info.gripper_asset || info.gripper_joint) : '';
     return kind === 'prismatic' || !kind ? (v * 1000).toFixed(1) + ' mm' : T.MathUtils.radToDeg(v).toFixed(0) + '°';
@@ -1220,7 +1226,7 @@
     var stale = !live.jointsAt || now - live.jointsAt > 1500;
     $('pose').innerHTML = stale ? '<span style="grid-column:1 / -1">Waiting for the arm\'s joint states…</span>' :
       '<span>x <b>' + S.x.toFixed(3) + '</b></span><span>y <b>' + S.y.toFixed(3) + '</b></span><span>z <b>' + S.z.toFixed(3) + '</b></span><span>roll <b>' + S.roll.toFixed(0) + '°</b></span><span>pitch <b>' + S.pitch.toFixed(0) + '°</b></span><span>yaw <b>' + S.yaw.toFixed(0) + '°</b></span>' +
-      (grip ? '<span style="grid-column:1 / -1">gripper <b>' + gripText(live.joints[grip]) + '</b></span>' : '');
+      (grip ? '<span style="grid-column:1 / -1">gripper <b>' + gripText(drawnJaw(armOf(proj.arm), live.joints[grip])) + '</b></span>' : '');
   }
   $('view-reset').addEventListener('click', function () { if (world3) world3.fit(); });
   $('det-toggle').hidden = true;   // detections overlay: wired with the agent's perception

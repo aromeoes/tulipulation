@@ -358,3 +358,32 @@ def test_camera_only_runs_the_usb_wrist_camera_with_no_arm(monkeypatch):
 def test_the_page_counts_dimos_webcam_module_as_the_real_camera():
     page = (REPO / "frontend" / "app.js").read_text()
     assert "if (has('oak_status') || m['class'] === 'WebcamModule') mods.oak = m.id;" in page
+
+
+def test_the_real_jaw_is_drawn_open_when_dimos_says_open():
+    """DimOS's OpenYAM connections report joint7 open at the LOWER end (0.01081); the drawn model opens at the upper
+    end. On 2026-11-30 the real jaw was open and drawn closed. The page mirrors it in the range, on real and mock runs."""
+    import json
+    import shutil
+    import subprocess
+
+    import api
+
+    jaw = next(a for a in api.ARMS if a["id"] == "openyam")["real_jaw"]
+    assert jaw == {"range": [0.01081, 0.0594641], "open_at": "lower"}
+    page = (REPO / "frontend" / "app.js").read_text()
+    start = page.index("  function drawnJaw(info, v) {")
+    source = page[start: page.index("\n  }\n", start) + 4]
+    assert "drawnJaw(armInfo, positions[i])" in page and "gripText(drawnJaw(armOf(proj.arm), live.joints[grip]))" in page
+    if not shutil.which("node"):
+        pytest.skip("no node to run the page's function")
+    script = "var tulip;" + source + """
+    var info = {real_jaw: %s}, out = {};
+    tulip = {real: 'real'}; out.open = drawnJaw(info, 0.01081); out.closed = drawnJaw(info, 0.0594641); out.mid = drawnJaw(info, 0.035);
+    tulip = {real: 'mock'}; out.mock = drawnJaw(info, 0.01081);
+    tulip = {real: ''}; out.sim = drawnJaw(info, 0.01081);
+    out.other = drawnJaw({}, 0.01081);
+    console.log(JSON.stringify(out));""" % json.dumps(jaw)
+    out = json.loads(subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout)
+    assert out["open"] == pytest.approx(0.0594641) and out["closed"] == pytest.approx(0.01081) and out["mid"] == pytest.approx(0.0352741)
+    assert out["mock"] == pytest.approx(0.0594641) and out["sim"] == 0.01081 and out["other"] == 0.01081
