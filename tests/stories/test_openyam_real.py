@@ -389,6 +389,12 @@ def test_headset_teleop_on_the_real_openyam_is_dimos_webxr_teleop_and_the_button
     assert not {n: t for n, t in types.items() if len(t) > 1}, "a stream with two types"
     for needed in ("right_cartesian_command", "ee_twist_command", "gripper_command", "arm_position_command", "joint_state"):
         assert needed in types, needed
+    # every module class can be imported by its path, as DimOS hands it to a worker (a local class failed to start)
+    import importlib
+
+    for e in with_headset.blueprints:
+        cls = e.module
+        assert "<locals>" not in cls.__qualname__ and getattr(importlib.import_module(cls.__module__), cls.__qualname__) is cls, f"{cls.__module__}.{cls.__qualname__}"
     page = (REPO / "frontend" / "headset.js").read_text()
     assert "if (tulip.real === 'real') $('restart').click(); else tulip.relaunch();" in page
     assert "Go back to simulation first" not in (REPO / "frontend" / "app.js").read_text()

@@ -1,4 +1,5 @@
-/* The gap under the gripper, from the 3D view's "Table gap" button (off by default; the page remembers the choice):
+/* The gap under the gripper, from the 3D view's Table gap chip (closed by default; it opens and closes itself, and
+   the page remembers the choice):
    the drawn arm's lowest point among the gripper's parts, and how far above the table that is. To compare what the
    app believes with a ruler: on 2026-11-27 the real OpenYAM's fingertips met the table 2.2 cm lower than the model
    said, which is how the table's calibrated height came about.
@@ -13,8 +14,8 @@
   if (!T) return;
   var EVERY_MS = 150, PLATE = 0.30, LINE = 0x3cc8ff, UNDER = 0xff5a4f;
   var W = null, group = null, line = null, foot = null, plate = null, parts = null, last = 0;
-  var gap = tulip.gap = { on: false, line: true, lowest: null, table_z: 0, table: 'bench', mm: null, model_mm: null };
-  try { gap.on = localStorage.getItem('tulip.gap') === '1'; gap.line = localStorage.getItem('tulip.gap.line') !== '0'; } catch (e) { gap.on = false; gap.line = true; }
+  var gap = tulip.gap = { on: false, lowest: null, table_z: 0, table: 'bench', mm: null, model_mm: null };
+  try { gap.on = localStorage.getItem('tulip.gap') === '1'; } catch (e) { gap.on = false; }
 
   /** The gripper's parts: the meshes under the link its joint hangs from (or the planning tip's link). */
   function gripperParts() {
@@ -70,55 +71,42 @@
     var pos = line.geometry.attributes.position; pos.setXYZ(0, low[0], low[1], low[2]); pos.setXYZ(1, low[0], low[1], t.z); pos.needsUpdate = true; line.geometry.computeBoundingSphere();
     line.material.color.setHex(col); foot.material.color.setHex(col);
     foot.position.set(low[0], low[1], t.z + 0.0005); plate.position.set(low[0], low[1], t.z);
-    group.visible = gap.line;   // the number keeps counting with the line hidden
+    group.visible = true;
     note();
   }
-  /* The note: the number and a few words, then the Line checkbox (the line, its foot and the table's square in the 3D
-     view). Built once; only its words change, so the checkbox keeps focus and clicks. Where the table is, and the gap
-     to the model's table (z 0), are in its tooltip. */
+  /* The chip: a button in the 3D view's corner that opens and closes Table gap. Closed: "Table gap". Open: the
+     number and a few words, the line drawn in the view. Built once; only its words change. Where the table is, and the
+     gap to the model's table (z 0), are in its tooltip. */
   var noteBits = null;
   function noteParts() {
     if (noteBits) return noteBits;
     var box = $('gap-note'); if (!box) return null;
     box.innerHTML = '';
-    var big = document.createElement('b'), say = document.createElement('span'), lab = document.createElement('label'), box2 = document.createElement('input');
-    box2.type = 'checkbox'; box2.id = 'gap-line'; box2.checked = gap.line;
-    box2.addEventListener('change', function () { setLine(box2.checked); });
-    lab.className = 'gapline'; lab.htmlFor = 'gap-line'; lab.appendChild(box2); lab.appendChild(document.createTextNode(' Line'));
-    lab.title = 'Show the line from the lowest point down to the table, and the table under it, in the 3D view';
-    box.appendChild(big); box.appendChild(say); box.appendChild(lab);
-    noteBits = { box: box, big: big, say: say, line: box2 };
+    var big = document.createElement('b'), say = document.createElement('span');
+    box.appendChild(big); box.appendChild(say);
+    box.addEventListener('click', function () { set(!gap.on); });
+    noteBits = { box: box, big: big, say: say };
     return noteBits;
   }
   function note() {
     var n = noteParts(); if (!n) return;
-    n.box.hidden = !gap.on;
-    if (!gap.on) return;
-    n.line.checked = gap.line;
-    if (gap.mm === null) { n.big.textContent = ''; n.say.textContent = 'Table gap: waiting for the arm.'; delete n.box.dataset.under; n.box.title = ''; return; }
+    n.box.setAttribute('aria-pressed', String(gap.on));
+    if (!gap.on) { n.big.textContent = ''; n.say.textContent = 'Table gap'; n.box.title = 'Measure from the gripper\'s lowest point down to the table, as the app believes both are: to compare with a ruler'; delete n.box.dataset.under; return; }
+    if (gap.mm === null) { n.big.textContent = ''; n.say.textContent = 'Table gap: waiting for the arm'; delete n.box.dataset.under; n.box.title = 'Close Table gap'; return; }
     var where = gap.table === 'calibrated' ? 'the table at z ' + gap.table_z.toFixed(3) + ', as the calibration measured it; to the model\'s table (z 0): ' + gap.model_mm + ' mm'
       : gap.table === 'model' ? "the model's table, z 0 (this camera's calibration has no table height)" : 'the bench, z 0';
     n.big.textContent = gap.mm + ' mm';
     n.say.textContent = gap.mm < 0 ? ': lowest point below the table' : ' from lowest point down to table';
-    n.box.title = 'Down to ' + where + '. Lowest point x ' + gap.lowest[0].toFixed(3) + ', y ' + gap.lowest[1].toFixed(3) + ', z ' + gap.lowest[2].toFixed(3) + ' m, from the joint states the view shows.';
+    n.box.title = 'Down to ' + where + '. Lowest point x ' + gap.lowest[0].toFixed(3) + ', y ' + gap.lowest[1].toFixed(3) + ', z ' + gap.lowest[2].toFixed(3) + ' m, from the joint states the view shows. Press to close.';
     if (gap.mm < 0) n.box.dataset.under = '1'; else delete n.box.dataset.under;
   }
-  function setLine(on) {
-    gap.line = !!on;
-    try { localStorage.setItem('tulip.gap.line', gap.line ? '1' : '0'); } catch (e) { /* the choice is only not remembered */ }
-    if (group) group.visible = gap.on && gap.line && gap.mm !== null;
-    note();
-  }
-  gap.setLine = setLine;
   function set(on) {
     gap.on = !!on; last = 0;
     try { localStorage.setItem('tulip.gap', gap.on ? '1' : '0'); } catch (e) { /* the choice is only not remembered */ }
-    $('gap-btn').setAttribute('aria-pressed', String(gap.on));
     if (group) group.visible = false;
     note();
   }
   gap.set = set;
-  $('gap-btn').addEventListener('click', function () { set(!gap.on); });
 
   var before = tulip.onWorld;
   tulip.onWorld = function (world) {
