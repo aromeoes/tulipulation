@@ -53,7 +53,16 @@ This README takes you from an OpenYAM on the desk to a working pick and place:
 Wiring from [Edge City's notes on the same unit](https://github.com/Edge-City/openyam-robot-arm). Motor LEDs:
 steady red = powered, torque off; steady green = enabled; flashing red = fault.
 
-Bring the bus up (after every replug or reboot):
+Bring the bus up. Linux lets only an administrator configure a network interface, and a replugged adapter comes back
+down with no bitrate, so either install the udev rule once (it brings the CANable up by itself whenever it is
+plugged in, and right now):
+
+```bash
+sudo cp tools/80-openyam-can.rules /etc/udev/rules.d/ && sudo udevadm control --reload \
+  && sudo udevadm trigger --action=add --subsystem-match=net --sysname-match='can*'
+```
+
+or do it by hand after every replug or reboot:
 
 ```bash
 sudo ip link set dev can0 down
