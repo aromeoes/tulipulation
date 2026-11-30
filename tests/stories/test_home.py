@@ -550,22 +550,25 @@ def test_close_project_is_in_the_top_bar_and_lands_on_the_home_without_a_countdo
         page.click("#hrun-open")
         page.wait_js("tulip.ready", 40, "the project")
         page.pump(0.5)
-        bar = page.js("(() => { const c = document.getElementById('setup-btn'), e = document.getElementById('stop'), s = document.getElementById('pset-btn'); const rc = c.getBoundingClientRect(), re = e.getBoundingClientRect(); return {text: c.textContent.trim(), title: c.title, visible: !!c.offsetParent && rc.width > 60, tab: c.tabIndex, disabled: c.disabled, gap: Math.round(re.left - rc.right), chip: s.textContent.trim(), chipTitle: s.title} })()")
-        assert bar["text"] == "Close project" and bar["visible"] and bar["tab"] == 0 and not bar["disabled"] and "back to the projects" in bar["title"], bar
-        assert bar["gap"] > 300, f"Close project is {bar['gap']} px from E-STOP"
-        assert bar["chip"].startswith("Project") and made[0]["name"] in bar["chip"] and bar["chipTitle"] == "Project settings", bar
+        # one element for the project and its task; Close project is not in the bar until it is pressed
+        bar = page.js("(() => { const c = document.getElementById('ptask-btn'), r = c.getBoundingClientRect(); return {text: c.textContent.trim(), visible: !!c.offsetParent, tab: c.tabIndex, disabled: c.disabled, title: c.title, closeInBar: !!document.getElementById('setup-btn'), psetInBar: !!document.getElementById('pset-btn'), h: Math.round(r.height)} })()")
+        assert bar["visible"] and bar["tab"] == 0 and not bar["disabled"] and not bar["closeInBar"] and not bar["psetInBar"], bar
+        assert bar["text"].startswith("Project" + made[0]["name"]) and "Task" in bar["text"] and "Close project" in bar["title"], bar
+        sizes = page.js("({stop: Math.round(document.getElementById('stop').getBoundingClientRect().height), panels: Math.round(document.getElementById('panels-btn').getBoundingClientRect().height)})")
+        assert sizes["stop"] == sizes["panels"], f"E-STOP and Panels differ in size: {sizes}"
         page.shot(SHOTS / "close-project-bar.png")
         # the band says the mode and has no mode buttons: the mode is chosen when a project is opened
-        assert page.js("[...document.querySelectorAll('#band .btn')].filter(b => !!b.offsetParent).map(b => b.textContent.trim())") == [], "the band offers a mode"
+        assert page.js("[...document.querySelectorAll('#band .btn')].filter(b => !!b.offsetParent).map(b => b.textContent.trim())") == ["Restart"], "the band offers a mode (only Restart: the same mode again)"
         assert page.js("document.getElementById('band-what').textContent") == "SIMULATION"
-        # by keyboard: Tab reaches it from the project's chip, Enter opens the question
-        page.js("document.getElementById('pset-btn').focus()")
-        for _ in range(4):
-            page.key("keyDown", "Tab")
-            page.key("keyUp", "Tab")
-            if page.js("document.activeElement.id") == "setup-btn":
-                break
-        assert page.js("document.activeElement.id") == "setup-btn", page.js("document.activeElement.id")
+        # by keyboard: Enter on the pill opens its menu (Project settings, the tasks, Close project); Enter on Close project asks
+        page.js("document.getElementById('ptask-btn').focus()")
+        page.key("keyDown", "Enter")
+        page.key("keyUp", "Enter")
+        page.wait_js("!!document.getElementById('setup-btn')", 5, "the project menu")
+        menu = page.js("[...document.querySelector('.menu').children].map(e => e.id || e.textContent.trim())")
+        assert menu[0] == made[0]["name"] and menu[1] == "pset-btn" and menu[-1] == "setup-btn" and "Task" in menu, menu
+        assert page.js("document.getElementById('setup-btn').textContent.trim()") == "Close project"
+        page.js("document.getElementById('setup-btn').focus()")
         page.key("keyDown", "Enter")
         page.key("keyUp", "Enter")
         page.wait_js("!document.getElementById('leave').hidden", 5, "the Leave dialog")
@@ -578,12 +581,12 @@ def test_close_project_is_in_the_top_bar_and_lands_on_the_home_without_a_countdo
         page.shot(SHOTS / "close-project.png")
         # the chip opens the settings, not the way out
         page.click("#leave-no")
-        page.click("#pset-btn")
+        conftest.top_menu(page, "pset-btn")
         page.wait_js("!document.getElementById('pset').hidden", 5, "the project's settings")
         page.click("#pset-no")
         # closing lands on the home; the project that winds down is not announced or counted down
         stand.acts(clear=True)
-        page.click("#setup-btn")
+        conftest.top_menu(page, "setup-btn")
         page.click("#leave-yes")
         page.wait_js("!document.getElementById('setup').hidden && document.getElementById('setup').dataset.view === 'list'", 10, "the home")
         page.pump(2.5)

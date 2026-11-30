@@ -534,6 +534,15 @@ def show_projects(page: Page) -> None:
     page.wait_js("!document.getElementById('pane-open').hidden", 10, "the list of projects")
 
 
+def top_menu(page: Page, item: str) -> None:
+    """An item of the menu the project pill opens (the project and its task are one element since 2026-11-30):
+    "pset-btn" (Project settings), "setup-btn" (Close project), or a task's name."""
+    if not page.js(f"!!document.getElementById({item!r})"):
+        page.click("#ptask-btn")
+        page.wait_js(f"!!document.getElementById({item!r})", 5, "the project menu")
+    page.click(f"#{item}")
+
+
 def open_project(page: Page, dimos: Dimos, project: dict, timeout: float = 300) -> None:
     """Open a project through the page (Open project -> its row) unless it is the one running."""
     page.wait_js("!!window.tulip", 30)
@@ -543,7 +552,7 @@ def open_project(page: Page, dimos: Dimos, project: dict, timeout: float = 300) 
     page.wait_js("!!window.tulip && tulip.booted && (tulip.ready || (!document.getElementById('setup').hidden && !tulip.launching))", 300)
     if page.js("tulip.ready && tulip.state().project") != project["id"]:
         if page.js("!!tulip.state().project"):
-            page.click("#setup-btn")
+            top_menu(page, "setup-btn")
             page.click("#leave-yes")
         page.wait_js("!document.getElementById('setup').hidden", 20)
         show_projects(page)

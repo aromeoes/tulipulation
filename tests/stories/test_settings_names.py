@@ -15,6 +15,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from conftest import top_menu
 from test_home import BENCH_MODULES, SHOTS as HOME_SHOTS, arrive, chrome, stand  # noqa: F401  (fixtures)
 
 REPO = Path(__file__).resolve().parents[2]
@@ -81,7 +82,7 @@ def test_the_settings_show_both_jobs_and_why_a_change_restarts(chrome, stand, mo
     try:
         page.click("#hrun-open")
         page.wait_js("tulip.ready", 40, "the project")
-        page.click("#pset-btn")
+        top_menu(page, "pset-btn")
         page.wait_js("!document.getElementById('pset').hidden", 5, "the settings")
         page.pump(0.3)
         shown = page.js("""(() => { const jobs = [...document.querySelectorAll('#pset-seeing .job')]; return {

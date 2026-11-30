@@ -10,7 +10,7 @@ import time
 
 import pytest
 
-from conftest import in_simulation, APP, OUT, SCREENS, api, call, open_project, point, story, wait_until
+from conftest import in_simulation, APP, OUT, SCREENS, api, call, open_project, point, story, wait_until, top_menu
 from test_slice3 import chat, keyring_key
 
 SHOTS = SCREENS / "seeing"
@@ -64,7 +64,7 @@ def test_P6_detector_is_a_project_setting(page, dimos):
     report["moondream"] = slow
     assert len(set(words) & set(slow["names"])) >= 3, slow
     # Project settings: the three detectors with what each is good for and what it costs; a change restarts the project
-    page.click("#pset-btn")
+    top_menu(page, "pset-btn")
     page.wait_js("!document.getElementById('pset').hidden", 10, "Project settings")
     now = page.js(DETECTORS.format(host="#pset-seeing"))
     assert [d["id"] for d in now] == [d["id"] for d in offered] and [d["id"] for d in now if d["on"]] == ["moondream"], now

@@ -297,7 +297,7 @@ def test_restart_starts_the_project_again_in_its_mode_and_the_real_arm_asks_agai
     arm it warns (the motors switch off and the arm drops) and then asks for the held confirmation, as opening does."""
     page = (REPO / "frontend" / "app.js").read_text()
     html = (REPO / "frontend" / "index.html").read_text()
-    assert '<button class="btn" id="restart" hidden' in html and html.index('id="restart"') < html.index('id="to-sim"')
+    assert '<button class="btn" id="restart" hidden' in html and 'id="to-sim"' not in html, "no Back to simulation (2026-11-30)"
     assert "$('restart').hidden = busy || !proj || !launched;" in page
     flow = page[page.index("if (then === 'restart' && proj) {"):]
     flow = flow[: flow.index("return;\n    }") + len("return;\n    }")]

@@ -6,7 +6,7 @@ objects kept moving (the topics have the same names) but the arm stood still (it
 
 from __future__ import annotations
 
-from conftest import APP, api, open_project, story_project
+from conftest import APP, api, open_project, story_project, top_menu
 from test_slice4 import ensure
 
 
@@ -56,7 +56,7 @@ def test_an_open_page_follows_the_running_project(page, browser, dimos):
         count = a.js("tulip.live.images[0]")
         a.wait_js(f"tulip.live.images[0] > {count} + 5 && Object.keys(tulip.live.joints).length > 0", 60, "page A's streams of the new run")
         # page B leaves the project: page A shows the project list
-        b.click("#setup-btn")
+        top_menu(b, "setup-btn")
         b.click("#leave-yes")
         # page A is looked at again: a page hidden for long has its timers slowed by the browser to one a minute
         # (Chrome's intensive throttling), and it needs two looks at the gateway to be sure the run is gone; in the

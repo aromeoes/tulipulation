@@ -11,7 +11,7 @@ import time
 
 import pytest
 
-from conftest import OUT, SCREENS, api, call, cut_wait, point, story_project, wait_until
+from conftest import OUT, SCREENS, api, call, cut_wait, point, story_project, wait_until, top_menu
 
 DIMOS_DIR = Path(call("GET", "gateways/dimos/info")["paths"]["dimosDir"])
 PY = DIMOS_DIR / ".venv/bin/python"
@@ -29,7 +29,7 @@ def set_task(page, name: str) -> None:
     """Choose a task in the top bar, adding it if the project does not have it."""
     if page.js("tulip.state().task") == name:
         return
-    page.click("#task-btn")
+    page.click("#ptask-btn")
     found = page.js(f"(() => {{ const b = [...document.querySelectorAll('.menu > button')].find(b => b.firstChild.textContent === {json.dumps(name)}); if (b) b.click(); return !!b }})()")
     if not found:
         page.type(".menu form input", name)
@@ -148,7 +148,7 @@ def test_E3_episodes_belong_to_project_and_task(clean, dimos):
     page = clean
     project = page.js("tulip.state().project")
     first = record(page, dimos, seconds=2)
-    point(page, "#task-btn", 2.5, "a second task")
+    point(page, "#ptask-btn", 2.5, "a second task")
     set_task(page, "Stack the block on the bin")
     second = record(page, dimos, name="Block run", seconds=2)
     assert first["task"] == "Put the block in the bin" and second["task"] == "Stack the block on the bin"

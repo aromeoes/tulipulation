@@ -9,14 +9,14 @@ import time
 
 import pytest
 
-from conftest import in_simulation, APP, OUT, SCREENS, api, call, cut_wait, open_project, point, rotation_between, scene_rect, story, unpoint, wait_until
+from conftest import in_simulation, APP, OUT, SCREENS, api, call, cut_wait, open_project, point, rotation_between, scene_rect, story, unpoint, wait_until, top_menu
 
 
 def leave_to_setup(page, dimos):
     page.goto(APP)
     page.wait_js("!!window.tulip && tulip.booted && (tulip.ready || (!document.getElementById('setup').hidden && !tulip.launching))", 300)
     if page.js("!!tulip.state().project"):
-        page.click("#setup-btn")
+        top_menu(page, "setup-btn")
         page.click("#leave-yes")
     page.wait_js("!document.getElementById('setup').hidden", 20)
 
@@ -115,7 +115,7 @@ def test_P1_P3_P2_P5_create_leave_reopen(page, dimos):
     page.shot(SCREENS / "agent-no-key.png")
     story()
     # something to restore: a second task and a saved pose
-    page.click("#task-btn")
+    page.click("#ptask-btn")
     page.type(".menu form input", "Stack them")
     page.js("document.querySelector('.menu form').requestSubmit()")
     page.type("#pose-name", "Parked")
@@ -125,7 +125,7 @@ def test_P1_P3_P2_P5_create_leave_reopen(page, dimos):
     run_id = dimos.active()["runId"]
     story("P3")
     page.pump(1.0)
-    page.click("#setup-btn")
+    top_menu(page, "setup-btn")
     page.pump(1.5)
     assert page.js("!document.getElementById('leave').hidden") and name in page.js("document.getElementById('leave-h').textContent")
     page.shot(SCREENS / "leave.png")
@@ -135,7 +135,7 @@ def test_P1_P3_P2_P5_create_leave_reopen(page, dimos):
     assert page.js("document.getElementById('leave').hidden && document.getElementById('setup').hidden && tulip.ready")
     assert dimos.active()["running"] and dimos.active()["runId"] == run_id
     # ... and Leave stops the blueprint and shows the projects
-    page.click("#setup-btn")
+    top_menu(page, "setup-btn")
     page.pump(1.0)
     page.click("#leave-yes")
     page.wait_js("!document.getElementById('setup').hidden", 10)
@@ -159,12 +159,12 @@ def test_P1_P3_P2_P5_create_leave_reopen(page, dimos):
     in_simulation(page)
     cut_wait(page, "tulip.ready", 400, "the project to reopen", lead=3.0)
     page.pump(3.0)
-    page.click("#task-btn")
+    page.click("#ptask-btn")
     page.pump(1.5)
-    page.click("#task-btn")
+    page.click("#ptask-btn")
     assert page.js("document.getElementById('setup-name').textContent") == name
     assert page.js("tulip.state().task") == "Stack them"
-    point(page, ["#setup-btn", "#task-btn"], 2.5, "back as it was")
+    point(page, "#ptask-btn", 2.5, "back as it was")
     point(page, "#pose-list", 2.2, "its saved pose too")
     assert page.js("[...document.querySelectorAll('#pose-list .prow2')].map(r => r.dataset.pose)") == ["Home", "Parked"]
     assert page.js("document.querySelectorAll('#dock .panel[data-id^=cam]').length") == 2
