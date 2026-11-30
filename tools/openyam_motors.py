@@ -49,9 +49,16 @@ def read(sock: socket.socket, motor: int, register: int, tries: int = 3, wait_s:
 
 
 def main(iface: str) -> int:
-    sock = socket.socket(socket.AF_CAN, socket.SOCK_RAW, socket.CAN_RAW)
-    sock.bind((iface,))
-    sock.settimeout(0.05)
+    try:
+        sock = socket.socket(socket.AF_CAN, socket.SOCK_RAW, socket.CAN_RAW)
+        sock.bind((iface,))
+        sock.settimeout(0.05)
+        sock.send(request(0x01, CTRL_MODE))   # the first request: says at once when the interface is down
+    except OSError as error:
+        print(f"{iface}: {error.strerror or error}. Bring it up at 1 Mbit/s first:\n"
+              f"  sudo ip link set dev {iface} down; sudo ip link set dev {iface} type can bitrate 1000000; "
+              f"sudo ip link set dev {iface} txqueuelen 1000; sudo ip link set dev {iface} up")
+        return 1
     silent = 0
     for motor, name in MOTORS.items():
         mode = read(sock, motor, CTRL_MODE)
