@@ -1,0 +1,84 @@
+# A push to the deploy branch puts that commit on the server behind https://tulipulation.dimensional.garden
+# (Hetzner) and has it rebuilt and restarted there. The app is down for about 2 minutes on every push.
+#
+# Which branch: the repository variable DEPLOY_BRANCH (Settings, Variables). Pushes to other branches skip the job.
+# Pause: `gh workflow disable deploy.yml`, or empty that variable.
+# One secret: DEPLOY_SSH_KEY, a key for the server's user "deploy", which can only receive git pushes and run
+# two fixed commands (status, redeploy). The commit goes there with `git push`; a hook on the server deploys
+# and reports back. Server side and operations: the owner's notes (dimensional-garden/hetzner/README.md).
+name: Deploy
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: vars.DEPLOY_BRANCH != '' && github.ref_name == vars.DEPLOY_BRANCH
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Push the commit to the server and wait for the deployment
+        env:
+          HOST: ${{ vars.DEPLOY_HOST }}
+          HOST_KEY: ${{ vars.DEPLOY_HOST_KEY }}
+          BRANCH: ${{ vars.DEPLOY_BRANCH }}
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy
+          printf '%s %s\n' "$HOST" "$HOST_KEY" > ~/.ssh/deploy_known_hosts
+          export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$HOME/.ssh/deploy_known_hosts -o ServerAliveInterval=30 -o ServerAliveCountMax=10"
+
+          # The server's copy follows GitHub, also after a rewritten history (hence --force, on that copy only).
+          SHA="$(git rev-parse HEAD)"
+          fail() {   # one line in the run's summary and as the error annotation: what happened
+            echo "::error::$1"
+            echo "Deploy of ${SHA:0:7} from $BRANCH failed: $1" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          }
+          verdict() {   # the server's last word, without git's "remote: " prefix
+            grep -o 'garden-deploy: .*' "$1" | tail -1 | sed 's/[[:space:]]*$//'
+          }
+          set +e
+          git push --force "ssh://deploy@$HOST/srv/git/tulipulation.git" "HEAD:refs/heads/$BRANCH" > push.log 2>&1
+          pushed=$?
+          set -e
+          cat push.log
+          if grep -q "garden-deploy: OK" push.log; then
+            echo "Deployed ${SHA:0:7} from $BRANCH." >> "$GITHUB_STEP_SUMMARY"
+          elif grep -q "garden-deploy: FAILED" push.log; then
+            fail "$(verdict push.log)"
+          elif [ "$pushed" != 0 ]; then
+            fail "The commit did not reach the server: $(grep -v '^remote:' push.log | tail -1)."
+          elif grep -q "Everything up-to-date" push.log; then
+            # The server already had this commit (a re-run). Deploy it if it is not what runs; else only check health.
+            set +e
+            eval "$GIT_SSH_COMMAND deploy@$HOST status $SHA" > status.log 2>&1
+            code=$?
+            if [ "$code" = 3 ]; then
+              cat status.log
+              eval "$GIT_SSH_COMMAND deploy@$HOST redeploy" > status.log 2>&1
+              code=$?
+            fi
+            set -e
+            cat status.log
+            [ "$code" = 0 ] || fail "$(verdict status.log || true) (exit $code)"
+            echo "The server runs ${SHA:0:7} from $BRANCH and the app is healthy." >> "$GITHUB_STEP_SUMMARY"
+          else
+            fail "The server took the commit but its deploy hook did not report back (the connection may have dropped during a long build). Check: hetzner/ssh.sh garden-hz 'garden-deploy status'"
+          fi
