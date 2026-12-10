@@ -338,6 +338,10 @@ def test_E7_recording_saves_all_available_data(clean, dimos):
     missing = published - set(counts) - unused - {"pointcloud", "imu", "odom", "depth_camera_info", "detections_2d", "detections_3d", "objects", "human_input", "answered_by"}   # answered_by: who answered a look, a label for the chat, not data of an episode
     # not recordable or not used: the agent's LangChain messages, the left controller, button edges, body tracking
     missing -= {"agent", "agent_idle", "left_controller_output", "left_gripper_command", "right_gripper_command", "right_controller_output", "button_pressed", "button_released", "body_tracking"}
+    # the coordinator and its connection module talk on two more streams, which say what the recorded ones say: the
+    # positions it sends the arm (coordinator_joint_command) and the arm's joint states (coordinator_joint_state)
+    missing -= {"arm_position_command", "joint_state"}
+    missing -= {"detections"}   # localize's boxes of a scan, for a viewer: as `objects`, not data of an episode
     # the JPEG copies of the pictures made for the page (preview.py): the pictures themselves are recorded, raw
     missing -= {name for name in published if name.endswith("_jpeg")}
     (OUT / "E7_not_recorded.json").write_text(json.dumps(sorted(published - set(counts))))
