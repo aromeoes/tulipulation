@@ -116,7 +116,7 @@ def localize_settings(perception: dict | None, real: bool = False) -> dict[str, 
     - `cluster_radius_m` 0.05: two things 5 cm apart are two things, as before.
     - `min_camera_range_m` 0.05: the wrist camera of a small arm looks at the table from 20 to 40 cm; localize's
       default (0.28) would drop what is nearer.
-    - `embed_hz` 2: the memory is at most half a second old when a scan reads it.
+    - `embed_hz` 2: a scan reads the pictures taken since it was asked, and the next one is at most half a second away.
     """
     from dimos.perception.localize.types import LocalizeParams
 

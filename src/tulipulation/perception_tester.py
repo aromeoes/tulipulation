@@ -267,6 +267,10 @@ class OneAtATime:
 #: How long each kind of asker waits for its answer, seconds. The agent's tools answer well before the MCP
 #: server's own limit (120 s), so the agent always gets words back, never silence.
 WAIT_S = {"detect": 60.0, "scan": 75.0, "describe": 90.0}
+#: how long a look waits for localize's memory while it starts (its models load once, at the start: 5 to 40 s here)
+READY_WAIT_S = 45.0
+#: how long a scan waits for a picture newer than its asking to reach localize's memory
+FRESH_WAIT_S = 3.0
 #: A job that has run this long is stuck: new asks are refused at once with the reason.
 STUCK_S = 150.0
 
@@ -299,8 +303,8 @@ class SceneRegistrationConfig(ManipulationLocalizeConfig):
     target_frame: str = "world"
     #: nothing whose centre is further than this from the frame's origin is an object, metres (0: no limit)
     max_distance: float = 0.8
-    #: how far back in the camera's memory a scan reads, seconds: the arm stands still when it scans, and what the
-    #: camera saw before that (on the way there, or before a thing was moved) is not asked for
+    #: how far back in the camera's memory a scan reads at most, seconds. A scan reads the pictures taken since it
+    #: was asked (`_fresh_window`); this is what it reads when no such picture reaches the memory in time
     scan_window_s: float = 2.0
 
 
@@ -529,13 +533,51 @@ class ObjectSceneRegistrationModule(ManipulationLocalize):
             logger.warning("Scanned objects not published", error=str(error))
         self._say_who()
 
+    def _stage_said(self) -> str:
+        """Where localize's start is, with the project's models by their names (DimOS names them as it was given them)."""
+        stage = str(self._stage)
+        both = f"{seeing.PROJECT_MODEL}, {seeing.PROJECT_MODEL}"
+        return stage.replace(both, f"{self._detector_backend}, {self._segmentation_backend}") if both in stage else stage
+
+    def _wait_ready(self, seconds: float = READY_WAIT_S) -> bool:
+        """A look that comes while the memory starts waits for it, as the first scan after a start always waited for
+        its models; it does not wait for models that failed to load, nor past `seconds`."""
+        end = time.monotonic() + seconds
+        while not self._ready.is_set() and time.monotonic() < end:
+            if self._stop.is_set() or str(self._stage).startswith("the models did not load"):
+                break
+            self._ready.wait(0.5)
+        return self._ready.is_set()
+
+    def _fresh_window(self) -> tuple[float, float]:
+        """The part of the camera's memory a scan reads, as localize's `start` and `duration`: the pictures taken
+        from the moment the scan was asked. Localize answers from its memory, where a thing moved a second ago is
+        still at its old place (seen 2026-12-10: a can moved 1 s before a scan was reported where it had stood). So a
+        scan waits for the memory's next picture (half a second apart, `embed_hz`) and reads from there. If none
+        comes in time it reads the last `scan_window_s` seconds."""
+        wide = float(self.config.scan_window_s)
+        newest = self._latest_color
+        asked = float(newest.ts) if newest is not None and newest.ts else None
+        if asked is None:
+            return -wide, wide
+        end = time.monotonic() + FRESH_WAIT_S
+        head = float(self.index.get_time_range()[1])
+        while head < asked and time.monotonic() < end and not self._stop.is_set():
+            time.sleep(0.05)
+            head = float(self.index.get_time_range()[1])
+        if head < asked:
+            return -wide, wide
+        back = min(wide, head - asked + 0.01)
+        return -back, back + 1.0
+
     def _look_now(self, words: list[str]) -> list[dict[str, Any]]:
         """One look for these words from where the arm is: the things found, each {"object_id", "name", ...}."""
         if self._remembers():
-            if not self._ready.is_set():
-                raise CameraBusy(f"The camera's memory is not ready yet ({self._stage}). Look again in a few seconds.")
+            if not self._wait_ready():
+                raise CameraBusy(f"The camera's memory is not ready yet ({self._stage_said()}). Look again in a few seconds.")
             asked = {word.lower() for word in words}
-            self._localize_now(words, -float(self.config.scan_window_s), float(self.config.scan_window_s), None)
+            start, duration = self._fresh_window()
+            self._localize_now(words, start, duration, None)
             return [thing for thing in self._found if thing["name"].lower() in asked]
         return self._picture_look(words)
 
@@ -711,7 +753,7 @@ class ObjectSceneRegistrationModule(ManipulationLocalize):
             "has_picture": self._frames() is not None, "color_only": bool(self.config.color_only), "knows_pose": bool(self.config.knows_pose), "idle_unload_s": self.config.idle_unload_s,
             "camera": self._turns.state(), "wait_s": dict(WAIT_S),
             # DimOS's localize under it: whether it remembers what the camera saw, and whether it can answer yet
-            "remembers": self._remembers(), "memory": "ready" if self._ready.is_set() else str(self._stage), "models_loaded": self._loaded.is_set(),
+            "remembers": self._remembers(), "memory": "ready" if self._ready.is_set() else self._stage_said(), "models_loaded": self._loaded.is_set(),
         }
 
     def _project(self) -> dict[str, Any]:
