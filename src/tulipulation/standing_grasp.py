@@ -38,7 +38,6 @@ from dimos.msgs.geometry_msgs.Vector3 import Vector3
 from dimos.msgs.manipulation_msgs.GraspCandidate import GraspCandidate
 from dimos.msgs.manipulation_msgs.GraspCandidateArray import GraspCandidateArray
 from dimos.msgs.sensor_msgs.PointCloud2 import PointCloud2
-from dimos.perception.experimental.object_scene_registration_spec import ObjectSceneRegistrationSpec
 from dimos.spec.utils import Spec
 from dimos.utils.logging_config import setup_logger
 
@@ -168,9 +167,15 @@ def back_off(pose: Pose, distance: float) -> Pose:
     return Pose(pose.position + pose.orientation.rotate_vector(Vector3(0.0, 0.0, -distance)), pose.orientation)
 
 
+class SceneCloudSpec(Spec, Protocol):
+    """Whoever holds the scene's points: DimOS's localize (the perception module, perception_tester.py)."""
+
+    def scene_cloud(self, start: float = -5.0, duration: float = 5.0) -> PointCloud2 | None: ...
+
+
 class StandingGrasp(HeuristicGraspModule):
     config: StandingGraspConfig
-    _scene: ObjectSceneRegistrationSpec
+    _scene: SceneCloudSpec
     _reach: ReachSpec | None = None
     _objects: SceneObjectsSpec | None = None
 
@@ -255,7 +260,7 @@ class StandingGrasp(HeuristicGraspModule):
         if self.config.support_z is not None:   # told: the table under a camera without depth
             surface = float(self.config.support_z)
         else:
-            scene = self._scene.get_full_scene_pointcloud()
+            scene = self._scene.scene_cloud()   # what the camera saw in the last seconds, merged (DimOS's localize)
             if scene is None or scene.frame_id != cloud.frame_id:
                 self._standing["why"] = "no scene points in the object's frame"
                 return None

@@ -59,6 +59,11 @@ something that is still to be placed: the thing falls where the arm is.
 
 
 TOOLS_NOTE = """
+- DimOS's general notes further up tell you to look with localize from two arm poses and to call add_surface before \
+a pick. Not on this bench: here one look answers, through scan_objects (or detect, where these notes say so), and \
+pick_object takes an object_id from that look. Never call localize, state, find_surface, add_surface, \
+clear_surface, ignore_object, hold_object, release_object, propose_grasps or list_grasp_generators unless the \
+person asks for one of them by name.
 - The person can stop the arm at any time with the E-STOP button. While it is on, moving and gripper tools fail \
 with errors such as "not accepted", "Failed to set gripper position" or an aborted trajectory. When a tool fails \
 like that, call no more tools: say in one sentence that the action was stopped, probably by E-STOP, how far it \

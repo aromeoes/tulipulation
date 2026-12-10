@@ -20,7 +20,7 @@
   }
   /* While the agent works: a bubble on its side where the answer will appear (T1 of chat-variations: three small
      squares that take turns, what it is doing, the running seconds), in Cobalt. Gone when the turn ends. */
-  var CAMERA_TOOLS = ['detect', 'describe_picture', 'scan_objects', 'seen_things', 'object_positions', 'scan_scene'];
+  var CAMERA_TOOLS = ['detect', 'describe_picture', 'scan_objects', 'localize', 'seen_things', 'object_positions', 'scan_scene'];
   function drawThinking() {
     var st = status, chat = $('chat'), row = chat.querySelector('.arow.thinking');
     if (!(st && st.working && st.doing) || chat.hidden) { if (row) row.remove(); return; }
