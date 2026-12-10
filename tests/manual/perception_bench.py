@@ -50,7 +50,7 @@ def relaunch(page) -> None:
 
 def scan(dimos) -> dict:
     t0 = time.time()
-    result = dimos.rpc("pickandplacemodule", "scan_objects", PROMPTS)
+    result = dimos.rpc("objectsceneregistrationmodule", "scan_objects", PROMPTS)
     took = time.time() - t0
     objects = result["metadata"]["objects"]
     centres = {d["object_id"]: d for d in dimos.rpc("manipulationmodule", "door_detections")}

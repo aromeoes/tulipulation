@@ -51,32 +51,37 @@ class Model:
 
     def query_detections(self, image, word: str, **_):
         self._enter(f"detect {word}")
-        return SimpleNamespace(detections=[SimpleNamespace(bbox=(10.0, 10.0, 60.0, 50.0), name=word, confidence=1.0, track_id=0, class_id=0)])
+        from dimos.perception.detection.type.detection2d.bbox import Detection2DBBox
+
+        return SimpleNamespace(detections=[Detection2DBBox(bbox=(10.0, 10.0, 60.0, 50.0), track_id=0, class_id=0, confidence=1.0, name=word, ts=image.ts, image=image)])
 
 
 def module(model: Model):
-    """The app's scene registration with stand-in models and one picture, without a DimOS run around it."""
+    """The app's scene registration with stand-in models and one picture, without a DimOS run around it: a camera
+    whose place in the world is not known (every look is of its newest picture), with Moondream as the project's
+    detector (localize_models.Moondream around the stand-in) and no masks."""
+    from dimos.msgs.sensor_msgs.CameraInfo import CameraInfo
+
+    from tulipulation import localize_models
+
     m = object.__new__(pt.SceneRegistration)
     m._init_tries()
-    m.config = SimpleNamespace(real=True, knows_pose=False, describe_with="local", idle_unload_s=90.0, keep_jobs=12)
-    m._processing_lock = threading.RLock()
-    m._detector, m._segmenter = model, None
-    m._detector_backend, m._segmentation_backend = "moondream", "edgetam"
-    m._detector_confidence, m._segmentation_confidence, m._prompt_mode = 0.6, 0.05, "lrpc"
-    m._detect_on_request, m._target_frame, m._text_prompts = True, "cam", []
-    m._camera_info = SimpleNamespace(K=[600.0, 0.0, 320.0, 0.0, 600.0, 240.0, 0.0, 0.0, 1.0])
+    m.config = pt.SceneRegistrationConfig.model_construct(
+        real=True, knows_pose=False, color_only=False, describe_with="local", idle_unload_s=90.0, keep_jobs=12,
+        detector_backend="moondream", segmentation_backend="edgetam", detector_confidence=0.6, segmentation_confidence=0.05,
+        prompt_mode="lrpc", target_frame="cam", max_distance=0.0, scan_window_s=2.0,
+    )
+    project = object.__new__(localize_models.Moondream)
+    project.model = model
+    # what DimOS's localize holds once its models are loaded: the detector and the masks ("none" here)
+    m._stop, m._ready, m._loaded, m._stage = threading.Event(), threading.Event(), threading.Event(), ""
+    m.detector = SimpleNamespace(detector=project, segmenter=None)
+    m._loaded.set()
+    m._camera_info = CameraInfo(K=[600.0, 0.0, 320.0, 0.0, 600.0, 240.0, 0.0, 0.0, 1.0], width=640, height=480, frame_id="cam")
     color = Image(data=np.zeros((480, 640, 3), np.uint8), format=ImageFormat.RGB, frame_id="cam", ts=time.time())
     depth = Image(data=np.full((480, 640), 0.5, np.float32), format=ImageFormat.DEPTH, frame_id="cam", ts=color.ts)
-    m._latest_aligned_frames = (color, depth)
-
-    def scan_objects(frames=None):   # DimOS's own pass: asks the detector for every prompt, under the module's lock as the stock code does
-        found = []
-        for word in m._text_prompts:
-            found += [SimpleNamespace(agent_encode=lambda w=word: {"name": w, "object_id": f"id-{w}"}) for _ in model.query_detections(color, word).detections]
-        return found
-
-    m._scan_scene_objects = scan_objects
-    m._camera.start()
+    m._latest_color, m._latest_depth, m._latest_aligned_frames = color, depth, (color, depth)
+    m._turns.start()
     return m
 
 
@@ -127,7 +132,7 @@ def test_detect_and_describe_picture_called_at_the_same_time_both_answer():
         assert model.most_inside == 1 and model.threads == {"camera-one-at-a-time"}, (model.most_inside, model.threads)
         assert sorted(model.calls) == ["detect power bank", "detect red box", "query", "query"]
     finally:
-        m._camera.stop()
+        m._turns.stop()
 
 
 def test_detect_twice_at_once_and_a_panel_try_while_the_agent_looks():
@@ -149,12 +154,13 @@ def test_detect_twice_at_once_and_a_panel_try_while_the_agent_looks():
         assert tried["found"][0]["in_camera"] == pytest.approx([-0.2379, -0.175, 0.5], abs=0.01)
         assert model.most_inside == 1 and model.threads == {"camera-one-at-a-time"}
         # the pick skills' scan goes through the same queue
-        m._stock_scan = lambda text: f"scanned {text}"
-        assert m.scan_scene(["mug"]) == "scanned ['mug']"
+        scanned = m.scan_scene(["mug"])
+        assert [thing["name"] for thing in scanned] == ["mug"] and scanned[0]["frame"] == "cam" and scanned[0]["position"][2] == pytest.approx(0.5, abs=0.01), scanned
+        assert m.get_detected_objects() == scanned
         status = m.tester_status()
         assert status["camera"] == {"doing": None, "for_s": 0.0, "waiting": []} and status["wait_s"]["detect"] < 120
     finally:
-        m._camera.stop()
+        m._turns.stop()
 
 
 def test_a_look_that_gets_no_answer_says_so_in_its_time_instead_of_hanging(monkeypatch):
@@ -167,7 +173,7 @@ def test_a_look_that_gets_no_answer_says_so_in_its_time_instead_of_hanging(monke
         model.hang.set()   # the model never comes back
         began = time.time()
         said = m.detect(["mug"])
-        assert 0.5 < time.time() - began < 2.0 and said == "No detection: The camera did not answer in 0.6 seconds (it is still on 'detect', for 1 s).".replace("for 1 s", f"for {m._camera.state()['for_s']:.0f} s") or said.startswith("No detection: The camera did not answer in 0.6 seconds"), said
+        assert 0.5 < time.time() - began < 2.0 and said == "No detection: The camera did not answer in 0.6 seconds (it is still on 'detect', for 1 s).".replace("for 1 s", f"for {m._turns.state()['for_s']:.0f} s") or said.startswith("No detection: The camera did not answer in 0.6 seconds"), said
         # whoever asks next is told at once what the camera is on; nobody waits forever
         began = time.time()
         described = m.describe_picture()
@@ -187,7 +193,7 @@ def test_a_look_that_gets_no_answer_says_so_in_its_time_instead_of_hanging(monke
         assert answered.unsigned(m.detect(["mug"]))[1].startswith("Detected 1"), "the camera did not recover"
     finally:
         model.hang.clear()
-        m._camera.stop()
+        m._turns.stop()
 
 
 def test_the_person_can_make_a_waiting_turn_stop():
@@ -210,4 +216,4 @@ def test_the_person_can_make_a_waiting_turn_stop():
         assert answered.unsigned(m.detect(["mug"]))[1].startswith("Detected 1"), "after a stop the next look works"
     finally:
         model.hang.clear()
-        m._camera.stop()
+        m._turns.stop()

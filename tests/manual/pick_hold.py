@@ -21,7 +21,7 @@ for attempt in range(int(sys.argv[1]) if len(sys.argv) > 1 else 2):
     time.sleep(1.0)
     dimos.rpc("manipulationskills", "go_home")
     time.sleep(2.5)
-    found = dimos.rpc("pickandplacemodule", "scan_objects", PROMPTS)["metadata"]["objects"] or dimos.rpc("pickandplacemodule", "scan_objects", PROMPTS)["metadata"]["objects"]
+    found = dimos.rpc("objectsceneregistrationmodule", "scan_objects", PROMPTS)["metadata"]["objects"] or dimos.rpc("objectsceneregistrationmodule", "scan_objects", PROMPTS)["metadata"]["objects"]
     cube = next(o for o in found if o["name"] == "blue cube")
     out: dict = {"try": attempt}
 

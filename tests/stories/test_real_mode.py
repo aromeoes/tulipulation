@@ -60,7 +60,10 @@ def test_a_real_launch_needs_this_launchs_own_confirmation():
     real = {j.name: j.velocity for j in arms.spec("b601", real=True).model.model.load().joints}
     simulated = {j.name: j.velocity for j in arms.spec("b601").model.model.load().joints}
     assert [real[f"arm/joint{i}"] for i in range(1, 7)] == [50.0, 50.0, 50.0, 200.0, 200.0, 200.0]
-    assert [simulated[f"arm/joint{i}"] for i in range(1, 7)] == [0.2, 0.2, 0.2, 0.8, 0.8, 0.8]
+    # DimOS's own override, 2.0 rad/s on every joint since #5555 (0.2 and 0.8 before it)
+    from dimos.robot.manipulators.seeed_b601_dm.config import B601_DM_VELOCITY_LIMITS
+
+    assert [simulated[f"arm/joint{i}"] for i in range(1, 7)] == [B601_DM_VELOCITY_LIMITS[f"joint{i}"] for i in range(1, 7)] == [2.0] * 6
 
 
 def test_S3_opening_asks_where_to_run_and_every_launch_shows_over_the_workbench(page, dimos):

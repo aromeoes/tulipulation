@@ -99,9 +99,10 @@ def test_a_try_runs_on_the_models_the_project_already_holds():
 
 
 def test_the_tries_are_part_of_scene_registration_and_leave_no_trace_in_it():
-    from dimos.perception.experimental.object_scene_registration import ObjectSceneRegistrationModule
+    # DimOS #5204 replaced its scene registration by localize: the app's module is DimOS's localize for manipulation
+    from dimos.manipulation.manipulation_localize import ManipulationLocalize
 
-    assert issubclass(pt.SceneRegistration, ObjectSceneRegistrationModule), "the tries run inside the module that holds the project's models"
+    assert issubclass(pt.SceneRegistration, ManipulationLocalize), "the tries run inside the module that holds the project's models"
     assert {"try_words", "describe", "tried", "tester_status", "describe_picture", "scan_scene", "get_detected_objects"} <= set(dir(pt.SceneRegistration))
     import inspect
 
@@ -109,7 +110,7 @@ def test_the_tries_are_part_of_scene_registration_and_leave_no_trace_in_it():
     body = source[source.index("class ObjectSceneRegistrationModule("):]
     # a try asks the detector and the segmenter and stops there: no object list, no published detections, no scan
     tries = "".join(inspect.getsource(getattr(pt.SceneRegistration, name)) for name in ("try_words", "_look", "_ask", "describe", "_describe", "_describe_openai", "_picture"))
-    for trace in ("_object_db", ".publish(", "_process_images(", "scan_scene(", "_scan_scene_objects(", "_stock_"):
+    for trace in ("self._objects", ".publish(", "_localize", "scan_scene(", "_look_now(", "_tell(", "self._found"):
         assert trace not in tries, f"a try touches {trace}"
     assert "with self._processing_lock:" in tries, "a try holds the module's lock around the models, as its own pass does"
     # when another model does not fit, the answer names what is in the way and the way on

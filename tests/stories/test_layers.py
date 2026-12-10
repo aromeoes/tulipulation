@@ -39,7 +39,7 @@ def scanned(page, dimos):
 
 def scan(dimos) -> list[dict]:
     for _ in range(3):   # the first scan after a start can come back empty
-        result = dimos.rpc("pickandplacemodule", "scan_objects", PROMPTS)
+        result = dimos.rpc("objectsceneregistrationmodule", "scan_objects", PROMPTS)
         if result["metadata"]["objects"]:
             return result["metadata"]["objects"]
         time.sleep(1.0)
@@ -121,7 +121,8 @@ def test_V5_grasp_proposals_before_the_arm_moves(scanned, dimos):
     page.wait_js(f"!!document.querySelector({json.dumps(row)})", 10, "the scanned objects in the menu")
     point(page, row, 2.0, "the cube")
     page.click(row)
-    page.wait_js("tulip.layers.asked && tulip.layers.report().grasps.length > 0", 20, "the proposals to be drawn")
+    # ten poses and their approaches through the planner's inverse kinematics: 8 s alone, 17 to 20 s with the page asking too
+    page.wait_js("tulip.layers.asked && tulip.layers.report().grasps.length > 0", 60, "the proposals to be drawn")
     provider = page.js("tulip.layers.asked.result")           # what the grasp provider returned to this request
     planner = dimos.rpc("manipulationmodule", "door_grasps")   # what the planner module was given to show
     drawn = page.js("tulip.layers.report().grasps")

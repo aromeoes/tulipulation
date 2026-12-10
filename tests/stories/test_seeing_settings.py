@@ -17,30 +17,36 @@ def server_lists() -> dict:
 
 
 def test_detectors_offered_are_the_ones_dimos_ships_and_the_default_is_dimos_own():
-    import dimos
-    from dimos.perception.experimental.object_scene_registration import ObjectSceneRegistrationConfig
+    import importlib.util
+    import inspect
 
-    from tulipulation import seeing
+    from dimos.manipulation.manipulation_localize import ManipulationLocalizeConfig
 
-    shipped = set(typing.get_args(ObjectSceneRegistrationConfig.model_fields["detector_backend"].annotation))
+    from tulipulation import localize_models, perception_tester as pt, seeing
+
     server = server_lists()
     offered = [d["id"] for d in server["DETECTORS"]]
-    assert set(offered) <= shipped and set(offered) == set(seeing.PRESETS), (offered, shipped)
+    assert set(offered) == set(seeing.PRESETS) == {"owlv2", "moondream", "yoloe"}, offered
+    # each is a model DimOS ships, made from DimOS's own class (localize_models): none is this app's
+    made = inspect.getsource(localize_models)
+    for module, name in (("dimos.perception.detection.detectors.owlv2", "Owlv2Detector"), ("dimos.models.vl.moondream", "MoondreamVlModel"), ("dimos.perception.detection.detectors.yoloe", "Yoloe2DDetector")):
+        assert f"from {module} import {name}" in made and importlib.util.find_spec(module) is not None, module
     for detector in server["DETECTORS"]:
         assert detector["what"] and detector["cost"] and "GB" in detector["cost"] and "s a look" in detector["cost"], detector
-    # the module's own default, and what DimOS's grasp blueprint sets when it is simulated
-    assert ObjectSceneRegistrationConfig.model_fields["detector_backend"].default == "yoloe"
-    grasp = (Path(dimos.__file__).parent / "robot" / "manipulators" / "xarm" / "blueprints" / "grasp.py").read_text()
-    simulated = grasp[grasp.index("def _scene_registration()") :]
-    simulated = simulated[simulated.index("if SIMULATED:") : simulated.index("return ObjectSceneRegistrationModule.blueprint(", simulated.index("if SIMULATED:") + 60)]
-    own = {key: re.search(rf'{key}=("?)([\w.]+)\1', simulated).group(2) for key in ("detector_backend", "segmentation_backend", "detector_confidence", "segmentation_confidence")}
-    default = seeing.PRESETS[seeing.DEFAULT_DETECTOR]
-    assert server["DEFAULT_DETECTOR"] == seeing.DEFAULT_DETECTOR == own["detector_backend"] == "owlv2"
+    # the detector of DimOS's localize (which holds the models since DimOS #5204) is the app's default
+    assert ManipulationLocalizeConfig.model_fields["detector"].default == "owlv2"
+    assert server["DEFAULT_DETECTOR"] == seeing.DEFAULT_DETECTOR == "owlv2"
     assert [d["id"] for d in server["DETECTORS"] if d.get("default")] == ["owlv2"]
-    assert default["segmentation_backend"] == own["segmentation_backend"] and default["detector_confidence"] == float(own["detector_confidence"]) and default["segmentation_confidence"] == float(own["segmentation_confidence"])
-    # every preset is a setting the module takes
-    for preset in seeing.PRESETS.values():
-        ObjectSceneRegistrationConfig(**preset)
+    # its settings are the ones DimOS's simulated grasp blueprint had before localize, as measured on this bench
+    assert seeing.PRESETS[seeing.DEFAULT_DETECTOR] == {"detector_backend": "owlv2", "segmentation_backend": "yolo", "detector_confidence": 0.07, "segmentation_confidence": 0.05}
+    # every preset is a setting the module takes, with what DimOS's localize is given for it: the project's models
+    # under the project's name, and one threshold (the detector's) for a box to count
+    for name in seeing.PRESETS:
+        settings = {**seeing.module_settings({"detector": name}), **seeing.localize_settings({"detector": name})}
+        config = pt.SceneRegistrationConfig(**settings)
+        assert config.detector == config.segmenter == seeing.PROJECT_MODEL and config.embedder == "siglip"
+        floor = settings.get("detector_confidence") or seeing.DEFAULT_CONFIDENCE[name]
+        assert config.params.candidate_floor == config.params.accept_score == floor and config.params.min_views == 1
     # no list of things is written in the server or in the module: it is the project's data and the scene's
     assert "DEFAULT_PROMPTS" not in server and not hasattr(seeing, "DEFAULT_PROMPTS")
 

@@ -21,8 +21,8 @@ def scan_twice(dimos, prompts) -> dict:
     """Scans by DimOS's skill: one to load what was not loaded yet, then three timed ones (the quickest counts)."""
     dimos.rpc("manipulationskills", "go_home")
     time.sleep(3.0)
-    dimos.rpc("pickandplacemodule", "scan_objects", prompts)
-    timed = [dimos.rpc("pickandplacemodule", "scan_objects", prompts) for _ in range(3)]
+    dimos.rpc("objectsceneregistrationmodule", "scan_objects", prompts)
+    timed = [dimos.rpc("objectsceneregistrationmodule", "scan_objects", prompts) for _ in range(3)]
     return {"ms": round(min(t["duration_ms"] for t in timed)), "all_ms": [round(t["duration_ms"]) for t in timed], "names": [o["name"] for o in timed[-1]["metadata"]["objects"]]}
 
 

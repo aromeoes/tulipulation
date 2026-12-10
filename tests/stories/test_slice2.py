@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import math
 from pathlib import Path
+import os
 import shutil
 import subprocess
 import time
@@ -206,7 +207,7 @@ def test_E4_saved_the_way_dimos_saves(clean, dimos, tmp_path):
     # DimOS's imitation tools read it as a collection with one saved episode
     collection = tmp_path / "collection"
     collection.mkdir()
-    session = Path(json.loads((Path.home() / ".local/state/tulipulation/active-project.json").read_text())["session_dir"])
+    session = Path(json.loads((Path(os.environ.get("TULIPULATION_STATE") or Path.home() / ".local/state/tulipulation") / "active-project.json").read_text())["session_dir"])
     schema = json.loads((session / "schema.json").read_text())
     schema["payload"] = "recording.db"
     (collection / "schema.json").write_text(json.dumps(schema))

@@ -44,7 +44,7 @@ def put_down(dimos) -> dict:
 
 def scan_for(dimos, word: str) -> dict:
     for _ in range(3):   # the first scan after a start can come back empty
-        objects = dimos.rpc("pickandplacemodule", "scan_objects", PROMPTS)["metadata"]["objects"]
+        objects = dimos.rpc("objectsceneregistrationmodule", "scan_objects", PROMPTS)["metadata"]["objects"]
         found = [o for o in objects if word in o.get("name", "")]
         if found:
             return found[0]
@@ -75,7 +75,11 @@ def test_a_can_beyond_the_top_down_reach_is_picked_from_the_side(bench, dimos):
 
 def test_a_can_out_of_all_reach_gets_no_grasp_and_nothing_moves(bench, dimos):
     can = dimos.bodies()["can_small"]
-    dimos.rpc("mujocosimmodule", "move_body", "can_small", [0.72, -0.03, can[2]])
+    # 0.78 m from the base, at the edge of what the camera sees from Home. This check had the can straight ahead at
+    # 0.72 m, the farthest the camera sees there. On DimOS main of 2026-12-03 the planner reaches it from the side
+    # (measured 2026-12-10 in simulation: the low and side grasps reach to 0.77 m, joint 2 then 0.1 rad from its
+    # stop, and the pick there completes). Why it did not on the DimOS before was not found.
+    dimos.rpc("mujocosimmodule", "move_body", "can_small", [0.70, -0.34, can[2]])
     time.sleep(1.0)
     target = scan_for(dimos, "can")
     before = dimos.rpc("manipulationmodule", "door_status")["joints"]["position"]
