@@ -123,7 +123,7 @@ def main() -> int:
         if real:
             print(f"refused: the running project is connected to a real arm ({real[0]}).")
             return 3
-        config = json.loads(args[0]) if args else {"global": {"viewer": "none", "simulation": "mujoco"}}
+        config = json.loads(args[0]) if args else {"global": {"viewer": "none", "simulation": "mujoco", "zenoh_connect": ""}}   # zenoh_connect: the run stays on the private bus (server/api.py PRIVATE_BUS)
         call("POST", "apps/tulipulation/api/run", {"launched_by": TOKEN})   # the run that starts now is this shell's
         print(json.dumps(call("POST", "apps/@launcher/launch", {"blueprint": "tulipulation.project", "config": config}))[:400])
         return 0 if wait_running() else 1

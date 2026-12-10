@@ -22,6 +22,12 @@ BLUEPRINT = "tulipulation.project"
 #: The zenoh domain of every simulated run: its streams live under dimos-domains/<this>/,
 #: apart from the un-domained streams a real stack on the same machine would use.
 SIM_DOMAIN = "tulipulation-sim"
+#: A run stays on this app's private zenoh bus (desktop/zenoh_hub.py): it dials nothing. DimOS's gateway (API 9) gives
+#: every launch Desktop's own endpoint (config.yaml `zenoh.connect`, env ZENOH_CONNECT), which here is the hub's
+#: outside port: the run's processes then sit on both sides of the hub. Every message arrives twice (measured
+#: 2026-12-10: the coordinator's 100 Hz joint states at 200 Hz, twice the pictures in a recording), and its
+#: processes are linked to Desktop's side of the hub, where the hub is there to let no RPC through. The empty flag overrides it.
+PRIVATE_BUS = {"zenoh_connect": ""}
 
 
 class ApiError(Exception):
@@ -561,7 +567,7 @@ def activate(project_id: str, body: dict) -> dict:
         "domain": SIM_DOMAIN,
         "config": {
             # a real launch does not carry DimOS's simulation flag; its streams stay in the same domain, where the page listens
-            "global": {"viewer": "none", "zenoh_domain": SIM_DOMAIN} if real is not None else {"viewer": "none", "simulation": "mujoco", "zenoh_domain": SIM_DOMAIN},
+            "global": {**PRIVATE_BUS, "viewer": "none", "zenoh_domain": SIM_DOMAIN} if real is not None else {**PRIVATE_BUS, "viewer": "none", "simulation": "mujoco", "zenoh_domain": SIM_DOMAIN},
             "modules": {},
         },
         "project": public(project),
