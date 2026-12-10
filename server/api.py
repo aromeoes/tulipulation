@@ -73,7 +73,7 @@ ARMS = [
      # the B601's first three joints turn at 0.2 rad/s at most: a slower jog stays on its axis (docs/build-notes.md)
      "jog": {"lin": 0.025, "ang": 0.3}},
     {"id": "xarm7", "name": "UFACTORY xArm7", "model": "xarm7", "sim": True, "mount_z": 0.0,
-     "tcp": {"link": "link_tcp", "xyz": [0.0, 0.0, 0.0], "rpy": [0.0, 0.0, 0.0]}, "gripper_joint": "arm/gripper", "gripper_asset": "drive_joint", "dof": 7, "jog": {"lin": 0.06, "ang": 0.5}},
+     "tcp": {"link": "link_tcp", "xyz": [0.0, 0.0, 0.0], "rpy": [0.0, 0.0, 0.0]}, "gripper_joint": "arm/drive_joint", "gripper_asset": "drive_joint", "dof": 7, "jog": {"lin": 0.06, "ang": 0.5}},
     {"id": "openyam", "name": "OpenYAM", "model": "openyam", "sim": True, "real": True, "mount_z": 0.0764,
      "tcp": {"link": "tcp", "xyz": [0.0, 0.0, 0.0], "rpy": [0.0, 0.0, 0.0]}, "gripper_joint": "arm/joint7", "dof": 6, "jog": {"lin": 0.05, "ang": 0.5},
      # DimOS's OpenYAM (real and mock connections) reports joint7 open at the lower end of its range (the gripper task's
@@ -175,7 +175,7 @@ DEFAULT_DETECTOR = "owlv2"
 DETECTORS = [
     {
         "id": "owlv2", "name": "OWLv2", "default": True,
-        "what": "DimOS's own setting for a simulated bench. Quick. It takes some things for others: from the xArm7 it misses one of the bench's three things.",
+        "what": "DimOS's own detector. Quick. It takes some things for others: from the xArm7 it misses one of the bench's three things.",
         "cost": "0.6 GB to download · 0.8 s a look · 3.1 GB of GPU memory",
     },
     {
@@ -185,7 +185,7 @@ DETECTORS = [
     },
     {
         "id": "yoloe", "name": "YOLO-E",
-        "what": "The model the scene module starts with when nothing is set. Quickest and smallest. On this bench it found only the block.",
+        "what": "Quickest and smallest. On this bench it found only the block.",
         "cost": "0.07 GB to download · 0.1 s a look · 1.0 GB of GPU memory",
     },
 ]
@@ -913,7 +913,9 @@ def start_export(project_id: str, body: dict) -> dict:
     return job
 
 
-HEADSET_PORT = 8453
+#: The WebXR teleop page of the run (generator.HEADSET_PORT reads the same variable: a second Desktop on one machine
+#: gives its projects another port).
+HEADSET_PORT = int(os.environ.get("TULIPULATION_HEADSET_PORT") or 8453)
 
 
 def host_names() -> dict:
