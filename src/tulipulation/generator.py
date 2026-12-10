@@ -12,25 +12,25 @@ import os
 from pathlib import Path
 from typing import Any
 
-from dimos.control.components import HardwareComponent, HardwareType
 from dimos.control.coordinator import TaskConfig
 from dimos.control.tasks.operator_hold_task.operator_hold_task import operator_hold_task
 from dimos.control.tasks.trajectory_task.trajectory_task import joint_trajectory_task
 from dimos.core.coordination.blueprints import Blueprint, autoconnect
 from dimos.manipulation.manipulation_skills import ManipulationSkills
-from dimos.robot.manipulators.common.coordinators import ArmTwistCoordinator
 from dimos.robot.manipulators.common.topics import EEF_TWIST_TASK_NAME
-from tulipulation import arms, bench, mounts, seeing
+from tulipulation import arms, bench, bench_arm, mounts, seeing
 from tulipulation.bench_sim import BenchSim
 from tulipulation.primer import Primer
 from tulipulation.planner import PlannerDoor
 
 #: What a project turns on unless it says otherwise.
 DEFAULT_FEATURES = {"perception": True, "recorder": True, "agent": True}
-#: DimOS's default MCP port (9990) may belong to another DimOS on this machine.
-MCP_PORT = 9995
-#: The WebXR teleop page (DimOS's default 8443 is taken on this machine).
-HEADSET_PORT = 8453
+#: DimOS's default MCP port (9990) may belong to another DimOS on this machine. A second Desktop on the same machine
+#: gives its projects another one (TULIPULATION_MCP_PORT in its environment): two runs cannot share a port.
+MCP_PORT = int(os.environ.get("TULIPULATION_MCP_PORT") or 9995)
+#: The WebXR teleop page (DimOS's default 8443 is taken on this machine). TULIPULATION_HEADSET_PORT, as above; the
+#: app's server reads the same variable to tell the page (server/api.py).
+HEADSET_PORT = int(os.environ.get("TULIPULATION_HEADSET_PORT") or 8453)
 
 
 #: A launch on real hardware is honoured only this long after the page's confirmation wrote it (the server stamps
@@ -74,15 +74,16 @@ def real_request(project: dict[str, Any]) -> dict[str, Any] | None:
     return asked
 
 
-def _scene_registration(perception: dict[str, Any], real: bool, knows_pose: bool, **settings: Any) -> Any:
-    """DimOS's scene registration with the Perception panel's tries in it (perception_tester.py): the same module the
-    pick skills use, and the same class name, so a try runs on the models the project already has in memory and the
-    agent's tools reach it (the MCP server calls a skill by its class's name)."""
+def _scene_registration(perception: dict[str, Any], real: bool, knows_pose: bool, target_frame: str, **settings: Any) -> Any:
+    """DimOS's localize for manipulation with this app's scans and the Perception panel's tries in it
+    (perception_tester.py): the module DimOS's pick skills read the scene from, so a try runs on the models the
+    project already has in memory. `target_frame`: the world when the camera's place is known, else the camera's own."""
     from tulipulation.perception_tester import SceneRegistration
 
     return SceneRegistration.blueprint(
         real=real, knows_pose=knows_pose, describe_with=str(perception.get("describe_with") or "auto"),
-        **seeing.module_settings(perception, real=real), **settings,
+        target_frame=target_frame, world_frame=target_frame,
+        **seeing.module_settings(perception, real=real), **seeing.localize_settings(perception, real=real), **settings,
     )
 
 
@@ -176,6 +177,8 @@ def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
     `asked["connection"] == "mock"` composes DimOS's MockJointConnection instead (what DimOS's own blueprints do
     under --simulation): it opens no bus, and is how this variant is checked without an arm.
     """
+    from dimos.control.connection.connection_module import ConnectionConfig
+    from dimos.control.contract.keys import Interface
     from dimos.robot.manipulators.damiao.damiao_blueprint import DamiaoTwistCoordinator, mock_initial_positions
 
     arm_id = project.get("arm") or "b601"
@@ -215,7 +218,10 @@ def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
 
         from tulipulation.headset import real_teleop_coordinator
 
-        stock = openyam_quest_tasks()[0]
+        # On the arm, as DimOS's teleop_webxr_openyam: the task hands the controller's pose to the connection
+        # (`ee_pose_command`, below), whose policy moves the arm to it, and holds the joints meanwhile. A mock
+        # connection takes joint positions only: there the task solves the joints itself (DimOS's openyam_webxr_ik).
+        stock = openyam_quest_tasks(direct_pose=asked["connection"] != "mock")[0]
         # with the planner's model: the folded arm rests on its stops a little past zero (joint 2 read -0.0097 on 2026-11-30)
         # and DimOS's stock model allows 0.001 there, so every grip was refused ("Measured joint feedback exceeds Pink
         # limit tolerance"); the planner's model allows 0.015 at joints 2 and 3 (arms.REAL_OPENYAM_STOP_TOLERANCE)
@@ -227,9 +233,20 @@ def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
             (ArmTeleopModule, "right_controller_output", "right_cartesian_command"),
             (ArmTeleopModule, "right_gripper_command", "gripper_command"),   # the trigger: the same stream as the keyboard's [ and ]
         ]
+    if arm_id == "openyam":
+        from dimos.robot.manipulators.openyam.config import OPENYAM as robot
+    else:
+        from dimos.robot.manipulators.seeed_b601_dm.config import B601_DM as robot
+    # The coordinator's declaration of the robot named "arm" (as DimOS's arm_declaration): every joint of the arm
+    # driven by position, with this app's model of it (arms.py: the `tcp` frame the jog moves, and for the B601-DM the
+    # manufacturer's velocity limits), its joints under the model's names ("arm/joint1"). The connection below keeps
+    # DimOS's own model and declaration (its defaults), as it has run on the arm so far.
+    declaration = ConnectionConfig(
+        source=arms.ROBOT, model=arm.model.model, joint_commands={name: (Interface.POSITION,) for name in [*arm.arm_joints, arm.gripper_joint]}
+    )
     coordinator = coordinator_class.blueprint(
         instance_name="ControlCoordinator",
-        model=arm.model.model,
+        connections=[declaration],
         tasks=tasks,
         zero_stiffness_joints=[],
     )
@@ -238,20 +255,19 @@ def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
     if asked["connection"] == "mock":
         from dimos.control.connection.mock_joint_connection import MockJointConnection
 
-        if arm_id == "openyam":
-            from dimos.robot.manipulators.openyam.config import OPENYAM as robot
-        else:
-            from dimos.robot.manipulators.seeed_b601_dm.config import B601_DM as robot
-
         connection_class: Any = MockJointConnection
-        connection = MockJointConnection.blueprint(source="arm", model=robot.model, initial_positions=mock_initial_positions(robot))
+        connection = MockJointConnection.blueprint(source=arms.ROBOT, model=robot.model, initial_positions=mock_initial_positions(robot))
     elif arm_id == "openyam":
         # DimOS's connection for the OpenYAM: its Damiao motors on one SocketCAN interface (already up at 1 Mbit/s;
         # the server checks that before it writes the launch), gravity compensated as DimOS's robot data says
         from dimos.robot.manipulators.openyam.connection import OpenYamConnection
 
         connection_class = OpenYamConnection
-        connection = OpenYamConnection.blueprint(source="arm", can_port=str(asked["can_port"]))
+        # DimOS's defaults: the arm follows its commands through DimOS's learned policy (`use_rl_policy`), which takes
+        # the coordinator's joint positions as its goal, and the headset's poses directly
+        connection = OpenYamConnection.blueprint(source=arms.ROBOT, can_port=str(asked["can_port"]))
+        if wants_headset:
+            headset_remaps.append((OpenYamConnection, "ee_pose_command", "ee_pose_command"))
         # What each motor reports (state, temperatures, torque), heard on the same interface: it only listens, and
         # sends nothing (motor_health.py). DimOS's connection does not give these out. The motors are DimOS's robot data.
         from dimos.robot.manipulators.openyam.config import OPENYAM
@@ -389,10 +405,7 @@ def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
                 _scene_registration(
                     seen_with, real=True, knows_pose=True,
                     target_frame="world",
-                    distance_threshold=0.05,
-                    detect_on_request=True,
                     max_distance=float(seen_with.get("max_distance") or 0.8),
-                    min_detections_for_permanent=1,
                 ),
             ]
             if table_depth:   # the registration reads the undistorted picture and the table's depth
@@ -401,8 +414,6 @@ def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
                 more_remaps += [(SceneRegistration, "color_image", "table_color_image"), (SceneRegistration, "camera_info", "table_camera_info"),
                                 (SceneRegistration, "depth_image", "table_depth_image")]
         elif features["perception"]:
-            from dimos.perception.experimental.object_scene_registration import ObjectSceneRegistrationModule
-
             from tulipulation.scene_facts import PictureFacts
 
             seen_with = project.get("perception") or {}
@@ -414,10 +425,7 @@ def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
                     seen_with, real=True, knows_pose=False,
                     color_only=camera_kind == "uvc",
                     target_frame=f"{name}_color_optical_frame" if camera_kind == "oak" else f"{WEBCAM_FRAME_PREFIX}/camera_optical",
-                    distance_threshold=0.05,
-                    detect_on_request=True,
                     max_distance=1.5,
-                    min_detections_for_permanent=1,
                 ),
             ]
     features = {**DEFAULT_FEATURES, **(project.get("features") or {})}
@@ -467,7 +475,7 @@ def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
         *headset_remaps,
         *more_remaps,
     ]
-    return autoconnect(*parts).remappings(remappings).global_config(n_workers=6)
+    return autoconnect(*parts).remappings(remappings).global_config(n_workers=6).solidify()
 
 
 def build(project: dict[str, Any]) -> Blueprint:
@@ -501,45 +509,40 @@ def build(project: dict[str, Any]) -> Blueprint:
         # The e-stop latch the DimOS demos use: set_estop + this task's acknowledge.
         operator_hold_task(),
     ]
-    hardware = HardwareComponent(
-        hardware_id="arm",
-        hardware_type=HardwareType.MANIPULATOR,
-        joints=[*arm.arm_joints, arm.gripper_joint],
-        adapter_type="sim_mujoco",  # attaches to the MujocoSimModule below: no real device
-    )
-    remappings: list[tuple[Any, str, str]] = []
-    coordinator = ArmTwistCoordinator
+    # The simulated arm's connection (bench_arm.py): it attaches to the MujocoSimModule below, no real device.
+    declaration = bench_arm.declaration(arm)
+    remappings: list[tuple[Any, str, str]] = bench_arm.ports(bench_arm.BenchArm)
+    coordinator: Any = bench_arm.BenchTwistCoordinator
     headset: list[Blueprint] = []
     if features.get("headset"):
         # Headset teleop as DimOS's teleop-webxr-* blueprints do it: ArmTeleopModule serves the WebXR page
         # (https, HEADSET_PORT, /teleop) and publishes the right controller's pose; the coordinator's teleop_ik
         # task follows it while the grip is held (it preempts the keyboard jog and planned moves). The trigger
         # drives the same gripper stream the keyboard uses; the buttons go to the episode monitor (B, Y).
-        from dimos.robot.manipulators.common.blueprints import teleop_ik_task
         from dimos.teleop.webxr.extensions import ArmTeleopModule
         from tulipulation.headset import BenchTeleopCoordinator
 
         coordinator = BenchTeleopCoordinator
         tasks.insert(
             0,
-            teleop_ik_task(
-                hardware,
-                robot_model=arm.model,
-                bindings=[{"hand": "right", "target_frame": arm.tip_frame}],
+            TaskConfig(
                 name="teleop_arm",
+                type="teleop_ik",
                 joint_names=arm.arm_joints,
                 priority=30,
+                params={"robot_model": arm.model, "bindings": [{"hand": "right", "target_frame": arm.tip_frame}]},
             ),
         )
         headset = [ArmTeleopModule.blueprint(server_port=HEADSET_PORT)]
-        remappings = [
+        remappings += [
             (ArmTeleopModule, "right_controller_output", "right_cartesian_command"),
             (ArmTeleopModule, "right_gripper_command", "gripper_command"),
         ]
     parts: list[Blueprint] = [
         coordinator.blueprint(
-            instance_name="ControlCoordinator", hardware=[hardware], tasks=tasks
+            instance_name="ControlCoordinator", connections=[declaration], tasks=tasks
         ),
+        bench_arm.connection(arm, declaration),
         *headset,
         # DimOS's MuJoCo module, publishing every camera of the project (see bench_sim.py).
         BenchSim.blueprint(
@@ -614,9 +617,6 @@ def build(project: dict[str, Any]) -> Blueprint:
     if sees:
         from tulipulation.standing_grasp import StandingGrasp
         from dimos.manipulation.pick_and_place_module import PickAndPlaceModule
-        from dimos.perception.experimental.object_scene_registration import (
-            ObjectSceneRegistrationModule,
-        )
 
         from tulipulation.grasp_preview import GraspPreview
         from tulipulation.scene_facts import SceneFacts
@@ -631,29 +631,22 @@ def build(project: dict[str, Any]) -> Blueprint:
             StandingGrasp.blueprint(instance_name="HeuristicGraspModule", project_api=_project_api(project), **arm.grasp_aim),
             # grasps taught from the arm's pose: the agent's teach_grasp and grasp_report (taught_grasp.py)
             _taught_grasps(project),
-            # DimOS's scene registration, with the project's detector (seeing.py: the default is DimOS's own
-            # setting for a simulated grasp bench, dimos/robot/manipulators/xarm/blueprints/grasp.py).
+            # DimOS's localize, with the project's detector (seeing.py: the default is what DimOS's own simulated
+            # grasp bench ran).
             _scene_registration(
                 seen_with, real=False, knows_pose=True,
                 target_frame="world",
-                distance_threshold=0.05,
-                detect_on_request=True,
-                # DimOS's own filter: nothing whose centre is further than this from the arm's base is an object.
+                # Nothing whose centre is further than this from the arm's base is an object.
                 # At confidence 0.07 the detector sometimes boxes the whole picture as "cube" (a "cube" 2.7 m wide,
                 # centred 0.9 m away under the table), and the agent then sees two cubes and asks which one.
                 max_distance=float(seen_with.get("max_distance") or 0.8),
-                min_detections_for_permanent=1,
             ),
         ]
     elif picture:
         # A camera whose place on the arm is not known (not calibrated, and the mount is not taken for it): the same
-        # stock module with the same detector, in the camera's own frame, which needs no transform. Its own skill
+        # module with the same detector, in the camera's own frame, which needs no transform. Its own skill
         # `detect` then names what is in the picture. Without a place in the world there is nothing to pick by, so
         # the pick skills, the grasp provider and the positions skill stay out.
-        from dimos.perception.experimental.object_scene_registration import (
-            ObjectSceneRegistrationModule,
-        )
-
         from tulipulation.scene_facts import PictureFacts
 
         # what the look found, counted by name, without what is not a thing on the table (scene_facts.py)
@@ -662,10 +655,7 @@ def build(project: dict[str, Any]) -> Blueprint:
             _scene_registration(
                 seen_with, real=False, knows_pose=False,
                 target_frame=f"{bench.CAMERA_NAMES[0]}_color_optical_frame",
-                distance_threshold=0.05,
-                detect_on_request=True,
                 max_distance=1.5,   # from the camera here: the bench is within a metre of it
-                min_detections_for_permanent=1,
             )
         )
     if features["agent"] and os.environ.get("OPENAI_API_KEY"):
@@ -714,7 +704,4 @@ def build(project: dict[str, Any]) -> Blueprint:
             ),
             *parts,
         ]
-    blueprint = autoconnect(*parts)
-    if remappings:
-        blueprint = blueprint.remappings(remappings)
-    return blueprint.global_config(n_workers=6)
+    return autoconnect(*parts).remappings(remappings).global_config(n_workers=6).solidify()

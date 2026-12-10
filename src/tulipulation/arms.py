@@ -10,6 +10,9 @@ from dataclasses import dataclass, field, replace
 import math
 from typing import Any
 
+#: The robot's name in front of every joint ("arm/joint1") and of the coordinator's ports for it.
+ROBOT = "arm"
+
 #: id -> what the app shows. `sim` says the arm runs on the bench in simulation.
 CATALOG = {
     "b601": {"name": "Seeed B601-DM", "robot_type": "seeed_b601_dm"},
@@ -44,6 +47,14 @@ class ArmSpec:
     #: The planner's model when it must differ from `model` (which the coordinator and the jog use): the real OpenYAM's
     #: tolerates the arm resting on its stops (`_openyam`). None: `model`.
     planner_model: Any = None
+    #: The gripper joint as the simulated bench's scene has it (scene/arms/<arm>.xml): its range, which is the range
+    #: the coordinator reports the gripper in and takes it in, and whether the scene's joint runs the other way to the
+    #: model's (bench_arm.py; tests/stories/test_bench_arm.py holds the range to the scene, the live gripper checks the way).
+    scene_gripper_range: tuple[float, float] = (0.0, 0.0)
+    scene_gripper_mirrored: bool = False
+    #: The model the simulated coordinator declares the gripper's range on, when `model`'s own already has that
+    #: joint's limits replaced for the planner (a model takes one replacement per joint). None: `model`'s.
+    scene_model: Any = None
 
 
 def _b601(real: bool = False) -> ArmSpec:
@@ -88,6 +99,8 @@ def _b601(real: bool = False) -> ArmSpec:
         # seeed-arm-web's measurements of the B601 gripper along the approach.
         grasp_aim={"pad_behind_tcp": 0.03, "fingertip_reach": 0.0, "palm_behind_tcp": 0.064},
         robot_type="seeed_b601_dm",
+        scene_gripper_range=(0.0, 0.0285),
+        scene_gripper_mirrored=True,
         real_open_cap=1.0,  # 2026-11-26: the owner wants the limit in DimOS's adapter, not in Tulipulation (no cap here)
     )
 
@@ -124,33 +137,30 @@ def _b601_vendor_velocity_limits(home_joints: list[float]):
 
 
 def _xarm7() -> ArmSpec:
-    from dimos.control.coordinator import TaskConfig
     from dimos.msgs.geometry_msgs.PoseStamped import PoseStamped
-    from dimos.robot.manipulators.xarm.config import (
-        XARM_HEURISTIC_AIM,
-        make_xarm7_sim_hardware,
-        make_xarm7_sim_robot_config,
-    )
+    from dimos.robot.manipulators.xarm.blueprints.basic import xarm_gripper_task
+    from dimos.robot.manipulators.xarm.config import XARM_HEURISTIC_AIM, make_xarm7_sim_robot_config
 
     # The hand 45 cm above the table at x 0.15, camera straight down: objects, bin and tag in one picture
     # (DimOS's own xArm scan pose is over x 0.42 and its gripper hides what is nearer than x 0.36).
     view = [0.0, -0.8866, 0.0, 1.162, 0.0, 2.047, 0.0]
-    model = make_xarm7_sim_robot_config(base_pose=PoseStamped(frame_id="world"), tf_extra_links=[])
+    # Joints named under the robot "arm" ("arm/joint1" ... "arm/drive_joint"), as DimOS's own xArm blueprints name
+    # them: its coordinator drives every arm through a connection module, and the declared model names the joints.
+    model = make_xarm7_sim_robot_config(base_pose=PoseStamped(frame_id="world"), tf_extra_links=[], robot=ROBOT)
     model = model.model_copy(update={"home_joints": view})
-    stock = make_xarm7_sim_hardware(home_joints=view)
+    gripper = xarm_gripper_task()   # DimOS's: arm/drive_joint, open at its lower end (0 rad)
     return ArmSpec(
         arm="xarm7",
         model=model,
-        arm_joints=list(stock.joints[:7]),
-        gripper_joint=stock.joints[7],
-        gripper_task=TaskConfig(
-            name="arm_gripper", type="gripper", joint_names=[stock.joints[7]], priority=20
-        ),
+        arm_joints=list(model.joint_names),
+        gripper_joint=gripper.joint_names[0],
+        gripper_task=gripper,
         tip_frame="link_tcp",
         ready_joints=view,
         view_joints=view,
         grasp_aim=dict(XARM_HEURISTIC_AIM),
         robot_type="xarm7",
+        scene_gripper_range=(0.0, 0.85),
     )
 
 
@@ -197,9 +207,12 @@ def _openyam(real: bool = False) -> ArmSpec:
     # The model's tip (arm_tcp) has X along the approach; grasping wants Z along it and the jaws closing
     # along Y: a quarter turn about Y, then half a turn about the approach so a top-down grasp keeps the
     # wrist roll inside its limits.
+    def with_tip(base: Any) -> Any:
+        return base.with_fixed_frame("tcp", "arm_tcp", rpy=(math.pi, -math.pi / 2, 0.0))
+
     model = vendor.model_copy(
         update={
-            "model": robot_model.with_fixed_frame("tcp", "arm_tcp", rpy=(math.pi, -math.pi / 2, 0.0)),
+            "model": with_tip(robot_model),
             "planning_groups": [replace(group, tip_link="tcp") for group in vendor.planning_groups],
             "base_pose": PoseStamped(frame_id="world", position=Vector3(z=bench.MOUNT_Z["openyam"])),
             "collision_exclusion_pairs": list(OPENYAM_HAND_EXCLUSIONS),
@@ -238,6 +251,10 @@ def _openyam(real: bool = False) -> ArmSpec:
         view_joints=view,
         grasp_aim=dict(OPENYAM_AIM),
         robot_type="openyam",
+        scene_gripper_range=(0.01081, 0.0594641),
+        scene_gripper_mirrored=True,
+        # the simulated planner's joint7 runs from 0 (above); the coordinator's keeps the scene's own range
+        scene_model=None if real else with_tip(vendor.model),
     )
 
 
