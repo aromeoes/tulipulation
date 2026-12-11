@@ -51,6 +51,39 @@ def test_detectors_offered_are_the_ones_dimos_ships_and_the_default_is_dimos_own
     assert "DEFAULT_PROMPTS" not in server and not hasattr(seeing, "DEFAULT_PROMPTS")
 
 
+def test_a_thing_on_the_tables_depth_is_not_taken_for_the_table():
+    """2026-12-11, the owner on the real OpenYAM: pick and place found nothing (six scans, "Detected 0 object(s)"),
+    though the detector boxed the deodorant in the same picture. The fisheye's depth is the table's (table_depth.py),
+    one plane under every pixel, so a thing's points lie on the plane localize fits as the support, and its
+    surface-patch test dropped every one. Run through localize's own gate: dropped without `flat_depth`, kept with it."""
+    from types import SimpleNamespace
+
+    import numpy as np
+
+    from dimos.msgs.geometry_msgs.Transform import Transform
+    from dimos.perception.localize.localize import _lift
+    from dimos.perception.localize.support_plane import SupportPlane
+
+    from tulipulation import seeing
+
+    mid = 0.045  # the depth's plane: the table top plus half a typical thing
+    xs, ys = np.meshgrid(np.linspace(0.30, 0.36, 12), np.linspace(-0.04, 0.04, 12))
+    on_plane = np.column_stack([xs.ravel(), ys.ravel(), np.full(xs.size, mid)])
+    thing = SimpleNamespace(pointcloud=SimpleNamespace(pointcloud=SimpleNamespace(points=on_plane)))
+    rig = SimpleNamespace(world_to_optical=lambda ts, frame: Transform(), lift=lambda detections, transform: [thing])
+    picture = SimpleNamespace(ts=0.0, image=SimpleNamespace(frame_id="wrist/camera_optical"))
+    support = SupportPlane((0.0, 0.0, 1.0, -mid))  # what localize fits on that depth: the same plane
+
+    def kept(flat_depth: bool) -> int:
+        params = seeing.localize_settings({"detector": "owlv2"}, real=True, flat_depth=flat_depth)["params"]
+        return len(_lift(picture, rig, params, support))
+
+    assert kept(False) == 0, "the gate this works around is still in localize"
+    assert kept(True) == 1
+    # a camera with depth of its own keeps localize's test: a patch of the table is not a thing
+    assert seeing.localize_settings({"detector": "owlv2"}, real=True)["params"].surface_patch_max_rise_m == 0.003
+
+
 def test_the_list_of_things_to_look_for_is_cleaned_and_reaches_the_agent():
     from tulipulation import arms, prompts, seeing
 

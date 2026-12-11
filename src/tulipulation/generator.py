@@ -74,16 +74,17 @@ def real_request(project: dict[str, Any]) -> dict[str, Any] | None:
     return asked
 
 
-def _scene_registration(perception: dict[str, Any], real: bool, knows_pose: bool, target_frame: str, **settings: Any) -> Any:
+def _scene_registration(perception: dict[str, Any], real: bool, knows_pose: bool, target_frame: str, flat_depth: bool = False, **settings: Any) -> Any:
     """DimOS's localize for manipulation with this app's scans and the Perception panel's tries in it
     (perception_tester.py): the module DimOS's pick skills read the scene from, so a try runs on the models the
-    project already has in memory. `target_frame`: the world when the camera's place is known, else the camera's own."""
+    project already has in memory. `target_frame`: the world when the camera's place is known, else the camera's own.
+    `flat_depth`: its depth is the table's (table_depth.py), see seeing.localize_settings."""
     from tulipulation.perception_tester import SceneRegistration
 
     return SceneRegistration.blueprint(
         real=real, knows_pose=knows_pose, describe_with=str(perception.get("describe_with") or "auto"),
         target_frame=target_frame, world_frame=target_frame,
-        **seeing.module_settings(perception, real=real), **seeing.localize_settings(perception, real=real), **settings,
+        **seeing.module_settings(perception, real=real), **seeing.localize_settings(perception, real=real, flat_depth=flat_depth), **settings,
     )
 
 
@@ -404,7 +405,7 @@ def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
                 _taught_grasps(project),
                 _scene_registration(
                     seen_with, real=True, knows_pose=True,
-                    target_frame="world",
+                    target_frame="world", flat_depth=table_depth,
                     max_distance=float(seen_with.get("max_distance") or 0.8),
                 ),
             ]

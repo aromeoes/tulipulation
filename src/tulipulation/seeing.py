@@ -101,9 +101,11 @@ REAL_DEFAULT = {"detector_backend": "moondream", "segmentation_backend": "edgeta
 PROJECT_MODEL = "tulipulation-project"
 #: A detector's threshold when the project sets none. Moondream gives no score: every box it returns counts.
 DEFAULT_CONFIDENCE = {"owlv2": 0.1, "yoloe": 0.25, "moondream": 0.25}
+#: A rise no cloud stays under: localize's surface-patch test never drops a thing (`localize_settings`, `flat_depth`).
+NO_SURFACE_TEST = -1.0
 
 
-def localize_settings(perception: dict | None, real: bool = False) -> dict[str, Any]:
+def localize_settings(perception: dict | None, real: bool = False, flat_depth: bool = False) -> dict[str, Any]:
     """DimOS's localize settings for a project (perception_tester.SceneRegistration.blueprint): its models and its
     thresholds.
 
@@ -117,6 +119,10 @@ def localize_settings(perception: dict | None, real: bool = False) -> dict[str, 
     - `min_camera_range_m` 0.05: the wrist camera of a small arm looks at the table from 20 to 40 cm; localize's
       default (0.28) would drop what is nearer.
     - `embed_hz` 2: a scan reads the pictures taken since it was asked, and the next one is at most half a second away.
+    - `flat_depth`: the camera's depth is the table's (table_depth.py), one plane under every pixel. Localize drops a
+      thing whose points lie within 3 mm of the plane it fits as the support (a patch of the table, not an object),
+      and on that depth every thing does: the real OpenYAM's scans found nothing (2026-12-11). With it the test is
+      off (`surface_patch_max_rise_m` below any height); the base's own patch is already cut out of the depth.
     """
     from dimos.perception.localize.types import LocalizeParams
 
@@ -124,7 +130,8 @@ def localize_settings(perception: dict | None, real: bool = False) -> dict[str, 
     floor = float(settings.get("detector_confidence") or DEFAULT_CONFIDENCE.get(settings["detector_backend"], 0.25))
     return {
         "embedder": "siglip", "detector": PROJECT_MODEL, "segmenter": PROJECT_MODEL,
-        "params": LocalizeParams(candidate_floor=floor, accept_score=floor, min_views=1, cluster_radius_m=0.05, min_camera_range_m=0.05, embed_hz=2.0),
+        "params": LocalizeParams(candidate_floor=floor, accept_score=floor, min_views=1, cluster_radius_m=0.05, min_camera_range_m=0.05, embed_hz=2.0,
+                                 **({"surface_patch_max_rise_m": NO_SURFACE_TEST} if flat_depth else {})),
     }
 
 

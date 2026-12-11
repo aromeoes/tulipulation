@@ -120,6 +120,10 @@ def test_a_calibrated_usb_camera_gets_depth_from_the_table_and_dimos_pick_skills
     assert {"TableDepth", "PickAndPlaceModule", "ObjectSceneRegistrationModule", "HeuristicGraspModule"} & set(entries) >= {"TableDepth", "PickAndPlaceModule", "ObjectSceneRegistrationModule"}, sorted(entries)
     registration = entries["ObjectSceneRegistrationModule"].kwargs
     assert registration["knows_pose"] is True and registration.get("color_only", False) is False and registration["target_frame"] == "world"
+    # its depth is one plane under every pixel: localize's surface-patch test would take every thing for the table
+    from tulipulation import seeing
+
+    assert registration["params"].surface_patch_max_rise_m == seeing.NO_SURFACE_TEST
     remapped = {port: topic for (_, port), topic in built.remapping_map.items()}
     assert remapped.get("depth_image") == "table_depth_image" and remapped.get("color_image") == "table_color_image" and remapped.get("camera_info") == "table_camera_info"
     assert "MarkerDetectionStreamModule" not in entries, "no tags without their size"
