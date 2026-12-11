@@ -13,7 +13,7 @@ Setting it up, the real OpenYAM, calibration and pick and place: `README.md`.
 
 | Check | Command |
 |---|---|
-| Offline (no Desktop needed for most) | `$H/dimos/.venv/bin/python -m pytest tests/stories -q -p no:cacheprovider`, from `tests/stories`, with `PYTHONPATH=<repo>/src` |
+| Offline (no Desktop needed for most) | `<DimOS checkout>/.venv/bin/python -m pytest tests/stories -q -p no:cacheprovider`, from `tests/stories`, with `PYTHONPATH=<repo>/src` (the checkout is `dimos.dir` in the Desktop home's `config.yaml`) |
 | Live, in a browser | the story checks drive headless Chromium (`tests/stories/browser.py`) against the running app |
 
 Rules:

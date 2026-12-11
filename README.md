@@ -24,7 +24,7 @@ This README takes you from an OpenYAM on the desk to a working pick and place:
 | The arm's motors | Damiao; joints 1-3 DM4340 (ids `0x01`-`0x03`), joints 4-6 DM4310 (`0x04`-`0x06`), gripper DM4310 (`0x08`); each answers on id + `0x10` |
 | Bus check (read-only) | `python3 tools/openyam_motors.py can0` |
 | Calibration board | chessboard, **9 x 6 inner corners** (10 x 7 squares), **24 mm** squares, lying flat on the table |
-| Tested with | DimOS tag `desktop-gateway-v8.5.1`, DimOS Desktop 0.2.279, Linux, NVIDIA GPU with 8 GB |
+| Tested with | DimOS main of 2026-12-03 (`c1ff37f820`, gateway API 9.4.0) with the OpenYAM pull requests #5598, #5644 and #5619 and one fix on top (see [the DimOS it runs on](#the-dimos-it-runs-on)), DimOS Desktop 0.2.279, Linux, NVIDIA GPU with 8 GB. **On that DimOS: simulation and DimOS's mock connection only so far; the real arm has not run on it yet.** Everything this file says was measured on the real arm was measured on DimOS tag `desktop-gateway-v8.5.1`, which this version of the app no longer runs on |
 
 ## 1. What you need
 
@@ -94,11 +94,13 @@ git clone https://github.com/aromeoes/tulipulation ~/tulipulation
 mkdir -p $H/desktop/bin $H/apps $H/recordings
 cp /path/to/dimos-desktop $H/desktop/bin/dimos-desktop   # the DimOS Desktop binary
 
-# DimOS for it, at the tag this app is tested with
+# DimOS for it: the public commit the app is ported to. The checks ran on that commit plus three open OpenYAM pull
+# requests and one fix (see "The DimOS it runs on" below), not on this commit alone
 git clone https://github.com/dimensionalOS/dimos $H/dimos
-cd $H/dimos && git checkout desktop-gateway-v8.5.1
-uv sync --extra manipulation --extra mapping --extra apriltag --extra cuda --extra learning --no-default-groups
-uv pip install --python .venv/bin/python -e ~/tulipulation     # the blueprint package (tulipulation.project)
+cd $H/dimos && git checkout c1ff37f820
+# the yolo extra is DimOS's Ultralytics models (the default masks in simulation, and the YOLO-E detector)
+uv sync --extra manipulation --extra mapping --extra apriltag --extra cuda --extra learning --extra yolo --no-default-groups
+uv pip install --python .venv/bin/python -e "$HOME/tulipulation[real]"   # the blueprint package (tulipulation.project); [real]: the OAK camera's driver
 
 # the app inside the Desktop home, served from this checkout
 ln -sfn ~/tulipulation $H/apps/tulipulation
@@ -135,6 +137,16 @@ cd ~/tulipulation && desktop/run.sh start
 `curl -s http://127.0.0.1:5575/apps/tulipulation/api/projects` answers `{"projects": [...]}`. Open the page. If the
 bus hub started before Desktop had written its namespace (first start only), `desktop/run.sh stop` and `start` once
 more. Simulation only, no hardware: the Docker image is another way in (`docs/docker.md`).
+
+### The DimOS it runs on
+
+| | |
+|---|---|
+| Base | DimOS `main` at `c1ff37f820` (2026-12-03). The app needs at least this: the arm behind a connection module in simulation too (DimOS #5542), and perception on DimOS's localize (#5204) |
+| What the checks ran on, and what the real OpenYAM is to run on | the branch `tulip/dimos-cckfix` (`6f492a3bb7`): that `main` plus the open pull requests #5598, #5644 and #5619 (the Anvil OpenYAM's model and its learned controller) and one fix on top (the arm keeps still when the headset's grip is let go). The branch is local to that machine until those are merged |
+| What was run on it | every simulated arm, the mock connection, the headset's page and a stand-in controller, calibration, perception and pick and place in simulation, the agent, recordings, replay and the LeRobot export, through the page (2026-12-10). **Not yet: the real arm, the real cameras, a headset.** `docs/real-hardware.md` says what changes for them |
+| A home with its DimOS elsewhere | `desktop/run.sh` reads `dimos.dir` from the home's `config.yaml`: the checkout need not be `$H/dimos` |
+| A second Desktop on the same machine | its own ports in `config.yaml`, and before `desktop/run.sh start`: `TULIP_DESKTOP_HOME`, `TULIP_HUB_PORT`, `TULIP_SCOUT_ADDR` (its own zenoh hub and scouting group), `TULIPULATION_STATE` (the open project's file), `TULIPULATION_MCP_PORT` and `TULIPULATION_HEADSET_PORT` (a run listens on 9995 and 8453 otherwise, and two runs cannot share them) |
 
 ## 4. Make an OpenYAM project
 
@@ -269,6 +281,7 @@ An agent can do everything but the Person steps from a shell. Module ids are the
 | Plan to a tip pose (world frame, metres; top-down is orientation `[1, 0, 0, 0]`) | `door_plan_pose` `[{"position": [x, y, z], "orientation": [qx, qy, qz, qw]}, "joint"]` |
 | Is a pose reachable (nothing moves) | `door_evaluate_pose` `[{"position": [...], "orientation": [...]}, seed_joints]` → `feasible` |
 | Try words on the live picture | `objectsceneregistrationmodule` `try_words` `[["black box"]]` → `{"job": n}`, then `tried` `[n]` → `found` with `position` |
+| Scan for things (a calibrated camera with depth) | `objectsceneregistrationmodule` `scan_objects` `[["black box"]]` → ids; `get_detected_objects` → their positions; `pickandplacemodule` `pick_object` `[id]`, `place_at` `[x, y, z]` |
 | Table depth status | `tabledepth` `table_depth_status` |
 | Motors (temperatures, state) | `motorhealth` `motor_health` |
 | Talk to the agent | `agentchat` `say` `["Pick up the black box."]`, then `chat_since` `[n]` |
@@ -287,7 +300,7 @@ except with the read-only check. Before stopping a real run, send the arm Home.
 | `src/tulipulation/` | the DimOS package: bench scene, arms, blueprint generator (`tulipulation.project`), table depth, hand-eye calibration, grasps, motor health |
 | `desktop/` | start / stop the app's own Desktop and its zenoh hub |
 | `tools/` | shell helpers: `openyam_motors.py` (read-only bus check), `gw.py` (gateways) |
-| `tests/stories/` | the checks (`$H/dimos/.venv/bin/python -m pytest tests/stories -q -p no:cacheprovider`) |
+| `tests/stories/` | the checks (`<DimOS checkout>/.venv/bin/python -m pytest tests/stories -q -p no:cacheprovider`, the checkout being `dimos.dir` of the home) |
 | `docs/real-hardware.md` | the real arm in depth: what runs, each moment, what was measured |
 | `docs/build-notes.md` | how it is put together, decisions, problems found in DimOS and Desktop |
 | `docs/stories-status.md` | which user stories pass, with evidence |
