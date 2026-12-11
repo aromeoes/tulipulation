@@ -35,8 +35,8 @@ class Owlv2:
     """DimOS's OWLv2 detector with one name a box, as its own `query_detections` answers.
 
     Asked for the scores of every word (`query_score_rows`, what localize calls), OWLv2 gives each box a score for
-    each word, and localize keeps a box under every word that reaches the threshold: a brown box that scores 0.3
-    as "brown box" and 0.09 as "blue cube" comes back as both. A look through `query_detections` names each box by
+    each word, and localize keeps a box under every word that reaches the threshold: a thing that scores 0.3
+    under its own word and 0.09 under another comes back as both. A look through `query_detections` names each box by
     its best word only, which is what this app's scans have always shown. Here the rows keep the best word of each
     box, so both ways of asking say the same."""
 
