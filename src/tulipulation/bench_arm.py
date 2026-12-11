@@ -32,6 +32,10 @@ from dimos.simulation.engines.mujoco_arm_connection import MujocoArmConnection, 
 from tulipulation.arms import ROBOT
 
 
+#: How far past the scene's gripper range the coordinator's declared range goes, metres or radians (`declaration`).
+GRIPPER_SLACK = 1e-6
+
+
 class _Mirrored:
     """The simulator's shared memory with the gripper mirrored in its joint range, both ways."""
 
@@ -74,7 +78,10 @@ def declaration(arm: Any) -> ConnectionConfig:
     gripper's range as the scene has it, and every joint driven by position."""
     low, high = arm.scene_gripper_range
     base = arm.scene_model if arm.scene_model is not None else arm.model.model
-    model = base.with_joint_position_limits(arm.gripper_joint.split("/")[-1], lower=low, upper=high)
+    # a hair wider than the scene's range: the simulator reports a gripper resting on its stop a little past it
+    # (4.7e-12 m and 1.2e-10 m seen on 2026-12-10), the gripper task holds what was measured, and the coordinator
+    # refuses a whole command (the arm's joints with it) for one value past a declared limit
+    model = base.with_joint_position_limits(arm.gripper_joint.split("/")[-1], lower=low - GRIPPER_SLACK, upper=high + GRIPPER_SLACK)
     return ConnectionConfig(
         source=ROBOT, model=model, joint_commands={name: (Interface.POSITION,) for name in [*arm.arm_joints, arm.gripper_joint]}
     )

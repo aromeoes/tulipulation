@@ -45,7 +45,10 @@ def test_the_declared_model_has_the_scenes_gripper_range(arm):
     from dimos.control.contract.limits import limits
 
     allowed = limits(declared)[f"{spec.gripper_joint}/{Interface.POSITION}"]
-    assert (allowed.lo, allowed.hi) == pytest.approx(spec.scene_gripper_range)
+    # the scene's range and a hair more (bench_arm.GRIPPER_SLACK): a gripper measured on its stop is still inside
+    low, high = spec.scene_gripper_range
+    assert (allowed.lo, allowed.hi) == pytest.approx((low - bench_arm.GRIPPER_SLACK, high + bench_arm.GRIPPER_SLACK), abs=1e-12)
+    assert allowed.lo < low and allowed.hi > high and bench_arm.GRIPPER_SLACK <= 1e-5
 
 
 def test_a_mirrored_gripper_reads_back_what_was_written():
