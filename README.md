@@ -199,7 +199,7 @@ hand and its lens ([anvil-hw](https://github.com/anvil-robotics/anvil-hw): `open
 needs:
 
 1. Camera panel → **Calibrate** → "Choose your calibration method" → **Anvil's OpenYAM kit default calibration**
-   (a drawing of where the camera sits on the gripper: 7.1 cm behind the fingertips, 7.4 cm off the gripper's axis,
+   (a drawing of where the camera sits on the gripper: 7.1 cm behind the grasp point between the fingers (about 2 cm in from their ends), 7.4 cm off the gripper's axis,
    tilted 47.3 degrees).
 2. **Use the kit's calibration** → **Use it**. The step closes and a notice says it is saved.
 3. Send the arm **Home**, then **Restart** (or Close project and open it again on Real hardware): it applies from the
