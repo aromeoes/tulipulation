@@ -407,6 +407,14 @@ button.chip:hover{color:var(--ink);border-color:var(--faint)}
 .calib-rough-row{display:flex;gap:10px;align-items:center;margin-top:6px}
 .calib-rough-row:has(> [hidden] + [hidden]){display:none}
 .calib-rough-say{flex:1;font-size:12px;color:var(--muted)}
+.calib-choice{display:grid;gap:10px;margin:10px 0}
+.calib-option{display:grid;gap:8px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
+.calib-option h3{margin:0;font-size:13.5px;color:var(--ink)}
+.calib-option-say{margin:0;font-size:12.5px;line-height:1.45;color:var(--muted)}
+.calib-option-row{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;font-size:12.5px}
+.calib-option-row label{display:inline-flex;gap:6px;align-items:center}
+.calib-option-row input{width:4.5em}
+.calib-option .btn{justify-self:start}
 .calib-lens{display:grid;gap:8px;margin:4px 0 10px}
 .calib-lens-say{margin:0;font-size:12.5px;line-height:1.45;color:var(--ink)}
 .calib-lens-pic{display:block;width:100%;max-height:30vh;aspect-ratio:16/9;object-fit:contain;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
@@ -1078,6 +1086,23 @@ details.adv .in{display:flex;flex-direction:column;gap:14px;padding-top:12px}
       <header><h2 id="calib-h">Calibrate the camera</h2></header>
       <div class="body">
         <span id="calib-say"></span>
+        <section id="calib-choice" class="calib-choice" hidden aria-label="How to place the camera">
+          <div class="calib-option">
+            <h3 id="calib-kit-h">Use the kit's calibration</h3>
+            <p class="calib-option-say" id="calib-kit-say"></p>
+            <div class="calib-option-row">
+              <label>Lens <select id="calib-kit-lens" aria-label="The camera's lens"></select></label>
+              <label>Table height <input id="calib-kit-table" type="text" inputmode="decimal" aria-label="Table height in centimetres"> cm</label>
+            </div>
+            <small class="calib-how">The lens is the camera module's: the fisheye gives a round picture with black corners. The table height is where the table top is for the arm: 0 when the arm stands on the table; raise it if the fingertips touch the table when picking.</small>
+            <button class="btn pri" id="calib-kit-use" type="button">Use the kit's calibration</button>
+          </div>
+          <div class="calib-option">
+            <h3>Calibrate with a chessboard</h3>
+            <p class="calib-option-say">Measures this camera on this arm: a printed chessboard flat on the table, and the arm looks at it from about twenty views. For a camera that was moved, swapped or refocused, or to check the kit's numbers.</p>
+            <button class="btn" id="calib-board-go" type="button">Calibrate with a chessboard</button>
+          </div>
+        </section>
         <div id="calib-target" class="calib-target" hidden>
           <label>Target <select id="calib-t-type" aria-label="Calibration target"><option value="chessboard">Printed chessboard</option><option value="apriltag">AprilTag</option></select></label>
           <label>Views <select id="calib-t-steps" aria-label="How the arm goes through the views" title="Automatic: the arm goes through all the views by itself and solves at the end; Stop or E-STOP halts it. One by one: one view per press of Next view."><option value="auto">Automatic</option><option value="manual">One by one</option></select></label>

@@ -119,6 +119,104 @@ def default_mount(arm: str, index: int) -> dict:
     return dict(WRIST_MOUNT.get(arm, WRIST_MOUNT["b601"])) if index == 0 else dict(TABLE_MOUNTS[min(index, 3)])
 
 
+#: A kit's wrist camera as its maker builds it and publishes it, for a person who would rather not calibrate with a
+#: chessboard. The OpenYAM's is Anvil's (github.com/anvil-robotics/anvil-hw at a081f845be, Apache-2.0): the camera's
+#: place on the hand (`openyam/openyam-cameras.yaml`: `wrist_cam` in `hand`, the optical frame) and one lens per
+#: camera module (`anvil-camera-intrinsics/`, 1920x1080, equidistant). Anvil's `hand` has the axes of this app's `tcp`
+#: and its `hand_tcp` (hand + 8 cm along the approach) is the same point: both are 13 cm from link 6 along the approach
+#: (checked by forward kinematics on Anvil's model and DimOS's at random joint angles: same rotation, same point). So
+#: the camera from the tcp is Anvil's xyz less 8 cm along z, with Anvil's rotation. On the owner's arm a chessboard
+#: calibration (2026-11-26) found the same rotation within 0.2 degrees and the same lens within 1.1 degrees.
+KIT_CAMERAS = {
+    "openyam": {
+        "maker": "Anvil",
+        "source": "github.com/anvil-robotics/anvil-hw a081f845be",
+        "translation_xyz": [0.074, 0.001, -0.071],
+        "rotation_xyzw": [-0.28364, -0.28364, 0.64773, 0.64772],
+        # the same place said as a mount (tulipulation.mounts.mount_of_hand; a check keeps the two equal)
+        "mount": {"parent": "gripper", "fwd": -7.1, "left": -0.1, "up": 7.4, "tilt": 47.3, "pan": 0.0, "roll": 0.0},
+        "lenses": [
+            {"id": "fisheye", "name": "Fisheye", "say": "a round picture with black corners",
+             "size": [1920, 1080], "fx": 601.947, "fy": 602.143, "cx": 974.947, "cy": 564.127,
+             "distortion": [-0.0361109, -0.0040187, 0.000732895, -0.000256313]},
+            {"id": "pseudo-fisheye", "name": "Pseudo-fisheye", "say": "a wide picture that fills the frame",
+             "size": [1920, 1080], "fx": 768.104, "fy": 768.401, "cx": 990.846, "cy": 617.391,
+             "distortion": [0.12223, -0.0343989, -0.00417198, 0.00219976]},
+            {"id": "standard", "name": "Standard", "say": "the narrowest picture of the three",
+             "size": [1920, 1080], "fx": 651.917, "fy": 652.233, "cx": 977.454, "cy": 561.954,
+             "distortion": [0.332533, 0.107706, 0.0281643, 0.0126473]},
+        ],
+    },
+}
+#: The size the app runs a USB camera at (generator.WEBCAM_SIZE: a check keeps them equal). The 1280x720 picture is
+#: the 1920x1080 one scaled (measured on the owner's camera: the focal length within 0.8 % of Anvil's, scaled), so the
+#: lens scales with it; an equidistant lens's coefficients do not change with the scale.
+KIT_LENS_SIZE = (1280, 720)
+#: The table heights a calibration may carry (generator.calibrated_table believes up to 6 cm).
+KIT_TABLE_LIMIT_M = 0.06
+
+
+def kit_offer(project: dict) -> dict | None:
+    """What the page offers for the project's arm in place of a chessboard: its maker and lenses, or None."""
+    kit = KIT_CAMERAS.get(project.get("arm") or "")
+    if kit is None:
+        return None
+    return {"maker": kit["maker"], "source": kit["source"], "mount": dict(kit["mount"]),
+            "lenses": [{"id": lens["id"], "name": lens["name"], "say": lens["say"]} for lens in kit["lenses"]]}
+
+
+def kit_calibration(arm: str, camera: dict, lens_id: str = "fisheye", table_z: float | None = None) -> dict:
+    """The kit's published numbers as the camera's real calibration (`calibration_real`): the place on the hand and
+    the lens a chessboard round would measure, here taken from the maker. Only for the kit's own USB camera on the
+    gripper. `table_z`: the table top's height in the arm's world (metres, 0 when the arm stands on the table), which
+    no published number can know."""
+    kit = KIT_CAMERAS.get(arm)
+    if kit is None:
+        raise ApiError(400, "Only the OpenYAM kit has published camera numbers: calibrate this camera with a chessboard.")
+    if camera.get("type") != "uvc" or (camera.get("mount") or {}).get("parent") != "gripper":
+        raise ApiError(400, "The kit's numbers are for its own USB camera on the gripper: calibrate this camera with a chessboard.")
+    lens = next((one for one in kit["lenses"] if one["id"] == lens_id), None)
+    if lens is None:
+        raise ApiError(400, f"The kit has no lens {lens_id!r}: one of " + ", ".join(one["id"] for one in kit["lenses"]) + ".")
+    try:
+        table = None if table_z is None or table_z == "" else float(table_z)
+    except (TypeError, ValueError):
+        raise ApiError(400, "The table height is a number of metres.") from None
+    if table is not None and not abs(table) <= KIT_TABLE_LIMIT_M:
+        raise ApiError(400, f"The table height is at most {KIT_TABLE_LIMIT_M * 100:.0f} cm above or below the arm's base.")
+    sx, sy = KIT_LENS_SIZE[0] / lens["size"][0], KIT_LENS_SIZE[1] / lens["size"][1]
+    return {
+        "ok": True, "pass": True, "source": "kit",
+        "why": f"{kit['maker']}'s published numbers for the kit's wrist camera ({lens['name'].lower()} lens), not measured on this arm",
+        "kit": {"maker": kit["maker"], "source": kit["source"], "lens": lens["id"]},
+        "parent": "tcp",
+        "translation_xyz": list(kit["translation_xyz"]), "rotation_xyzw": list(kit["rotation_xyzw"]),
+        "mount": dict(kit["mount"]),
+        "error_mm": None, "reprojection_px": None, "samples": 0,
+        "table_z": None if table is None else round(table, 4),
+        "date": time.time(),
+        "lens": {
+            "model": "equidistant", "width": KIT_LENS_SIZE[0], "height": KIT_LENS_SIZE[1],
+            "fx": round(lens["fx"] * sx, 3), "fy": round(lens["fy"] * sy, 3), "cx": round(lens["cx"] * sx, 3), "cy": round(lens["cy"] * sy, 3),
+            "distortion": list(lens["distortion"]), "kit": lens["id"],
+        },
+    }
+
+
+def kit_calibration_for(project_id: str, query: dict) -> dict:
+    """The kit calibration for one of the project's cameras (`camera`, `lens`, `table_z` in the query), not saved:
+    the page saves it with the project as it saves a chessboard's."""
+    project = load_project(project_id)
+    cameras = project.get("cameras") or []
+    try:
+        index = int(query.get("camera", 0))
+    except (TypeError, ValueError):
+        raise ApiError(400, "camera is the camera's number") from None
+    if not 0 <= index < len(cameras):
+        raise ApiError(400, f"no camera {index} in this project")
+    return kit_calibration(project.get("arm") or "", cameras[index], str(query.get("lens") or "fisheye"), query.get("table_z"))
+
+
 CAMERAS = [
     {"id": "oak", "name": "OAK-D S2", "model": "oak-d-s2"},
     {"id": "d435i", "name": "RealSense D435i", "model": "d435i"},
@@ -257,6 +355,7 @@ def public(project: dict) -> dict:
     out = {key: value for key, value in project.items() if key != "api_key"}
     out["has_key"] = bool(_read_key(project["id"]))
     out["trust_mount"] = trust_mount(project)
+    out["kit_camera"] = kit_offer(project)
     out["perception"] = perception(project)
     out["episodes"] = len(load_episodes(project["id"]))
     return out
@@ -1025,6 +1124,9 @@ def route(method: str, path: str, query: dict, body: dict):
             return public(load_project(parts[1]))
         if method in ("PUT", "PATCH"):
             return update_project(parts[1], body)
+    if len(parts) == 3 and parts[0] == "projects" and parts[2] == "kit-calibration" and method == "GET":
+        # the kit's published camera numbers as a calibration, for the page to save as it saves a chessboard's
+        return kit_calibration_for(parts[1], query)
     if len(parts) == 3 and parts[0] == "projects" and method == "POST":
         if parts[2] == "activate":
             return activate(parts[1], body)

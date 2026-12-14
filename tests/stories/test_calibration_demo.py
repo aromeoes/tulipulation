@@ -33,8 +33,11 @@ def test_the_step_shows_it_only_until_the_calibration_starts():
     page = (PAGE / "calibrate.js").read_text()
     opened = page[page.index("  function open(i) {"):]
     opened = opened[: opened.index("\n  }\n")]
-    assert "if (tulip.calibDemo) tulip.calibDemo.show(i);" in opened
-    assert opened.index("$('calib').hidden = false;") < opened.index("tulip.calibDemo.show(i)")
+    # open() shows the step, then the kit's choice (an OpenYAM's own camera) or the round itself (board)
+    boarded = page[page.index("  function board(i) {"):]
+    boarded = boarded[: boarded.index("\n  }\n")]
+    assert "if (tulip.calibDemo) tulip.calibDemo.show(i);" in boarded
+    assert opened.index("$('calib').hidden = false;") < opened.index("board(i);")
     started = page[page.index("  function start(i) {"):]
     assert started.split("\n")[1].strip() == "if (tulip.calibDemo) tulip.calibDemo.hide();   // the demo is shown only before the calibration starts"
     closed = page[page.index("$('calib-no').addEventListener"):]
@@ -42,7 +45,7 @@ def test_the_step_shows_it_only_until_the_calibration_starts():
     assert "tulip.calibDemo.hide()" in closed
     # shown on opening on the real arm too, before the lens step (the OpenYAM's USB camera): hidden at its first
     # shot or the arm's first move
-    assert opened.index("tulip.calibDemo.show(i)") < opened.index("rpc('calibration', 'lens_status'")
+    assert boarded.index("tulip.calibDemo.show(i)") < boarded.index("rpc('calibration', 'lens_status'")
     arm = page[page.index("  function lensArm() {"):]
     assert "tulip.calibDemo.hide()" in arm[: arm.index("rpc('planner', 'door_status')")]
     shown = page[page.index("  function lensShow(v) {"):]

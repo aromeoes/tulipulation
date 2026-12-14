@@ -189,11 +189,26 @@ The press-and-hold is honoured for 180 s. If a project that was running takes lo
 ## 6. Calibrate the wrist camera
 
 The app has to know the camera's lens, where the camera sits on the gripper, and where the table is.
-All three come from one guided calibration with the chessboard.
+Camera panel → **Calibrate** offers two ways.
+
+**A. The kit's calibration (first, nothing moves).** Anvil publishes where the OpenYAM kit's wrist camera sits on the
+hand and its lens ([anvil-hw](https://github.com/anvil-robotics/anvil-hw): `openyam/openyam-cameras.yaml`,
+`anvil-camera-intrinsics/`). For the camera as the kit ships it (not moved, swapped or refocused) that is all the app
+needs:
+
+1. Camera panel → **Calibrate** → **Lens**: the camera module's (Fisheye gives a round picture with black corners).
+2. **Table height**: 0 when the arm stands on the table (see the height check below).
+3. **Use the kit's calibration**, then send the arm **Home**, **Close project**, and open it again on Real hardware.
+
+On the first real arm a chessboard calibration found the same camera angle within 0.2 degrees and the same lens
+within about 1 degree (about 7 mm at 40 cm).
+
+**B. A chessboard calibration** measures this camera on this arm: for a camera that was moved, swapped or refocused,
+or to check the kit's numbers.
 
 1. Poses → **Calibration start** → **Go**: the arm looks down at the table.
 2. **Person:** lay the chessboard **flat** on the table about 25 to 30 cm in front of the base, all of it in the camera's picture.
-3. Camera panel → **Calibrate**.
+3. Camera panel → **Calibrate** → **Calibrate with a chessboard**.
    - **Step 1, the lens:** the arm turns the camera around the board in small moves, about 15 shots, then solves the fisheye lens. It passes under 1 px.
    - **Step 2, the camera on the hand:** the arm looks at the board from about 15 views (Automatic is the default; One by one is offered), then solves. It **passes** when the views agree within 5 mm and 2 px.
 4. **Use this calibration.** If it does not pass, **Use anyway** keeps it as rough: it works, but picks may miss by about the disagreement (11.9 mm on the first real arm).
@@ -202,15 +217,16 @@ All three come from one guided calibration with the chessboard.
 Saved with the project: the camera's place on the hand, the lens (model `equidistant`), and the **table's height**
 (`table_z`, the board's height in the arm's coordinates).
 
-**Check:** the camera panel says Calibrated (or Roughly calibrated), and on the next run
+**Check:** the camera panel says Kit calibration, Calibrated or Roughly calibrated, and on the next run
 `POST .../active/modules/tabledepth/rpcs/table_depth_status` answers `sent` > 0 and `table_z` equal to the
 calibration's.
 
 **Check the height (recommended).** Turn on **Table gap** in the 3D view: it shows the distance from the gripper's
 lowest point to the table, as the app believes both are. Hold the gripper still above the table and compare with a
 ruler. On the first real arm the arm sat 2.5 cm lower than its model said. If yours differs by more than a few
-millimetres, correct `cameras[0].calibration_real.table_z` with a `PATCH` of the project's `cameras` (send the whole
-list back).
+millimetres, open **Calibrate** again and use the kit's calibration with that difference as the **Table height**
+(the arm sitting 2.5 cm low: 2.5). After a chessboard calibration, correct `cameras[0].calibration_real.table_z` with
+a `PATCH` of the project's `cameras` instead (send the whole list back).
 
 ## 7. Add things to look for
 
