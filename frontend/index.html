@@ -415,7 +415,7 @@ button.chip:hover{color:var(--ink);border-color:var(--faint)}
 .calib-option-row label{display:inline-flex;gap:6px;align-items:center}
 .calib-option-row input{width:4.5em}
 .calib-option .btn{justify-self:start}
-.calib-kit-fig{display:block;width:100%;max-height:300px;margin:4px 0 12px}
+.calib-kit-fig{display:block;width:50%;max-height:150px;justify-self:center;margin:2px 0 8px}
 #kitask-say.bad{color:var(--stop)}
 .calib-kit-fig .kf-grip{fill:var(--raise);stroke:var(--muted);stroke-width:.8}
 .calib-kit-fig .kf-axis{stroke:var(--muted);stroke-width:.7;stroke-dasharray:4 3}
@@ -424,8 +424,8 @@ button.chip:hover{color:var(--ink);border-color:var(--faint)}
 .calib-kit-fig .kf-view,.calib-kit-fig .kf-arc{stroke:var(--accent);stroke-width:1.3;fill:none}
 .calib-kit-fig .kf-head,.calib-kit-fig .kf-cam{fill:var(--accent)}
 .calib-kit-fig .kf-tip{fill:var(--ink)}
-.calib-kit-fig .kf-t{font:600 8.5px var(--sans);fill:var(--ink)}
-.calib-kit-fig .kf-s{font:7.5px var(--sans);fill:var(--muted)}
+.calib-kit-fig .kf-t{font:600 14px var(--sans);fill:var(--ink)}
+.calib-kit-fig .kf-s{font:12.5px var(--sans);fill:var(--muted)}
 .calib-lens{display:grid;gap:8px;margin:4px 0 10px}
 .calib-lens-say{margin:0;font-size:12.5px;line-height:1.45;color:var(--ink)}
 .calib-lens-pic{display:block;width:100%;max-height:30vh;aspect-ratio:16/9;object-fit:contain;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
@@ -1100,7 +1100,7 @@ details.adv .in{display:flex;flex-direction:column;gap:14px;padding-top:12px}
         <section id="calib-choice" class="calib-choice" hidden aria-label="How to place the camera">
           <div class="calib-option">
             <h3 id="calib-kit-h">Anvil's OpenYAM kit default calibration</h3>
-            <svg id="calib-kit-fig" class="calib-kit-fig" viewBox="-212 -132 292 176" role="img" aria-label="Where the kit's camera sits on the gripper">
+            <svg id="calib-kit-fig" class="calib-kit-fig" viewBox="-224 -134 318 178" role="img" aria-label="Where the kit's camera sits on the gripper">
               <path class="kf-grip" d="M-137.3 28.3 L-130.3 28.3 L-129.8 27.8 L-129.8 -27.8 L-130.3 -28.3 L-140.5 -28.1 L-140.5 -0.7 L-137.3 -0.6 Z M-132.8 1.3 L-134.0 1.5 L-134.9 0.8 L-135.1 -0.3 L-134.4 -1.3 L-133.2 -1.4 L-132.2 -0.7 L-132.2 0.7 Z M-83.3 28.5 L-83.2 25.5 L-63.1 25.5 L-61.8 24.5 L-61.8 21.5 L-61.1 21.2 L-60.7 21.5 L-55.7 21.5 L-55.3 21.1 L-55.2 34.0 L-49.5 34.0 L18.6 7.3 L19.5 6.1 L19.8 5.0 L19.6 -6.2 L17.9 -7.8 L-49.5 -34.0 L-55.2 -34.0 L-55.3 -21.2 L-55.7 -21.5 L-60.7 -21.5 L-61.1 -21.2 L-61.8 -21.6 L-61.8 -24.5 L-63.1 -25.5 L-83.2 -25.5 L-83.3 -28.5 L-121.8 -28.5 L-122.0 -28.2 L-128.3 -28.5 L-128.3 28.5 Z M-61.8 -13.5 L-61.2 -13.4 L-61.3 13.5 L-61.8 13.4 Z M-121.7 7.1 L-127.3 7.1 L-127.2 -7.2 L-121.7 -7.1 Z M-35.5 17.7 L-37.3 17.8 L-38.4 17.3 L-39.3 16.1 L-39.5 14.9 L-39.5 -15.0 L-39.0 -16.6 L-37.7 -17.7 L-35.5 -17.8 L2.9 -2.9 L4.2 -1.9 L4.7 -1.1 L4.7 1.1 L4.2 1.9 L2.8 2.8 Z"/>
               <line class="kf-axis" x1="-176" y1="0" x2="20" y2="0"/>
               <line class="kf-ext" x1="-71" y1="-80" x2="-71" y2="-113"/>
@@ -1114,7 +1114,7 @@ details.adv .in{display:flex;flex-direction:column;gap:14px;padding-top:12px}
               <text class="kf-t" id="calib-kit-d-up" x="-169" y="-34" text-anchor="end">7.4 cm</text>
               <line class="kf-ref" x1="-71" y1="-74" x2="-19" y2="-74"/>
               <path class="kf-arc" d="M-41.0 -74.0 A30 30 0 0 1 -50.7 -52.0"/>
-              <text class="kf-t" id="calib-kit-d-tilt" x="-24.9" y="-52.5" text-anchor="start">47.3°</text>
+              <text class="kf-t" id="calib-kit-d-tilt" x="-25.2" y="-49.9" text-anchor="middle">47.3°</text>
               <line class="kf-view" x1="-71.0" y1="-74.0" x2="-13.4" y2="-11.5"/>
               <path class="kf-head" d="M-8.6 -6.4 L-15.7 -9.4 L-11.0 -13.7 Z"/>
               <circle class="kf-cam" cx="-71" cy="-74" r="4.5"/>
