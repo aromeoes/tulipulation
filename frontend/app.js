@@ -1451,7 +1451,7 @@
   }
   function typing(e) { var t = e.target; return t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT'); }
   /* The page is not in a state to teleop at all (no project, or a dialog is open): keys do nothing and say nothing. */
-  function away() { return !launched || !$('save').hidden || !$('sheet').hidden || !$('setup').hidden || !$('leave').hidden || !$('lrx').hidden || !$('lov').hidden || !$('modeask').hidden || !$('pset').hidden; }
+  function away() { return !launched || !$('save').hidden || !$('sheet').hidden || !$('setup').hidden || !$('leave').hidden || !$('lrx').hidden || !$('lov').hidden || !$('modeask').hidden || !$('pset').hidden || !$('kitask').hidden; }
   function blocked() { return away() || estop || replay; }
 
   /* ───────── Who has the arm ─────────

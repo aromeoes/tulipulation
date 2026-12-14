@@ -198,9 +198,17 @@ hand and its lens ([anvil-hw](https://github.com/anvil-robotics/anvil-hw): `open
 `anvil-camera-intrinsics/`). For the camera as the kit ships it (not moved, swapped or refocused) that is all the app
 needs:
 
-1. Camera panel → **Calibrate** → **Lens**: the camera module's (Fisheye gives a round picture with black corners).
-2. **Table height**: 0 when the arm stands on the table (see the height check below).
-3. **Use the kit's calibration**, then send the arm **Home**, **Close project**, and open it again on Real hardware.
+1. Camera panel → **Calibrate** → "Choose your calibration method" → **Anvil's OpenYAM kit default calibration**
+   (a drawing of where the camera sits on the gripper: 7.1 cm behind the fingertips, 7.4 cm off the gripper's axis,
+   tilted 47.3 degrees).
+2. **Use the kit's calibration** → **Use it**. The step closes and a notice says it is saved.
+3. Send the arm **Home**, then **Restart** (or Close project and open it again on Real hardware): it applies from the
+   next start.
+
+The lens is read from the camera's picture: Anvil's camera module comes with one of three lenses, and the fisheye's
+round picture has black corners. Only when the picture cannot tell (no black corners) does the step ask which lens it
+is. The table's height is not the kit's: the step keeps what a chessboard round measured on this bench, else 0 (the
+arm standing on the table).
 
 On the first real arm a chessboard calibration found the same camera angle within 0.2 degrees and the same lens
 within about 1 degree (about 7 mm at 40 cm).

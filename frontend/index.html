@@ -415,6 +415,17 @@ button.chip:hover{color:var(--ink);border-color:var(--faint)}
 .calib-option-row label{display:inline-flex;gap:6px;align-items:center}
 .calib-option-row input{width:4.5em}
 .calib-option .btn{justify-self:start}
+.calib-kit-fig{display:block;width:100%;max-height:300px;margin:4px 0 12px}
+#kitask-say.bad{color:var(--stop)}
+.calib-kit-fig .kf-grip{fill:var(--raise);stroke:var(--muted);stroke-width:.8}
+.calib-kit-fig .kf-axis{stroke:var(--muted);stroke-width:.7;stroke-dasharray:4 3}
+.calib-kit-fig .kf-dim,.calib-kit-fig .kf-tick,.calib-kit-fig .kf-ext,.calib-kit-fig .kf-ref{stroke:var(--muted);stroke-width:.6;fill:none}
+.calib-kit-fig .kf-ext,.calib-kit-fig .kf-ref{stroke-dasharray:2 2}
+.calib-kit-fig .kf-view,.calib-kit-fig .kf-arc{stroke:var(--accent);stroke-width:1.3;fill:none}
+.calib-kit-fig .kf-head,.calib-kit-fig .kf-cam{fill:var(--accent)}
+.calib-kit-fig .kf-tip{fill:var(--ink)}
+.calib-kit-fig .kf-t{font:600 10px var(--sans);fill:var(--ink)}
+.calib-kit-fig .kf-s{font:9px var(--sans);fill:var(--muted)}
 .calib-lens{display:grid;gap:8px;margin:4px 0 10px}
 .calib-lens-say{margin:0;font-size:12.5px;line-height:1.45;color:var(--ink)}
 .calib-lens-pic{display:block;width:100%;max-height:30vh;aspect-ratio:16/9;object-fit:contain;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
@@ -1088,13 +1099,32 @@ details.adv .in{display:flex;flex-direction:column;gap:14px;padding-top:12px}
         <span id="calib-say"></span>
         <section id="calib-choice" class="calib-choice" hidden aria-label="How to place the camera">
           <div class="calib-option">
-            <h3 id="calib-kit-h">Use the kit's calibration</h3>
-            <p class="calib-option-say" id="calib-kit-say"></p>
-            <div class="calib-option-row">
+            <h3 id="calib-kit-h">Anvil's OpenYAM kit default calibration</h3>
+            <svg id="calib-kit-fig" class="calib-kit-fig" viewBox="-50 -184 200 232" role="img" aria-label="Where the kit's camera sits on the gripper">
+              <path class="kf-grip" d="M-28.3 -137.3 L-28.3 -130.3 L-27.8 -129.8 L27.8 -129.8 L28.3 -130.3 L28.1 -140.5 L0.7 -140.5 L0.6 -137.3 Z M-1.3 -132.8 L-1.5 -134.0 L-0.8 -134.9 L0.3 -135.1 L1.3 -134.4 L1.4 -133.2 L0.7 -132.2 L-0.7 -132.2 Z M-28.5 -83.3 L-25.5 -83.2 L-25.5 -63.1 L-24.5 -61.8 L-21.5 -61.8 L-21.2 -61.1 L-21.5 -60.7 L-21.5 -55.7 L-21.1 -55.3 L-34.0 -55.2 L-34.0 -49.5 L-7.3 18.6 L-6.1 19.5 L-5.0 19.8 L6.2 19.6 L7.8 17.9 L34.0 -49.5 L34.0 -55.2 L21.2 -55.3 L21.5 -55.7 L21.5 -60.7 L21.2 -61.1 L21.6 -61.8 L24.5 -61.8 L25.5 -63.1 L25.5 -83.2 L28.5 -83.3 L28.5 -121.8 L28.2 -122.0 L28.5 -128.3 L-28.5 -128.3 Z M13.5 -61.8 L13.4 -61.2 L-13.5 -61.3 L-13.4 -61.8 Z M-7.1 -121.7 L-7.1 -127.3 L7.2 -127.2 L7.1 -121.7 Z M-17.7 -35.5 L-17.8 -37.3 L-17.3 -38.4 L-16.1 -39.3 L-14.9 -39.5 L15.0 -39.5 L16.6 -39.0 L17.7 -37.7 L17.8 -35.5 L2.9 2.9 L1.9 4.2 L1.1 4.7 L-1.1 4.7 L-1.9 4.2 L-2.8 2.8 Z"/>
+              <line class="kf-axis" x1="0" y1="-176" x2="0" y2="30"/>
+              <line class="kf-ext" x1="74" y1="-77" x2="74" y2="-168"/>
+              <line class="kf-dim" x1="0" y1="-163" x2="74" y2="-163"/>
+              <path class="kf-tick" d="M0 -166 V-160 M74 -166 V-160"/>
+              <text class="kf-t" id="calib-kit-d-up" x="37" y="-169" text-anchor="middle">7.4 cm</text>
+              <line class="kf-ext" x1="80" y1="-71" x2="117" y2="-71"/>
+              <line class="kf-ext" x1="5" y1="0" x2="117" y2="0"/>
+              <line class="kf-dim" x1="112" y1="-71" x2="112" y2="0"/>
+              <path class="kf-tick" d="M109 -71 H115 M109 0 H115"/>
+              <text class="kf-t" id="calib-kit-d-fwd" x="118" y="-32">7.1 cm</text>
+              <line class="kf-ref" x1="74" y1="-71" x2="74" y2="-19"/>
+              <path class="kf-arc" d="M74.0 -41.0 A30 30 0 0 1 52.0 -50.7"/>
+              <text class="kf-t" id="calib-kit-d-tilt" x="55.9" y="-26.3" text-anchor="middle">47.3°</text>
+              <line class="kf-view" x1="74.0" y1="-71.0" x2="11.5" y2="-13.4"/>
+              <path class="kf-head" d="M6.4 -8.6 L13.7 -11.0 L9.4 -15.7 Z"/>
+              <circle class="kf-cam" cx="74" cy="-71" r="4.5"/>
+              <text class="kf-s" x="82" y="-80">camera</text>
+              <circle class="kf-tip" cx="0" cy="0" r="2.6"/>
+              <text class="kf-s" x="0" y="40" text-anchor="middle">fingertips</text>
+            </svg>
+            <div class="calib-option-row" id="calib-kit-lens-row" hidden>
               <label>Lens <select id="calib-kit-lens" aria-label="The camera's lens"></select></label>
-              <label>Table height <input id="calib-kit-table" type="text" inputmode="decimal" aria-label="Table height in centimetres"> cm</label>
             </div>
-            <small class="calib-how">The lens is the camera module's: the fisheye gives a round picture with black corners. The table height is where the table top is for the arm: 0 when the arm stands on the table; raise it if the fingertips touch the table when picking.</small>
             <button class="btn pri" id="calib-kit-use" type="button">Use the kit's calibration</button>
           </div>
           <div class="calib-option">
@@ -1182,6 +1212,15 @@ details.adv .in{display:flex;flex-direction:column;gap:14px;padding-top:12px}
       <header><h2 id="leave-h">Leave this project?</h2></header>
       <div class="body"><span id="leave-say"></span></div>
       <footer><span class="sp"></span><button class="btn" id="leave-no">Stay in project</button><button class="btn pri" id="leave-yes">Leave project</button></footer>
+    </div>
+  </div>
+
+  <!-- the kit's calibration: asked once more before it is saved; the step closes by itself once it is -->
+  <div class="scrim" id="kitask" hidden>
+    <div class="modal sm" role="dialog" aria-labelledby="kitask-h">
+      <header><h2 id="kitask-h">Use Anvil's OpenYAM kit default calibration?</h2></header>
+      <div class="body"><span id="kitask-say">The camera is placed with Anvil's numbers. It applies the next time the project starts: Home, then Restart.</span></div>
+      <footer><span class="sp"></span><button class="btn" id="kitask-no">Cancel</button><button class="btn pri" id="kitask-yes">Use it</button></footer>
     </div>
   </div>
 

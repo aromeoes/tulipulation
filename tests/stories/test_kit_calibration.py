@@ -84,7 +84,17 @@ def test_the_step_offers_the_kit_first_and_moves_nothing_until_the_chessboard_is
     assert "$('calib-board-go').addEventListener('click', function () { board(+$('calib').dataset.camera); });" in page
     used = page[page.index("$('calib-kit-use').addEventListener"):]
     used = used[: used.index("\n  });\n")]
-    # it saves what the server makes of the kit's numbers, as a chessboard's result is saved; nothing moves
-    assert "/kit-calibration?camera=" in used and "C.saveProject({ cameras: allCams() })" in used and "rpc(" not in used
+    # the button only asks once more (the owner's ask, 2026-12-14): nothing is saved and nothing moves yet
+    assert "$('kitask').hidden = false" in used and "saveProject" not in used and "rpc(" not in used
+    yes = page[page.index("$('kitask-yes').addEventListener"):]
+    yes = yes[: yes.index("\n  });\n")]
+    # yes saves what the server makes of the kit's numbers, as a chessboard's result is saved, then closes the step
+    assert "/kit-calibration?camera=" in yes and "C.saveProject({ cameras: allCams() })" in yes and "rpc(" not in yes
+    assert yes.index("C.saveProject") < yes.index("$('calib').hidden = true")
     html = (PAGE / "index.html").read_text()
     assert html.index('id="calib-kit-use"') < html.index('id="calib-board-go"')
+    # the card: its title, the diagram with the three numbers, no table height (the table is not the kit's)
+    card = html[html.index('id="calib-choice"'):html.index('id="calib-board-go"')]
+    assert "Anvil's OpenYAM kit default calibration" in card and 'id="calib-kit-fig"' in card
+    assert all(f'id="calib-kit-d-{k}"' in card for k in ("up", "fwd", "tilt")) and "calib-kit-table" not in html
+    assert 'id="kitask"' in html and "!$('kitask').hidden" in (PAGE / "app.js").read_text()
