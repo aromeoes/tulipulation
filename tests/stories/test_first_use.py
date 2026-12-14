@@ -69,6 +69,10 @@ def test_a_first_time_user_walks_through_a_new_project(page, dimos, arm):
     page.wait_js("document.querySelectorAll('#arms .arm:not(.skel)').length >= 3", 20, "the arms")
     page.type("#pname", name)
     page.click(f'#arms .arm[data-arm="{arm}"]')
+    # the form starts with the cameras plugged in; with an arm and no camera plugged in it has none: add the OAK
+    if page.js("document.querySelectorAll('#cams .camc').length") == 0:
+        page.click("#cam-add")
+        page.js("[...document.querySelectorAll('.menu button')].find(b => b.firstChild.textContent === 'OAK-D S2').click()")
     began = time.time()
     page.click("#launch")
     in_simulation(page)

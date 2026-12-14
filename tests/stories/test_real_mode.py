@@ -85,14 +85,13 @@ def test_S3_opening_asks_where_to_run_and_every_launch_shows_over_the_workbench(
     assert choice["h"] == f"Open {project['name']}" and {"Real hardware", "Simulation"} <= set(choice["options"]) <= {"Real hardware", "Simulation", "Camera only"} and "Seeed B601-DM" in choice["real"], choice
     page.shot(SHOTS / "open-choice.png")
     point(page, "#modeask .modal", 3.5, "simulation or real hardware")
-    # real hardware: a confirmation that says what will happen; nothing connects unless the button is HELD
+    # real hardware: a confirmation (the owner's one line, 2026-12-14); nothing connects unless the button is HELD
     page.click("#mode-real")
     page.wait_js("!document.getElementById('sheet').hidden", 5, "the confirmation")
     said = page.js("document.querySelector('#sheet .body').textContent")
-    for words in ("folded", "24 V", "calibrates the gripper", "no torque", "E-STOP", "no brakes", "drops"):
-        assert words in said, f"the confirmation does not say {words!r}: {said}"
+    assert "Be safe, you are responsible for your own safety." in said and "Press and hold" in said, f"the confirmation says: {said}"
     page.shot(SHOTS / "real-confirmation.png")
-    point(page, "#sheet .modal", 4.0, "what happens on connect, before anything connects")
+    point(page, "#sheet .modal", 4.0, "be safe, then press and hold")
     stamp_before = (api("GET", "active") or {}).get("real")
     hold = page.rect("#hold")
     page.mouse("mouseMoved", hold["x"] + hold["w"] / 2, hold["y"] + hold["h"] / 2)

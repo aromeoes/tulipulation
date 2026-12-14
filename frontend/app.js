@@ -112,14 +112,27 @@
     head.classList.add('tight');   // the narrowest a column gets (200 px): the header's parts move closer together
   }
   function camTitle(i) { var m = proj && proj.cameras[i] && proj.cameras[i].mount; return (m ? (m.parent === 'gripper' ? 'Wrist' : i === 0 ? 'Fixed' : MOUNTS[i]) : MOUNTS[i]) + ' camera'; }
-  var draft = { arm: 'b601', cams: ['oak'] };
+  var draft = { arm: 'b601', cams: ['oak'] }, draftTouched = false;
+  /* A new project starts with the hardware plugged into this computer (the owner's ask, 2026-12-14): the arm the
+     server found (api/state, hardware.scan) and the cameras it found, and nothing that is not there. With nothing
+     plugged in the form keeps its simulated default. Once the person picks an arm or a camera, theirs stays. */
+  function adoptDetected() {
+    if (draftTouched || !ARMS.length) return false;
+    var arm = ARMS.find(function (a) { return a.found && a.real; }), cams = (CAMCAT || []).filter(function (c) { return c.found; }).map(function (c) { return c.id; }).slice(0, 4);
+    if (!arm && !cams.length) return false;
+    var next = { arm: arm ? arm.id : draft.arm, cams: cams };
+    if (next.arm === draft.arm && next.cams.join() === draft.cams.join()) return false;
+    draft = next; return true;
+  }
   var proj = null, tasks = [], cur = 0;
   function camOf(t) { return CAMCAT.find(function (c) { return c.id === t; }) || { id: t, name: t }; }
   function armOf(id) { return ARMS.find(function (a) { return a.id === id; }) || { id: id, name: id }; }
   function loadCatalog() {
     return api.get('state').then(function (s) {
       ARMS = s.arms; CAMCAT = s.cameras; PROJECTS = s.projects; SCENE = s.scene; SIMINFO = s.sim || null; tulip.sim = SIMINFO; DETECTORS = s.detectors || []; if (!npSeeing && DETECTORS.length) newSeeing(); tulip.scene = s.scene; WRIST = s.wrist_mount; TABLEM = s.table_mounts; if (bus) bus.setDomain(s.domain); else busReady.then(function (b) { b.setDomain(s.domain); });
-      tulip.blueprint = s.blueprint; return s;
+      tulip.blueprint = s.blueprint;
+      if (adoptDetected() && $('arms').childElementCount) renderSetup();   // drawn already: redraw with what was found
+      return s;
     });
   }
 
@@ -246,7 +259,7 @@
       var b = el('button', 'arm'); b.type = 'button'; b.dataset.arm = a.id; b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(a.id === draft.arm));
       b.appendChild(preview('arm:' + a.id, a.model, a.found));
       var i = el('div', 'i'); i.appendChild(el('span', 'n', a.name)); i.appendChild(el('span', 'd' + (a.dof && a.reach ? '' : ' skline short'), a.dof && a.reach ? a.dof + ' DOF · ' + Math.round(a.reach * 100) * 10 + ' mm' : '\u00a0')); b.appendChild(i);
-      b.addEventListener('click', function () { draft.arm = a.id; document.querySelectorAll('#arms .arm').forEach(function (x) { x.setAttribute('aria-checked', String(x === b)); }); summary(); });
+      b.addEventListener('click', function () { draft.arm = a.id; draftTouched = true; document.querySelectorAll('#arms .arm').forEach(function (x) { x.setAttribute('aria-checked', String(x === b)); }); summary(); });
       hover(b, 'arm:' + a.id); $('arms').appendChild(b);
     });
     $('cams').innerHTML = '';
@@ -255,12 +268,12 @@
       if (c.model) card.appendChild(preview('cam:' + idx, c.model, c.found));
       else { var tg = el('div', 'tags'); tg.style.position = 'static'; tg.style.padding = '8px 8px 0'; tg.appendChild(el('span', 'tagm', 'SIM')); if (c.found) tg.appendChild(el('span', 'tagm real', 'REAL')); card.appendChild(tg); }
       var i = el('div', 'i'); i.appendChild(el('span', 'n', c.name)); i.appendChild(el('span', 'd', MOUNTS[idx].toLowerCase() + ' camera')); card.appendChild(i);
-      var x = el('button', 'ib rm'); x.type = 'button'; x.innerHTML = ICON.x; x.setAttribute('aria-label', 'Remove ' + c.name); x.addEventListener('click', function () { draft.cams.splice(idx, 1); renderSetup(); }); card.appendChild(x);
+      var x = el('button', 'ib rm'); x.type = 'button'; x.innerHTML = ICON.x; x.setAttribute('aria-label', 'Remove ' + c.name); x.addEventListener('click', function () { draft.cams.splice(idx, 1); draftTouched = true; renderSetup(); }); card.appendChild(x);
       hover(card, 'cam:' + idx); $('cams').appendChild(card);
     });
     if (draft.cams.length < 4) {
       var add = el('button', 'arm add'); add.type = 'button'; add.id = 'cam-add'; add.appendChild(el('span', '', '+ Add camera'));
-      add.addEventListener('click', function () { openMenu(add, function (m) { CAMCAT.forEach(function (c) { item(m, c.name, function () { draft.cams.push(c.id); renderSetup(); }, '', c.found ? 'detected' : 'simulation'); }); }); });
+      add.addEventListener('click', function () { openMenu(add, function (m) { CAMCAT.forEach(function (c) { item(m, c.name, function () { draft.cams.push(c.id); draftTouched = true; renderSetup(); }, '', c.found ? 'detected' : 'simulation'); }); }); });
       $('cams').appendChild(add);
     }
     summary();

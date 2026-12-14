@@ -150,8 +150,10 @@ more. Simulation only, no hardware: the Docker image is another way in (`docs/do
 
 ## 4. Make an OpenYAM project
 
-In the page: **New project** → arm **OpenYAM** → cameras **+** → **USB camera** (marked "detected") → a name → create.
-The camera's place defaults to the OpenYAM's wrist mount.
+In the page: **New project** → a name → create. With the OpenYAM and its camera plugged in, the form starts with
+the arm **OpenYAM** and the camera **USB camera**, both marked REAL (it starts with what is plugged in, nothing
+else; with nothing plugged in, with the B601 and its OAK in simulation). The camera's place defaults to the OpenYAM's
+wrist mount.
 
 Or from a shell:
 
