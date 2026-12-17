@@ -306,6 +306,9 @@ class SceneRegistrationConfig(ManipulationLocalizeConfig):
     #: how far back in the camera's memory a scan reads at most, seconds. A scan reads the pictures taken since it
     #: was asked (`_fresh_window`); this is what it reads when no such picture reaches the memory in time
     scan_window_s: float = 2.0
+    #: the table's height when the depth is the table's (table_depth.py): a round thing standing on it gets its own
+    #: shape from its whole outline (standing_shape.py) in place of the flat points. None: the points as they are
+    standing_table_z: float | None = None
 
 
 class ObjectSceneRegistrationModule(ManipulationLocalize):
@@ -498,8 +501,85 @@ class ObjectSceneRegistrationModule(ManipulationLocalize):
                     if hit.instance_id not in near:
                         self._objects.pop(hit.instance_id, None)   # not an object: not kept for a pick either
             results = kept
+        if self.config.standing_table_z is not None:
+            results = self._stand_up(queries, results)
         self._tell([(label, hit.instance_id, float(hit.semantic_score), hit.point_cloud) for label, hits in zip(queries, results, strict=True) for hit in hits], queries)
         return results, window
+
+    _shapes: dict[str, dict[str, Any]] = {}
+
+    def _stand_up(self, queries: list[str], results: Any) -> Any:
+        """Each round thing standing on the table with its own shape in place of its flat points (standing_shape.py):
+        its outlines in the newest picture, from the project's detector and masks, each cast whole onto the table
+        depth's plane and fitted; a scanned thing takes the fitted shape whose outline holds its points. A thing
+        nothing fits keeps its points; and when the picture, the camera's place or the models are missing, all do."""
+        import dataclasses
+
+        from dimos.msgs.sensor_msgs.PointCloud2 import PointCloud2
+
+        from tulipulation import standing_shape
+
+        self._shapes = {}
+        table_z = float(self.config.standing_table_z or 0.0)
+        try:
+            shapes = self._outline_shapes(queries, table_z)
+        except Exception as error:   # the flat points stand
+            logger.warning("Standing shapes not fitted", error=f"{type(error).__name__}: {error}")
+            return results
+        if not shapes:
+            return results
+        out = []
+        for query, hits in zip(queries, results, strict=True):
+            mine = [s for s in shapes if s["label"].lower() == query.lower()]
+            kept = []
+            for hit in hits:
+                flat = hit.point_cloud.points_f32()
+                shape = standing_shape.match(flat, mine) if len(flat) else None
+                if shape is None:
+                    kept.append(hit)
+                    continue
+                points = standing_shape.points(shape, table_z)
+                x, y = shape["foot_xy"]
+                stood = dataclasses.replace(
+                    hit, point_cloud=PointCloud2.from_numpy(points, frame_id=hit.point_cloud.frame_id or self.config.target_frame, timestamp=hit.point_cloud.ts),
+                    position_world_xyz=(float(x), float(y), table_z + shape["height"] / 2.0),
+                )
+                self._objects[hit.instance_id] = (query, stood)   # what a pick reads (get_pointcloud)
+                self._shapes[hit.instance_id] = standing_shape.told(shape)
+                logger.info("Standing shape", thing=query, **self._shapes[hit.instance_id])
+                kept.append(stood)
+            out.append(kept)
+        return out
+
+    def _outline_shapes(self, queries: list[str], table_z: float) -> list[dict[str, Any]]:
+        """The fitted shapes of the outlines the project's models find for these words in the newest picture."""
+        from tulipulation import standing_shape
+
+        frames = self._frames()
+        if frames is None or frames[1] is None or self._camera_info is None or self._detector is None:
+            return []
+        color, depth = frames
+        to_world = self._camera_to_world(color)
+        if to_world is None:
+            return []
+        raw = depth.to_opencv()
+        depth_m = raw.astype(np.float32) / 1000.0 if depth.format == ImageFormat.DEPTH16 else raw.astype(np.float32)
+        with self._processing_lock:
+            found = localize_models.look(self._detector, color, queries, self.config.detector_confidence)
+            if self._segmenter is None or not found.detections:
+                return []
+            found = self._segmenter.segment(found)
+        shapes = []
+        for detection in found.detections:
+            mask = getattr(detection, "mask", None)
+            flat = standing_shape.outline_points(mask, depth_m, list(self._camera_info.K), to_world) if mask is not None else None
+            if flat is None:
+                continue
+            shape = standing_shape.standing(flat, to_world[:3, 3], table_z)
+            if shape is not None:
+                shape["label"] = str(detection.name)
+                shapes.append(shape)
+        return shapes
 
     def _tell(self, found: list[tuple[str, str, float, Any]], asked: list[str]) -> None:
         """What a look found, onto `objects` and kept for `get_detected_objects`: each with its points' box. As with
@@ -524,7 +604,8 @@ class ObjectSceneRegistrationModule(ManipulationLocalize):
             )
             out.append(obj)
             things.append({"object_id": object_id, "name": label, "score": round(score, 3), "frame": frame,
-                           "position": [round(float(v), 4) for v in (low + high) / 2.0], "size": [round(float(v), 4) for v in high - low], "object": obj})
+                           "position": [round(float(v), 4) for v in (low + high) / 2.0], "size": [round(float(v), 4) for v in high - low], "object": obj,
+                           **({"standing": self._shapes[object_id]} if object_id in self._shapes else {})})
         self._found = things
         try:
             if self.objects.transport is not None:

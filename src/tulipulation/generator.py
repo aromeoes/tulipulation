@@ -419,6 +419,8 @@ def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
                     seen_with, real=True, knows_pose=True,
                     target_frame="world", flat_depth=table_depth,
                     max_distance=float(seen_with.get("max_distance") or 0.8),
+                    # a round thing standing on the table: its own shape from its outline (standing_shape.py)
+                    **({"standing_table_z": table_top} if table_depth and seen_with.get("standing_shapes", True) else {}),
                 ),
             ]
             if table_depth:   # the registration reads the undistorted picture and the table's depth
