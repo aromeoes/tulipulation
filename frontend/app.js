@@ -1061,7 +1061,7 @@
       var mat = new T.MeshStandardMaterial({ color: FLOOR.clone().multiplyScalar(1.58), roughness: 0.96, metalness: 0, alphaMap: tex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
       // the first two are wholly in view from the default camera (beyond the table: nearer floor is hidden by it)
       [[-0.50, 2.40, 0.70], [-2.05, 0.95, 0.5], [0.50, -1.20, 0.95], [1.90, 0.40, 0.5]].forEach(function (p) {
-        var m = new T.Mesh(new T.PlaneGeometry(p[2], p[2] * vb[3] / vb[2]), mat); m.position.set(p[0], p[1], -0.739); m.receiveShadow = true; m.renderOrder = 1; m.userData.symbol = true; world.add(m);
+        var m = new T.Mesh(new T.PlaneGeometry(p[2], p[2] * vb[3] / vb[2]), mat); m.position.set(p[0], p[1], benchOn ? -0.739 : 0); m.receiveShadow = true;   // the floor's height now: they load after a real arm's bench(false) moved it up m.renderOrder = 1; m.userData.symbol = true; world.add(m);
       });
     }).catch(function () {});
     // the calibration tag's plate
