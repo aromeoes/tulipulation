@@ -692,6 +692,10 @@ def activate(project_id: str, body: dict) -> dict:
         active["cameras"] = real_camera(active["cameras"], real, body)
         active["real"] = real
         active["trust_mount"] = False   # a real camera's place is never taken from its mount
+        # the arm's joint zero corrections and how far it picks, as the reach check measured them (tools/reach_check.py)
+        active["joint_offsets"] = project.get("joint_offsets") or None
+        if project.get("pick_reach_cm") is not None:
+            active["pick_reach_cm"] = project["pick_reach_cm"]
     # the mode the project last ran in: offered first the next time it is opened (the bare mock connection is a check's)
     if real is None or real["connection"] != "mock" or real.get("camera_only"):
         with _lock:

@@ -69,6 +69,25 @@ def test_corrections_are_for_the_real_arm_and_its_own_joints():
         api.pick_reach_cm(150)
 
 
+def test_a_launch_hands_the_run_its_corrections_and_reach(tmp_path, monkeypatch):
+    # the run is built from what activate writes (active-project.json), not from the project file: the 2026-12-17 dry
+    # run started without its corrections until activate wrote them there
+    import json
+
+    monkeypatch.setenv("TULIPULATION_STATE", str(tmp_path / "state"))
+    monkeypatch.setattr(api.CONFIG, "data_dir", tmp_path / "data")
+    monkeypatch.setattr(api, "claim_launch", lambda token: None)
+    (tmp_path / "data" / "projects").mkdir(parents=True)
+    made = api.create_project({"name": "Reach", "arm": "openyam", "cameras": []})
+    api.update_project(made["id"], {"joint_offsets": {"yam_joint3": -3.8}, "pick_reach_cm": 55})
+    api.activate(made["id"], {"real": "mock"})
+    active = json.loads((tmp_path / "state" / "active-project.json").read_text())
+    assert active["joint_offsets"] == {"yam_joint3": -3.8} and active["pick_reach_cm"] == 55.0
+    api.activate(made["id"], {})   # in simulation the arm reads its joints exactly: no corrections
+    active = json.loads((tmp_path / "state" / "active-project.json").read_text())
+    assert "joint_offsets" not in active and "pick_reach_cm" not in active
+
+
 def _real_project(**extra):
     made = api.kit_calibration("openyam", {"type": "uvc", "mount": {"parent": "gripper", "fwd": -7, "left": 0, "up": 7.0, "tilt": 15, "pan": 0, "roll": 0}}, "fisheye", 0.0)
     camera = {"type": "uvc", "mount": {"parent": "gripper", "fwd": -7, "left": 0, "up": 7.0, "tilt": 15, "pan": 0, "roll": 0}, "calibration_real": made}

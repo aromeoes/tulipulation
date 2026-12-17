@@ -305,20 +305,36 @@ def setup_of(entries: list[dict]) -> dict:
     return found[-1] if found else {"base_front_mm": BASE_FRONT_MM, "object_mm": 40.0, "object": "small box"}
 
 
+#: Where the inverse kinematics starts for every hold: the arm's ready pose (arms.py `ready_joints`), turned towards
+#: the point. From the arm's present pose instead, the same point came out held another way after another point
+#: (dry run, 2026-12-17), and the readings before and after a correction should be taken in the same posture.
+READY = [0.0, 0.75, 1.10, -0.90, 0.0, 0.0]
+
+
+def hold_for(x: float, y: float) -> tuple[str, tuple, list[float]] | None:
+    """The first of the hand's ways over (x, y) that the planner reaches both above and down at the point: its name,
+    its turn, and the joints above the point. The same answer whatever pose the arm is in now."""
+    seed = [math.atan2(y, x), *READY[1:]]
+    for label, q in hand_orientations(x, y):
+        above = rpc("planner", "door_evaluate_pose", pose((x, y, HOVER + CLEAR), q), seed)
+        if not above.get("feasible") or not above.get("joints"):  # type: ignore[union-attr]
+            continue
+        joints = above["joints"]["position"]  # type: ignore[index]
+        low = rpc("planner", "door_evaluate_pose", pose((x, y, HOVER), q), joints)
+        if low.get("feasible"):  # type: ignore[union-attr]
+            return label, q, joints
+    return None
+
+
 def cmd_points(args: argparse.Namespace) -> None:
     the_run(False, False)
     print("On the table: a tape measure from the middle of the base's front face, square to it, out to 60 cm.")
     print(f"Each point: the closed finger ends {HOVER * 100:.0f} cm above it. Whether the planner reaches it (no motion):")
     for name, (x, y) in POINTS.items():
-        found = None
-        for label, q in hand_orientations(x, y):
-            said = rpc("planner", "door_evaluate_pose", pose((x, y, HOVER), q))
-            if said.get("feasible"):  # type: ignore[union-attr]
-                found = label
-                break
+        found = hold_for(x, y)
         reach = math.hypot(x, y) * 100
         where = f"{(x * 1000 - BASE_FRONT_MM) / 10:.1f} cm along the tape, {y * 100:+.1f} cm to the side"
-        print(f"  {name}: {reach:.0f} cm from the axis ({where}): {'reached, ' + found if found else 'NOT reached'}")
+        print(f"  {name}: {reach:.0f} cm from the axis ({where}): {'reached, ' + found[0] if found else 'NOT reached'}")
 
 
 def cmd_go(args: argparse.Namespace) -> None:
@@ -327,22 +343,16 @@ def cmd_go(args: argparse.Namespace) -> None:
     if name not in POINTS:
         raise SystemExit(f"no point {name}: {', '.join(POINTS)}")
     x, y = POINTS[name]
-    chosen = None
-    for label, q in hand_orientations(x, y):
-        said = rpc("planner", "door_evaluate_pose", pose((x, y, HOVER + CLEAR), q))
-        low = rpc("planner", "door_evaluate_pose", pose((x, y, HOVER), q))
-        if said.get("feasible") and low.get("feasible"):  # type: ignore[union-attr]
-            chosen = (label, q)
-            break
+    chosen = hold_for(x, y)
     if chosen is None:
         raise SystemExit(f"the planner reaches no hold of the fingers over {name}")
-    label, q = chosen
+    label, q, above = chosen
     stale_run()
     print(f"{name} ({run['mode']} arm): closing the gripper, then above the point and down to {HOVER * 100:.0f} cm ({label}).")
     rpc("skills", "close_gripper", timeout=30)
     with slow():
         lift()
-        move("joint-pose", pose((x, y, HOVER + CLEAR), q), f"above {name}")
+        move("joints", above, f"above {name}")
         move("cartesian", pose((x, y, HOVER), q), f"down over {name}")
     time.sleep(1.5)
     status = rpc("planner", "door_status")
@@ -377,6 +387,8 @@ def cmd_scan(args: argparse.Namespace) -> None:
     path = records_file(args, run["id"])
     entries = read_records(path) if path.exists() else []
     look = setup_of(entries)["object"]
+    if not _has("scene"):
+        raise SystemExit("this run does not see (no calibrated wrist camera in it): nothing moved. `home` takes the arm back.")
     with slow():
         lift()
         rest()
@@ -623,11 +635,13 @@ def cmd_report(args: argparse.Namespace) -> None:
             side = "" if a["left_mm"] is None else f", side {a['left_mm']:+.0f}"
             mark = "fit" if n in fit_names else ("pass" if worst(got["after"], [n]) <= 1.0 else "FAIL")
             print(f"      {n}: after it, height {a['up_mm']:+.0f}, out {a['out_mm']:+.0f}{side} mm  [{mark}]")
-        if best is None or score < best[1]:
+        # the fewest joints that do about as well (within 0.15 of the mark) as the best: more joints fit the noise too
+        if best is None or score < best[1] - 0.15:
             best = (label, score, got)
     if best:
         label, score, got = best
-        print(f"\nBest on the points it did not see: {label} ({'passes' if score <= 1.0 else 'does NOT pass'}: worst {score:.2f} of the mark).")
+        print(f"\nTo use: {label} ({'passes' if score <= 1.0 else 'does NOT pass'} on the points it did not see: worst {score:.2f} of the mark;"
+              f" the fewest joints within 0.15 of the best). Write it with: reach_check.py apply --model {label}")
         scans = [n for n in names if "seen" in rows[n]]
         if scans:
             print("The camera, as a second check (where the app saw the object, cm off; plain readings vs the fitted correction):")
