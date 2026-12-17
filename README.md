@@ -191,7 +191,7 @@ The press-and-hold is honoured for 180 s. If a project that was running takes lo
 ## 6. Calibrate the wrist camera
 
 The app has to know the camera's lens, where the camera sits on the gripper, and where the table is.
-Camera panel → **Calibrate** offers two ways.
+Camera panel → **Calibrate** offers two ways (A and B); C checks the arm itself.
 
 **A. The kit's calibration (first, nothing moves).** Anvil publishes where the OpenYAM kit's wrist camera sits on the
 hand and its lens ([anvil-hw](https://github.com/anvil-robotics/anvil-hw): `openyam/openyam-cameras.yaml`,
@@ -231,12 +231,42 @@ Saved with the project: the camera's place on the hand, the lens (model `equidis
 `POST .../active/modules/tabledepth/rpcs/table_depth_status` answers `sent` > 0 and `table_z` equal to the
 calibration's.
 
-**Check the height (recommended).** Turn on **Table gap** in the 3D view: it shows the distance from the gripper's
-lowest point to the table, as the app believes both are. Hold the gripper still above the table and compare with a
-ruler. On the first real arm the arm sat 2.5 cm lower than its model said. If yours differs by more than a few
-millimetres, open **Calibrate** again and use the kit's calibration with that difference as the **Table height**
-(the arm sitting 2.5 cm low: 2.5). After a chessboard calibration, correct `cameras[0].calibration_real.table_z` with
-a `PATCH` of the project's `cameras` instead (send the whole list back).
+**C. Check the reach (Person, recommended).** The real OpenYAM reads its joints a few degrees off, and the miss that
+makes grows with how far the arm reaches: on the first real arm a pick at 69 cm came down short and dragged on the
+table, while near the base the same error is about 1.5 cm. The reach check measures it at six points from 25 to 55 cm
+(`P25`, `P35`, `P45`, `P55` straight ahead, `L45` and `R45` at 45 cm turned 30 degrees each way), fits a correction on
+two of them and checks it on the four the fit did not see. About 20 minutes; the arm moves slowly and its fingers stay
+8 cm above the table.
+
+You need a ruler, a tape measure taped to the table from the middle of the base's front face, square to it, and a
+small box about 4 cm tall that the Perception panel finds by its word. The project runs on Real hardware.
+
+```sh
+cd <this checkout>
+tools/reach_check.py setup --object "small box" --object-mm 40
+tools/reach_check.py points                     # whether the planner reaches all six; nothing moves
+tools/reach_check.py go P25 --person-at-arm     # gripper closed, finger ends 8 cm above the point
+#   Person: the gap from the table to the finger ends (ruler, mm); centre the box under the finger ends;
+#   read its centre on the tape (mm from the base's front face) and its distance to the side of the tape (left +)
+tools/reach_check.py measure P25 --gap 66 --fwd 196 --side 0
+tools/reach_check.py scan P25 --person-at-arm   # straight up, the folded rest, looks for the box; then take it away
+#   ... the same for P35, P45, P55, L45, R45, then:
+tools/reach_check.py home --person-at-arm
+PYTHONPATH=src <DimOS checkout>/.venv/bin/python tools/reach_check.py report
+PYTHONPATH=src <DimOS checkout>/.venv/bin/python tools/reach_check.py apply --model elbow --yes
+```
+
+`report` gives each point's errors (height, along the reach, sideways, and what a pick there would miss by), then
+the corrections fitted on `P25` and `P45` and checked on the rest, and which to use. `apply` writes it only when it
+holds on the points it was not fitted on, and saves with the project `joint_offsets` (degrees per joint: every part
+of the run places the hand and the camera with them), `pick_reach_cm` (the farthest point that passed) and
+`reach_check` (where they came from). Then send the arm **Home**, **Restart**, and measure two or three points again:
+the gap should read 80 mm within 5 mm at every distance.
+
+Until the arm is checked, a pick farther than **50 cm** from the base is refused (the agent says so); `pick_reach_cm`
+moves that limit. Before this check existed, the first real arm's fingertips measured 2.2 cm lower than the model
+said (2026-11-27), read then as the table's height (`table_z` 0.025 on Bench OpenYAM); the 2026-12-14 board views
+point at the joints instead, which a table height cannot correct (`docs/real-hardware.md`).
 
 ## 7. Add things to look for
 
@@ -269,6 +299,7 @@ gap** to watch the gripper's height: its fingertips stop about 8 mm above the ta
 |---|---|
 | Things on top of other things, or held up | depth comes from the table under them |
 | Things within 16 cm of the base | that area is left out, so the arm's own base is never "found" |
+| Things farther than 50 cm from the base | the pick is refused until the reach check (section 6C) measured the arm farther out: its error grows with the reach |
 | Very flat things (under about 1 cm) | the fingertips stop about 8 mm above the table |
 | Rise straight up near the base with the gripper pointing down | the wrist bends at most 95 degrees: tilt the gripper outward, or move out first |
 
