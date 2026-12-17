@@ -245,6 +245,17 @@ def test_a_wrist_error_is_told_from_an_elbow_error():
     assert rc.worst(wrist["after"], held) < 0.6 and rc.worst(elbow["after"], held) > 1.0
 
 
+def test_each_point_left_out_tells_the_right_joints_from_the_wrong():
+    # with three or more points the report judges a correction on each point left out of its fit (2026-12-17)
+    arm, setup, entries = _session(MIXED, constant_mm=0.0)
+    rows = _rows(arm, setup, entries)
+    rows = {n: rows[n] for n in ("P25", "P35", "P45", "P55")}
+    right = rc.left_out(arm, rows, rc.MODELS["shoulder+elbow+wrist"])
+    wrong = rc.left_out(arm, rows, rc.MODELS["elbow"])
+    assert max(abs(a["up_mm"]) for a in right.values()) < 3
+    assert max(abs(a["up_mm"]) for a in wrong.values()) > 10
+
+
 def test_the_camera_agrees_with_the_fitted_correction():
     arm, setup, entries = _session(ELBOW, constant_mm=0.0)
     rows = _rows(arm, setup, entries)

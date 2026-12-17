@@ -117,6 +117,8 @@ def module(role: str) -> str:
                 _modules["planner"] = m["id"]
             if "go_home" in names and "move_to_joints" in names:
                 _modules["skills"] = m["id"]
+            if "motor_health" in names:
+                _modules["motors"] = m["id"]
             if "get_detected_objects" in names:
                 _modules["scene"] = m["id"]
             if "table_depth_status" in names:
@@ -131,6 +133,18 @@ def rpc(role: str, name: str, *args: object, timeout: float = 120.0) -> object:
     if isinstance(out, dict) and out.get("ok") is False:
         raise SystemExit(f"{name}: {out.get('error') or 'failed'}")
     return out.get("result") if isinstance(out, dict) and "result" in out else out
+
+
+def the_project() -> dict:
+    """The project to report on: the running one, else the last one opened (the readings need no arm: on 2026-12-17
+    the fit was made after the arm was switched off)."""
+    run = call("GET", APP + "run")
+    if isinstance(run, dict) and run.get("running"):
+        return the_run(False, False)
+    active = call("GET", APP + "active")
+    if not isinstance(active, dict) or not active.get("id"):
+        raise SystemExit("no project was opened yet")
+    return {"id": active["id"], "name": active.get("name"), "mode": "off", "run_id": None}
 
 
 def the_run(moving: bool, person: bool) -> dict:
@@ -346,6 +360,28 @@ def cmd_points(args: argparse.Namespace) -> None:
         print(f"  {name}: {reach:.0f} cm from the axis ({where}): {'reached, ' + found[0] if found else 'NOT reached'}")
 
 
+HOT_ROTOR_C, HOT_MOS_C = 60, 70
+
+
+def cool_enough() -> None:
+    """Refuse to hold the arm out while a motor is warm or faulted. On 2026-12-17, after about an hour of holds out to
+    55 cm, joint 2 (the shoulder, which carries the arm) stopped on rotor overtemperature about two minutes into the
+    hold at 55 cm and the arm dropped onto the table. Only on a run with the motors panel (the real OpenYAM)."""
+    try:
+        module("motors")
+    except SystemExit:
+        return
+    motors = rpc("motors", "motor_health")
+    motors = motors.get("motors") if isinstance(motors, dict) else motors
+    hot = []
+    for i, m in enumerate(motors or [], start=1):
+        if m.get("fault") or (m.get("rotor_c") or 0) >= HOT_ROTOR_C or (m.get("mos_c") or 0) >= HOT_MOS_C:
+            hot.append(f"motor {i}: {m.get('state_text')}, rotor {m.get('rotor_c')} C, MOS {m.get('mos_c')} C")
+    if hot:
+        raise SystemExit("not holding the arm out now (" + "; ".join(hot) + f"): send it Home and let it cool below {HOT_ROTOR_C} C"
+                         " (a fault needs the project restarted)")
+
+
 def cmd_go(args: argparse.Namespace) -> None:
     run = the_run(True, args.person_at_arm)
     name = args.point.upper()
@@ -357,6 +393,7 @@ def cmd_go(args: argparse.Namespace) -> None:
         raise SystemExit(f"the planner reaches no hold of the fingers over {name}")
     label, q, above = chosen
     stale_run()
+    cool_enough()
     print(f"{name} ({run['mode']} arm): closing the gripper, then above the point and down to {HOVER * 100:.0f} cm ({label}).")
     rpc("skills", "close_gripper", timeout=30)
     with slow():
@@ -384,9 +421,22 @@ def cmd_measure(args: argparse.Namespace) -> None:
         raise SystemExit(f"no point {name}: {', '.join(POINTS)}")
     if not 0 <= args.gap <= 250 or not 100 <= args.fwd <= 700 or (args.side is not None and abs(args.side) > 400):
         raise SystemExit("those readings are not where the point is: --gap 0..250, --fwd 100..700, --side -400..400 (mm)")
-    record(records_file(args, run["id"]), "measure", project=run["id"], point=name, gap_mm=args.gap, fwd_mm=args.fwd, side_mm=args.side)
+    # the joints as the person reads the tape, not only as the arm arrived: a warm shoulder sinks while it holds
+    # (2026-12-17, P55), and the readings then belong to where the arm is now
+    q_now = None
+    try:
+        q_now = rpc("planner", "door_status")["joints"]["position"]  # type: ignore[index]
+    except (SystemExit, KeyError, TypeError):
+        pass
+    arrived = next((e.get("q") for e in reversed(read_records(records_file(args, run["id"]))) if e["kind"] == "go" and e["point"] == name), None)
+    record(records_file(args, run["id"]), "measure", project=run["id"], point=name, gap_mm=args.gap, fwd_mm=args.fwd, side_mm=args.side, q=q_now)
     print(f"{name}: gap {args.gap:.0f} mm (asked {HOVER * 1000:.0f}), object at {args.fwd:.0f} mm along the tape"
           + (f", {args.side:+.0f} mm to the side." if args.side is not None else "."))
+    if q_now and arrived:
+        moved = max(abs(a - b) for a, b in zip(q_now, arrived))
+        if moved > math.radians(0.3):
+            print(f"(the arm moved {math.degrees(moved):.1f} deg at a joint since it arrived: the readings go with where it is now; "
+                  "check the motors' temperatures before the next point)")
     print(f"next: reach_check.py scan {name} --person-at-arm (the object stays where it is)")
 
 
@@ -496,9 +546,9 @@ def points_of(entries: list[dict], offsets: dict) -> dict[str, dict]:
 def observed(arm: Arm, setup: dict, got: dict) -> dict:
     """What the readings say at one point, in the arm's own directions: along the reach (out), across it (left), up."""
     np = arm.np
-    q = got["go"]["q"]
-    believed = arm.finger_end(q)
     m = got["measure"]
+    q = m.get("q") or got["go"]["q"]   # where the arm was as the tape was read (older records: as it arrived)
+    believed = arm.finger_end(q)
     true_xy = np.array([(setup["base_front_mm"] + m["fwd_mm"]) / 1000.0, (m["side_mm"] if m.get("side_mm") is not None else believed[1] * 1000) / 1000.0])
     heading = math.atan2(believed[1], believed[0])
     out_dir, left_dir = np.array([math.cos(heading), math.sin(heading)]), np.array([-math.sin(heading), math.cos(heading)])
@@ -506,7 +556,7 @@ def observed(arm: Arm, setup: dict, got: dict) -> dict:
     tip = (got["go"].get("tip") or {}).get("position")
     row = {
         # this model against the planner's own word for where the tcp was: they agree unless the run had other corrections
-        "model_off_mm": None if not tip else float(np.linalg.norm(arm.tcp_pose(q)[:3, 3] - np.array(tip))) * 1000,
+        "model_off_mm": None if not tip else float(np.linalg.norm(arm.tcp_pose(got["go"]["q"])[:3, 3] - np.array(tip))) * 1000,
         "reach_m": float(np.hypot(*believed[:2])),
         "up_mm": (m["gap_mm"] / 1000.0 - believed[2]) * 1000,
         "out_mm": float(err_xy @ out_dir) * 1000,
@@ -566,11 +616,22 @@ def fit(arm: Arm, rows: list[dict], joints: list[str]) -> tuple[dict[str, float]
             out += [(up + constant - row["up_mm"]) / 1.0, (along - m_out) / 3.0]
             if m_left is not None:
                 out.append((left - m_left) / 3.0)
+        # the base or the fingers are a few mm off the model, not centimetres: without this pull, elbow and wrist
+        # together traded for a constant of -34 mm (2026-12-17)
+        out.append(constant / 5.0)
         return np.array(out)
 
     lim = math.radians(LIMIT_DEG)
     hi = np.r_[[lim] * k, 60.0, [lim] * sideways]
-    solved = least_squares(residuals, np.zeros(k + 1 + sideways), bounds=(-hi, hi), x_scale=np.r_[[0.02] * k, 2.0, [0.02] * sideways])
+    # from several starts (each joint 3 degrees either way as well as none): from zero alone, three joints settled
+    # in a worse fit than two of them (2026-12-17)
+    starts = [np.zeros(k + 1 + sideways)]
+    for i in range(k):
+        for sign in (1, -1):
+            x0 = np.zeros(k + 1 + sideways)
+            x0[i] = sign * math.radians(3.0)
+            starts.append(x0)
+    solved = min((least_squares(residuals, x0, bounds=(-hi, hi), x_scale=np.r_[[0.02] * k, 2.0, [0.02] * sideways]) for x0 in starts), key=lambda r: r.cost)
     x = solved.x
     return dict(zip(joints, x[:k].tolist())), float(x[k]), (float(x[k + 1]) if sideways else 0.0)
 
@@ -621,7 +682,7 @@ def worst(after: dict, names: list[str]) -> float:
 
 
 def load_rows(args: argparse.Namespace) -> tuple[Arm, dict, dict[str, dict], dict, dict]:
-    run = the_run(False, False)
+    run = the_project()
     entries = read_records(records_file(args, run["id"]))
     stored = project(run["id"])
     offsets = stored.get("joint_offsets") or {}
@@ -639,6 +700,12 @@ def load_rows(args: argparse.Namespace) -> tuple[Arm, dict, dict[str, dict], dic
     return arm, setup, rows, offsets, run
 
 
+def left_out(arm: Arm, rows: dict[str, dict], joints: list[str]) -> dict[str, dict]:
+    """Each point as a correction fitted on all the others sees it: the honest test once three or more are measured
+    (2026-12-17: it picked the correction that held within 6 mm where a fixed pair of fit points could not tell)."""
+    return {n: evaluate(arm, rows, [m for m in rows if m != n], joints)["after"][n] for n in rows}
+
+
 def cmd_report(args: argparse.Namespace) -> None:
     arm, setup, rows, offsets, run = load_rows(args)
     print(f"{run['name']}: {len(rows)} point(s) measured with corrections {offsets or 'none'} in effect.\n")
@@ -650,26 +717,35 @@ def cmd_report(args: argparse.Namespace) -> None:
         seeing = f"{r['seeing_mm']:7.0f}" if "seen" in r else f"{'':7}"
         print(f"  {n:6} {r['reach_m'] * 100:5.0f}cm {r['up_mm']:+7.0f} {r['out_mm']:+6.0f} {side:>6} | {miss} | {seeing}")
     names = list(rows)
-    fit_names = [n.strip().upper() for n in args.fit.split(",")] if args.fit else [n for n in ("P25", "P45") if n in rows]
-    held = [n for n in names if n not in fit_names]
+    each_left_out = not args.fit and len(names) >= 3
+    fit_names = names if each_left_out else [n.strip().upper() for n in args.fit.split(",")] if args.fit else [n for n in ("P25", "P45") if n in rows]
+    held = [] if each_left_out else [n for n in names if n not in fit_names]
     if len(fit_names) < 2 or any(n not in rows for n in fit_names):
         print(f"\nThe fit needs two measured points (--fit, now {fit_names}); measured: {names}.")
         return
-    print(f"\nCorrections fitted on {', '.join(fit_names)}, checked on {', '.join(held) or 'no other point yet'}:")
+    if each_left_out:
+        print(f"\nCorrections fitted on all {len(names)} points; each point also judged by a fit on the others (left out):")
+    else:
+        print(f"\nCorrections fitted on {', '.join(fit_names)}, checked on {', '.join(held) or 'no other point yet'}:")
     best = None
     for label, joints in MODELS.items():
-        if len(joints) + 1 > 2 * len(fit_names):
+        if len(joints) + 1 > 2 * (len(fit_names) - (1 if each_left_out else 0)):
             continue
         got = evaluate(arm, rows, fit_names, joints)
-        score = worst(got["after"], held) if held else worst(got["after"], fit_names)
+        unseen = left_out(arm, rows, joints) if each_left_out else {n: got["after"][n] for n in held}
+        score = worst(unseen, list(unseen)) if unseen else worst(got["after"], fit_names)
         offs = ", ".join(f"{j.replace('yam_', '')} {math.degrees(v):+.2f} deg" for j, v in got["delta"].items())
         at_limit = "  (AT THE LIMIT: these readings cannot tell its joints apart)" if any(abs(math.degrees(v)) > LIMIT_DEG - 0.05 for v in got["delta"].values()) else ""
         print(f"  {label:22} {offs:52} constant height {got['constant_mm']:+.1f} mm, tape line turned {got['turn_deg']:+.1f} deg"
-              f" | worst {'unseen' if held else 'fitted'} point {score:.2f} of the pass mark{at_limit}")
+              f" | worst {'unseen' if unseen else 'fitted'} point {score:.2f} of the pass mark{at_limit}")
         for n in names:
             a = got["after"][n]
             side = "" if a["left_mm"] is None else f", side {a['left_mm']:+.0f}"
-            mark = "fit" if n in fit_names else ("pass" if worst(got["after"], [n]) <= 1.0 else "FAIL")
+            if each_left_out:
+                u = unseen[n]
+                mark = f"left out: height {u['up_mm']:+.0f}, out {u['out_mm']:+.0f}, {'pass' if worst(unseen, [n]) <= 1.0 else 'FAIL'}"
+            else:
+                mark = "fit" if n in fit_names else ("pass" if worst(got["after"], [n]) <= 1.0 else "FAIL")
             print(f"      {n}: after it, height {a['up_mm']:+.0f}, out {a['out_mm']:+.0f}{side} mm  [{mark}]")
         # the fewest joints that do about as well (within 0.15 of the mark) as the best: more joints fit the noise too
         # (of as many joints, the better one)
@@ -677,7 +753,9 @@ def cmd_report(args: argparse.Namespace) -> None:
             best = (label, score, got)
     if best:
         label, score, got = best
-        print(f"\nTo use: {label} ({'passes' if score <= 1.0 else 'does NOT pass'} on the points it did not see: worst {score:.2f} of the mark;"
+        where = ("on each point left out of its fit" if each_left_out else "on the points it did not see" if held
+                 else "on the points it was fitted on (none left to check it: measure another)")
+        print(f"\nTo use: {label} ({'passes' if score <= 1.0 else 'does NOT pass'} {where}: worst {score:.2f} of the mark;"
               f" the fewest joints within 0.15 of the best). Write it with: reach_check.py apply --model {label}")
         scans = [n for n in names if "seen" in rows[n]]
         if scans:
@@ -699,18 +777,27 @@ def cmd_apply(args: argparse.Namespace) -> None:
     names = list(rows)
     if len(names) < 3:
         raise SystemExit("measure at least three points (two to fit, one to check) before applying")
-    # first the honest test: fitted on two points, does it hold on the ones the fit did not see?
-    fit_names = [n.strip().upper() for n in args.fit.split(",")] if args.fit else [n for n in ("P25", "P45") if n in rows]
-    held = [n for n in names if n not in fit_names]
-    if len(fit_names) < 2 or not held:
-        raise SystemExit(f"the check needs two points to fit on ({fit_names}) and at least one other; measured: {names}")
-    checked = evaluate(arm, rows, fit_names, joints)
-    score = worst(checked["after"], held)
-    print(f"Fitted on {', '.join(fit_names)}, the {args.model} correction is off by {score:.2f} of the pass mark at worst on {', '.join(held)}.")
+    # first the honest test: does it hold where its fit did not look? Each point left out of a fit on the others, or
+    # (with --fit) the points outside the given ones
+    if args.fit:
+        fit_names = [n.strip().upper() for n in args.fit.split(",")]
+        held = [n for n in names if n not in fit_names]
+        if len(fit_names) < 2 or not held:
+            raise SystemExit(f"the check needs two points to fit on ({fit_names}) and at least one other; measured: {names}")
+        unseen = {n: evaluate(arm, rows, fit_names, joints)["after"][n] for n in held}
+        print(f"Fitted on {', '.join(fit_names)}, ", end="")
+    else:
+        unseen = left_out(arm, rows, joints)
+        print("Each point left out of a fit on the others, ", end="")
+    score = worst(unseen, list(unseen))
+    print(f"the {args.model} correction is off by {score:.2f} of the pass mark at worst on {', '.join(unseen)}.")
     if score > 1.0 and not args.anyway:
-        raise SystemExit("It does not hold where it was not fitted: nothing written (see `report`; --anyway to write it regardless).")
+        print("It does not hold on every point it was not fitted on: the pick reach stops before the first that fails.")
     got = evaluate(arm, rows, names, joints)
-    passing = [n for n in names if worst(got["after"], [n]) <= 1.0]
+    # the reach is where the correction held unseen, not where it was fitted (it always fits there)
+    passing = [n for n in names if (n in unseen and worst(unseen, [n]) <= 1.0) or (n not in unseen and worst(got["after"], [n]) <= 1.0)]
+    if not passing and not args.anyway:
+        raise SystemExit("It holds on no point it was not fitted on: nothing written (see `report`).")
     reach_cm = 0.0
     for n in names:   # nearest first: the reach ends at the first point that fails
         if n not in passing:
@@ -760,7 +847,7 @@ def main() -> None:
     r.add_argument("--with-offsets", help=argparse.SUPPRESS)
     a = sub.add_parser("apply")
     a.add_argument("--model", choices=list(MODELS), required=True, help="the one the report recommends")
-    a.add_argument("--fit", help="the points the honest test fits on (default P25,P45)")
+    a.add_argument("--fit", help="the points the honest test fits on (default: each point left out of a fit on the others)")
     a.add_argument("--yes", action="store_true")
     a.add_argument("--anyway", action="store_true", help=argparse.SUPPRESS)
     a.add_argument("--with-offsets", help=argparse.SUPPRESS)

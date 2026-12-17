@@ -234,34 +234,43 @@ calibration's.
 **C. Check the reach (Person, recommended).** The real OpenYAM reads its joints a few degrees off, and the miss that
 makes grows with how far the arm reaches: on the first real arm a pick at 69 cm came down short and dragged on the
 table, while near the base the same error is about 1.5 cm. The reach check measures it at six points from 25 to 55 cm
-(`P25`, `P35`, `P45`, `P55` straight ahead, `L45` and `R45` at 45 cm turned 30 degrees each way), fits a correction on
-two of them and checks it on the four the fit did not see. About 20 minutes; the arm moves slowly and its fingers stay
-8 cm above the table.
+(`P25`, `P35`, `P45`, `P55` straight ahead, `L45` and `R45` at 45 cm turned 30 degrees each way), fits a correction
+and checks it on points its fit did not see. About 20 minutes; the arm moves slowly and its fingers stay 8 cm above
+the table. On the first real arm (2026-12-17) it took the misses from 12 to 38 mm down to 2 to 6.
 
-You need a ruler, a tape measure taped to the table from the middle of the base's front face, square to it, and a
-small box about 4 cm tall that the Perception panel finds by its word. The project runs on Real hardware.
+You need a tape measure and a line on the table from the middle of the base's front face, square to it, and
+something small to mark the table under the finger tips (a coin). A box about 4 cm tall that the Perception panel
+finds by its word adds the camera's check (`scan`); without one, skip `scan`. The project runs on Real hardware.
+
+**Keep the holds short.** Holding the arm out heats the shoulder motor: on the first real arm joint 2 stopped on rotor
+overtemperature two minutes into the hold at 55 cm, after about an hour of holds, and the arm dropped onto the table.
+Read the three numbers within a minute, send the arm **Home** between points if the session is long, and `go`
+refuses while a motor is warm (rotor 60 C) or faulted. If a motor does stop: do not press Home (the others would drag
+the gripper), hold the arm, **Close project**, fold it by hand, and let it cool 15 to 20 minutes.
 
 ```sh
 cd <this checkout>
 tools/reach_check.py setup --object "small box" --object-mm 40
 tools/reach_check.py points                     # whether the planner reaches all six; nothing moves
 tools/reach_check.py go P25 --person-at-arm     # gripper closed, finger ends 8 cm above the point
-#   Person: the gap from the table to the finger ends (ruler, mm); centre the box under the finger ends;
-#   read its centre on the tape (mm from the base's front face) and its distance to the side of the tape (left +)
+#   Person: the gap from the table up to the very tip of the fingers (mm); a coin on the table right under the tips;
+#   the coin's distance along the line from the base's front face (mm) and from the line (mm, left +)
 tools/reach_check.py measure P25 --gap 66 --fwd 196 --side 0
-tools/reach_check.py scan P25 --person-at-arm   # straight up, the folded rest, looks for the box; then take it away
-#   ... the same for P35, P45, P55, L45, R45, then:
+tools/reach_check.py scan P25 --person-at-arm   # optional, with the box: the folded rest, looks for it; then take it away
+#   ... the same for P35, P45, P55 (and L45, R45), then:
 tools/reach_check.py home --person-at-arm
 PYTHONPATH=src <DimOS checkout>/.venv/bin/python tools/reach_check.py report
 PYTHONPATH=src <DimOS checkout>/.venv/bin/python tools/reach_check.py apply --model <the one report recommends> --yes
 ```
 
-`report` gives each point's errors (height, along the reach, sideways, and what a pick there would miss by), then
-the corrections fitted on `P25` and `P45` and checked on the rest, and which to use. `apply` writes it only when it
-holds on the points it was not fitted on, and saves with the project `joint_offsets` (degrees per joint: every part
-of the run places the hand and the camera with them), `pick_reach_cm` (the farthest point that passed) and
-`reach_check` (where they came from). Then send the arm **Home**, **Restart**, and measure two or three points again:
-the gap should read 80 mm within 5 mm at every distance.
+`report` and `apply` need no arm (they read the records). `report` gives each point's errors (height, along the
+reach, sideways, and what a pick there would miss by), then each correction, judged on every point left out of a fit
+on the others (with two points: fitted on `P25` and `P45`), and which to use. The tape's line is rarely square to the
+arm to the degree: its turn is fitted and taken out (a pick does not feel it; the wrist camera turns with the arm).
+`apply` saves with the project `joint_offsets` (degrees per joint: every part of the run places the hand and the
+camera with them, and the 3D view draws the arm with them), `pick_reach_cm` (up to the first point that fails left
+out) and `reach_check` (where they came from). Then send the arm **Home**, **Restart**, and measure two or three
+points again: the gap should read 80 mm within 5 mm at every distance.
 
 Until the arm is checked, a pick farther than **50 cm** from the base is refused (the agent says so); `pick_reach_cm`
 moves that limit. Before this check existed, the first real arm's fingertips measured 2.2 cm lower than the model
