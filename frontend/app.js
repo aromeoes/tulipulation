@@ -1182,10 +1182,22 @@
       frMat.color.set(cssv('--frustum') || '#7E9AFF').convertSRGBToLinear();
     }
 
-    /** Joint positions by DimOS name ("arm/joint1"): the drawn arm follows them. */
+    /* The run's joint zero corrections (degrees by joint, the project's joint_offsets: a real arm that reads a joint
+       off). The run's model turns each joint's origin by them (tulipulation/arms.py), which is the same as drawing
+       the joint at its reading plus the correction: the drawn arm, its Table gap and its tip then agree with the run. */
+    var offs = {};
+    function setOffsets(given) {
+      offs = {};
+      Object.keys(given || {}).forEach(function (k) {
+        var hit = Object.keys(arm.joints).filter(function (n) { var s = n.split('/').pop(); return s === k || s === 'yam_' + k || 'yam_' + s === k; })[0];
+        if (hit) offs[hit] = T.MathUtils.degToRad(Number(given[k]) || 0);
+      });
+      if (drawn) setJoints(drawn.name, drawn.position);
+    }
+    /** Joint positions by DimOS name ("arm/joint1"), as the arm reads them: the drawn arm follows them. */
     function setJoints(names, positions) {
       var known = 0; drawn = { name: names, position: Array.prototype.slice.call(positions) };
-      for (var i = 0; i < names.length; i++) { var full = names[i], n = full === armInfo.gripper_joint && armInfo.gripper_asset ? armInfo.gripper_asset : arm.joints[full] ? full : full.split('/').pop(); if (arm.joints[n]) known++; arm.setQ(n, full === armInfo.gripper_joint ? drawnJaw(armInfo, positions[i]) : positions[i]); }
+      for (var i = 0; i < names.length; i++) { var full = names[i], n = full === armInfo.gripper_joint && armInfo.gripper_asset ? armInfo.gripper_asset : arm.joints[full] ? full : full.split('/').pop(); if (arm.joints[n]) known++; arm.setQ(n, full === armInfo.gripper_joint ? drawnJaw(armInfo, positions[i]) : positions[i] + (offs[n] || 0)); }
       return known;   // how many of these joints the drawn arm has: none means they belong to another arm
     }
     var wp = new T.Vector3(), wq = new T.Quaternion(), wqi = new T.Quaternion(), eu = new T.Euler();
@@ -1205,7 +1217,7 @@
       orbit.update(); main.render(scene, cam);
     }
     resize(); paint(); requestAnimationFrame(frame);
-    return { resize: resize, setCameras: setCameras, setCameraPose: setCameraPose, setJoints: setJoints, setBody: setBody3, tcpPose: tcpPose, arm: arm, objs: objs, views: views, cam: cam, orbit: orbit, scene: scene, world: world, tcp: tcp, hooks: hooks, main: main, MAINONLY: MAINONLY, layer: layer,
+    return { resize: resize, setCameras: setCameras, setCameraPose: setCameraPose, setJoints: setJoints, setOffsets: setOffsets, setBody: setBody3, tcpPose: tcpPose, arm: arm, objs: objs, views: views, cam: cam, orbit: orbit, scene: scene, world: world, tcp: tcp, hooks: hooks, main: main, MAINONLY: MAINONLY, layer: layer,
       // the simulated bench (table, tag, objects) or, for a real arm, nothing but a floor at the arm's base
       bench: function (on) { benchOn = !!on; benchOnly.forEach(function (m) { m.visible = benchOn; }); world.children.forEach(function (m) { if (m === floor) m.position.z = benchOn ? -0.74 : -0.001; else if (m.userData && m.userData.symbol) m.position.z = benchOn ? -0.739 : 0; }); if (!benchOn) Object.keys(objs).forEach(function (k) { objs[k].visible = false; objs[k].placed = false; }); },
       hide: hide, show: show, shown: function () { return shown; }, drawnJoints: function () { return drawn; },
@@ -1320,6 +1332,9 @@
         if (tulip.onWorld) tulip.onWorld(world3);
       }
       world3.setCameras(p.cameras.length, p.cameras.map(function (c) { return camOf(c.type).model; })); world3.bench(!tulip.real);
+      // the joint corrections this run was started with (what the server handed it), not the project's newest
+      world3.setOffsets(null);
+      getJSON('api/active').then(function (a) { if (proj === p && world3) world3.setOffsets(a && a.id === (p.whole || p).id ? a.joint_offsets : null); }).catch(function () {});
       subs.push(bus.subscribe('coordinator_joint_state', function (m) {
         for (var i = 0; i < m.name.length; i++) { live.joints[m.name[i]] = m.position[i]; var sr = live.seen[m.name[i]]; if (!sr) live.seen[m.name[i]] = [m.position[i], m.position[i]]; else { if (m.position[i] < sr[0]) sr[0] = m.position[i]; if (m.position[i] > sr[1]) sr[1] = m.position[i]; } }
         live.jointsAt = performance.now(); var known = 0; for (var k = 0; k < m.name.length; k++) if (world3.hasJoint(m.name[k]) || world3.hasJoint(m.name[k].split('/').pop()) || m.name[k] === info.gripper_joint) known++;
