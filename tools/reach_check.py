@@ -530,26 +530,49 @@ def predicted(arm: Arm, row: dict, delta: dict[str, float]) -> tuple[float, floa
     return float(e[2]) * 1000, float(e[:2] @ row["out_dir"]) * 1000, float(e[:2] @ row["left_dir"]) * 1000
 
 
-def fit(arm: Arm, rows: list[dict], joints: list[str]) -> tuple[dict[str, float], float]:
-    """Zero corrections (rad) on `joints`, and one constant height (mm, the base or the fingers not where the model has
-    them), that best explain the readings at `rows`. A ruler reads height to about 1 mm, the tape across the table to
-    about 3."""
+LIMIT_DEG = 10.0   # a joint read further off than this is a broken arm, not a zero to correct
+
+
+def measured(row: dict, turn: float) -> tuple[float, float | None]:
+    """The point measured on the tape (out, left of where the arm believes, mm) with the tape's line turned `turn`
+    (rad) from the arm's straight ahead about joint 1. Joint 1's own zero looks the same; neither changes a pick, since
+    the wrist camera turns with the arm."""
+    x, y = row["true_xy"]
+    c, s = math.cos(turn), math.sin(turn)
+    e = (c * x - s * y - row["believed"][0], s * x + c * y - row["believed"][1])
+    out = (e[0] * row["out_dir"][0] + e[1] * row["out_dir"][1]) * 1000
+    left = (e[0] * row["left_dir"][0] + e[1] * row["left_dir"][1]) * 1000
+    return float(out), (float(left) if row["left_mm"] is not None else None)
+
+
+def fit(arm: Arm, rows: list[dict], joints: list[str]) -> tuple[dict[str, float], float, float]:
+    """Zero corrections (rad) on `joints`, one constant height (mm, the base or the fingers not where the model has
+    them) and the tape line's turn from the arm (rad, when sideways was measured) that best explain the readings at
+    `rows`. A ruler reads height to about 1 mm, the tape across the table to about 3. Corrections stay within
+    LIMIT_DEG: with few points, joints the readings cannot tell apart would otherwise run off to any angle."""
     from scipy.optimize import least_squares
 
     np = arm.np
+    sideways = 1 if any(row["left_mm"] is not None for row in rows) else 0
+    k = len(joints)
 
     def residuals(p):
-        delta = dict(zip(joints, p[:-1]))
+        delta = dict(zip(joints, p[:k]))
+        constant, turn = p[k], (p[k + 1] if sideways else 0.0)
         out = []
         for row in rows:
             up, along, left = predicted(arm, row, delta)
-            out += [(up + p[-1] - row["up_mm"]) / 1.0, (along - row["out_mm"]) / 3.0]
-            if row["left_mm"] is not None:
-                out.append((left - row["left_mm"]) / 3.0)
+            m_out, m_left = measured(row, turn)
+            out += [(up + constant - row["up_mm"]) / 1.0, (along - m_out) / 3.0]
+            if m_left is not None:
+                out.append((left - m_left) / 3.0)
         return np.array(out)
 
-    solved = least_squares(residuals, np.zeros(len(joints) + 1), x_scale=np.r_[[0.02] * len(joints), 2.0])
-    return dict(zip(joints, solved.x[:-1].tolist())), float(solved.x[-1])
+    lim = math.radians(LIMIT_DEG)
+    hi = np.r_[[lim] * k, 60.0, [lim] * sideways]
+    solved = least_squares(residuals, np.zeros(k + 1 + sideways), bounds=(-hi, hi), x_scale=np.r_[[0.02] * k, 2.0, [0.02] * sideways])
+    x = solved.x
+    return dict(zip(joints, x[:k].tolist())), float(x[k]), (float(x[k + 1]) if sideways else 0.0)
 
 
 def seen_predicted(arm: Arm, row: dict, delta: dict[str, float], object_mm: float):
@@ -576,13 +599,15 @@ def seen_predicted(arm: Arm, row: dict, delta: dict[str, float], object_mm: floa
 
 
 def evaluate(arm: Arm, rows: dict[str, dict], names_fit: list[str], joints: list[str]) -> dict:
-    delta, constant = fit(arm, [rows[n] for n in names_fit], joints)
+    delta, constant, turn = fit(arm, [rows[n] for n in names_fit], joints)
     table = {}
     for name, row in rows.items():
         up, along, left = predicted(arm, row, delta)
-        after = {"up_mm": row["up_mm"] - up, "out_mm": row["out_mm"] - along, "left_mm": None if row["left_mm"] is None else row["left_mm"] - left}
+        m_out, m_left = measured(row, turn)
+        # the tape's turn is the bench's, not the arm's: taken out everywhere; the constant height stays an error
+        after = {"up_mm": row["up_mm"] - up, "out_mm": m_out - along, "left_mm": None if m_left is None else m_left - left}
         table[name] = after
-    return {"delta": delta, "constant_mm": constant, "after": table}
+    return {"delta": delta, "constant_mm": constant, "turn_deg": math.degrees(turn), "after": table}
 
 
 def worst(after: dict, names: list[str]) -> float:
@@ -638,7 +663,9 @@ def cmd_report(args: argparse.Namespace) -> None:
         got = evaluate(arm, rows, fit_names, joints)
         score = worst(got["after"], held) if held else worst(got["after"], fit_names)
         offs = ", ".join(f"{j.replace('yam_', '')} {math.degrees(v):+.2f} deg" for j, v in got["delta"].items())
-        print(f"  {label:22} {offs:52} constant height {got['constant_mm']:+.1f} mm | worst {'unseen' if held else 'fitted'} point {score:.2f} of the pass mark")
+        at_limit = "  (AT THE LIMIT: these readings cannot tell its joints apart)" if any(abs(math.degrees(v)) > LIMIT_DEG - 0.05 for v in got["delta"].values()) else ""
+        print(f"  {label:22} {offs:52} constant height {got['constant_mm']:+.1f} mm, tape line turned {got['turn_deg']:+.1f} deg"
+              f" | worst {'unseen' if held else 'fitted'} point {score:.2f} of the pass mark{at_limit}")
         for n in names:
             a = got["after"][n]
             side = "" if a["left_mm"] is None else f", side {a['left_mm']:+.0f}"
@@ -695,7 +722,7 @@ def cmd_apply(args: argparse.Namespace) -> None:
     body = {
         "joint_offsets": {j: v for j, v in new.items() if v},
         "reach_check": {"measured_at": dt.datetime.now().isoformat(timespec="seconds"), "model": args.model, "points": names,
-                        "passing": passing, "constant_mm": round(got["constant_mm"], 1), "records": str(records_file(args, run["id"]))},
+                        "passing": passing, "constant_mm": round(got["constant_mm"], 1), "tape_turn_deg": round(got["turn_deg"], 2), "records": str(records_file(args, run["id"]))},
     }
     if reach_cm >= 15:
         body["pick_reach_cm"] = reach_cm

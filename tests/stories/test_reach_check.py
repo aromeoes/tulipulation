@@ -166,21 +166,43 @@ def _hold(arm, x, y):
     raise AssertionError(f"no hold reaches ({x}, {y})")
 
 
-def _session(truth, constant_mm=1.5):
-    """The records a session would leave if the arm's true joints were the readings plus `truth`."""
+def _session(truth, constant_mm=1.5, tape_turn_deg=0.0):
+    """The records a session would leave if the arm's true joints were the readings plus `truth`, read on a tape whose
+    line is turned `tape_turn_deg` from the arm's straight ahead."""
     arm = rc.Arm({})
     rng = np.random.default_rng(7)
     setup = {"kind": "setup", "base_front_mm": 35.0, "object_mm": 40.0, "object": "small box"}
     entries = [setup]
+    c, s = math.cos(math.radians(tape_turn_deg)), math.sin(math.radians(tape_turn_deg))
     for name, (x, y) in rc.POINTS.items():
         q = _hold(arm, x, y)
         believed_tcp = arm.tcp_pose(q)[:3, 3]
         true_end = arm.finger_end(q, truth)
+        on_tape = (c * true_end[0] + s * true_end[1], -s * true_end[0] + c * true_end[1])
         entries.append({"kind": "go", "point": name, "target": [x, y, rc.HOVER], "q": q, "tip": {"position": list(believed_tcp)}, "offsets": {}})
         noise = rng.uniform(-0.5, 0.5, 3)
         entries.append({"kind": "measure", "point": name, "gap_mm": true_end[2] * 1000 + constant_mm + noise[0],
-                        "fwd_mm": true_end[0] * 1000 - 35.0 + noise[1], "side_mm": true_end[1] * 1000 + noise[2]})
+                        "fwd_mm": on_tape[0] * 1000 - 35.0 + noise[1], "side_mm": on_tape[1] * 1000 + noise[2]})
     return arm, setup, entries
+
+
+def test_a_tape_turned_from_the_arm_is_not_taken_for_an_arm_error():
+    # 2026-12-17: 9 mm left at 25 cm, 13 at 35: the tape's line about 2 degrees off the arm's straight ahead. The fit
+    # takes it out (a pick does not feel it: the wrist camera turns with the arm) and finds the joint error under it
+    arm, setup, entries = _session(ELBOW, tape_turn_deg=-2.1)
+    rows = _rows(arm, setup, entries)
+    assert rows["P55"]["left_mm"] > 15   # as measured, it grows with the reach
+    got = rc.evaluate(arm, rows, ["P25", "P45"], rc.MODELS["elbow"])
+    assert got["turn_deg"] == pytest.approx(-2.1, abs=0.3)
+    assert math.degrees(got["delta"]["yam_joint3"]) == pytest.approx(-3.75, abs=0.3)
+    assert rc.worst(got["after"], [n for n in rows if n not in ("P25", "P45")]) < 0.6
+
+
+def test_corrections_stay_within_the_limit_when_two_points_cannot_tell_three_joints_apart():
+    arm, setup, entries = _session(MIXED)
+    rows = _rows(arm, setup, entries)
+    got = rc.evaluate(arm, rows, ["P25", "P35"], rc.MODELS["shoulder+elbow+wrist"])
+    assert all(abs(math.degrees(v)) <= rc.LIMIT_DEG + 1e-6 for v in got["delta"].values())
 
 
 def _rows(arm, setup, entries):
