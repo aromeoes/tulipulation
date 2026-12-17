@@ -97,6 +97,34 @@ def test_the_shape_s_points_give_the_grasp_its_true_top_and_foot():
     assert across == pytest.approx(2 * CUP["rim_r"], abs=0.002) and across < 0.10 - 0.01, "it fits between the open fingers"
 
 
+def test_the_fingers_close_on_the_cup_s_axis_with_the_palm_clear_of_it():
+    # the first pick of the cup on the real arm: pads 1.5 cm short of its axis (to keep the palm off its near side),
+    # and closing, the fingers pushed the cup away (2026-12-17). Now the pads are at its axis and the palm over it.
+    from scipy.spatial.transform import Rotation
+
+    from tulipulation import standing_grasp as sg
+
+    cup = {"foot_xy": [0.4514, 0.0458], "foot_r": 0.0366, "rim_r": 0.0396, "height": 0.0985}   # as the real scan fitted it
+    points = standing_shape.points(cup, 0.0).astype(float)
+    low, high = (float(v) for v in np.quantile(points[:, 2], [0.02, 0.98]))
+    aim = arms.OPENYAM_AIM
+    offered = dict(sg.around(points, low, high, aim, 0.10))
+    axis = np.array(cup["foot_xy"])
+    for kind in ("angled +0", "angled +25", "angled -25"):
+        pose = offered[kind]
+        m = Rotation.from_quat([pose.orientation.x, pose.orientation.y, pose.orientation.z, pose.orientation.w]).as_matrix()
+        approach, closing = m[:, 2], m[:, 1]
+        tip = np.array([pose.position.x, pose.position.y, pose.position.z])
+        pad = tip - approach * aim["pad_behind_tcp"]
+        palm = tip - approach * aim["palm_behind_tcp"]
+        # the pads' middle on the line through the axis along the closing: nothing of the cup in front of them
+        off_axis = (pad[:2] - axis) - closing[:2] * float((pad[:2] - axis) @ closing[:2])
+        assert np.linalg.norm(off_axis) < 0.002, (kind, off_axis)
+        assert palm[2] >= cup["height"] + 0.009, (kind, palm[2])
+        assert pad[2] <= cup["height"] - 0.015 and tip[2] + approach[2] * aim["fingertip_reach"] > 0.03, (kind, pad[2])
+    assert offered["angled +0"].position.z == pytest.approx(0.073, abs=0.003)
+
+
 @pytest.mark.parametrize("name,size,place", [
     ("a pen lying down", (0.012, 0.15, 0.012), (0.40, 0.0)),
     ("a flat charger", (0.06, 0.06, 0.012), (0.40, 0.05)),

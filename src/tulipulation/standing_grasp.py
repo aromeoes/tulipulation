@@ -71,6 +71,10 @@ PREGRASP = 0.10
 SIDEWAYS = (0.0, 25.0, -25.0)
 #: Room left between the object and each open finger, and between the palm and the object, metres.
 MARGIN = 0.005
+#: The palm above an object's top when a grasp reaches over it to put the pads at its axis, metres.
+PALM_OVER = 0.01
+#: The least of the object's body above the pads (their middle), for them to close on it, metres.
+PAD_ROOM = 0.015
 
 
 class ReachSpec(Spec, Protocol):
@@ -139,12 +143,21 @@ def around(points: np.ndarray, low: float, high: float, aim: dict[str, float], o
             across = points[:, :2] @ closing[:2]
             if float(across.max() - across.min()) > opening - 2 * MARGIN:
                 continue
-            # the pads at the object's axis and mid-height, unless the palm would then touch its near side
+            # the pads at the object's axis and mid-height. Where the palm would then meet the object's near side, the
+            # grasp goes up until the palm passes over its top; only when that leaves the pads no body to close on are
+            # they drawn back short of the axis, as before. Fingers closing in front of a round thing's axis squeeze
+            # it away: the mate cup on the real OpenYAM, 2026-12-17, pads 1.5 cm short of its axis, slid out of them.
             along = points[:, :2] @ h[:2]
             near = float(along.min())
-            depth = min(float(centre @ h[:2]), near + (palm - pad_behind) * math.sin(t) - MARGIN)
+            axis = float(centre @ h[:2])
+            back = palm - pad_behind   # the palm behind the pads, along the approach
             middle = (low + high) / 2.0
-            pad = np.array([centre[0], centre[1], middle]) + h * (depth - float(centre @ h[:2]))
+            depth, height = axis, middle
+            if axis - back * math.sin(t) > near - MARGIN and middle + back * math.cos(t) < high + PALM_OVER:
+                height = high + PALM_OVER - back * math.cos(t)
+                if height > high - PAD_ROOM:   # no body left between the pads: drawn back short of the axis
+                    depth, height = min(axis, near + back * math.sin(t) - MARGIN), middle
+            pad = np.array([centre[0], centre[1], height]) + h * (depth - axis)
             tip = pad + approach * pad_behind
             # the fingertips (and the pads' lower edge, 1.5 cm) clear of what the object stands on
             lowest = min(float(tip[2] + approach[2] * reach), float(pad[2]) - 0.015)
