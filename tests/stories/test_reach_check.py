@@ -35,6 +35,7 @@ rc = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(rc)
 
 ELBOW = {"yam_joint3": math.radians(-3.75)}   # the 2026-12-14 board views' best fit
+WRIST = {"yam_joint4": math.radians(-4.9)}   # what the arm at rest suggested on 2026-12-17 (its wrist piece resting on the shoulder motor)
 MIXED = {"yam_joint2": math.radians(4.04), "yam_joint3": math.radians(1.34), "yam_joint4": math.radians(-3.77)}
 KIT_CAMERA = {"translation_xyz": [0.074, 0.001, -0.071], "rotation_xyzw": [0.0, 0.0, 0.0, 1.0]}
 
@@ -210,6 +211,16 @@ def test_a_correction_of_the_wrong_joints_is_caught_where_it_was_not_fitted():
     # the fit did not see are what catch it; the right joints pass on them
     assert rc.worst(elbow["after"], held) > 2.0 and rc.worst(full["after"], held) < 0.6
     assert elbow["after"]["P55"]["up_mm"] < -10
+
+
+def test_a_wrist_error_is_told_from_an_elbow_error():
+    arm, setup, entries = _session(WRIST)
+    rows = _rows(arm, setup, entries)
+    held = [n for n in rows if n not in ("P25", "P45")]
+    wrist = rc.evaluate(arm, rows, ["P25", "P45"], rc.MODELS["wrist"])
+    elbow = rc.evaluate(arm, rows, ["P25", "P45"], rc.MODELS["elbow"])
+    assert math.degrees(wrist["delta"]["yam_joint4"]) == pytest.approx(-4.9, abs=0.3)
+    assert rc.worst(wrist["after"], held) < 0.6 and rc.worst(elbow["after"], held) > 1.0
 
 
 def test_the_camera_agrees_with_the_fitted_correction():

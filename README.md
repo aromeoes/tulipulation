@@ -253,7 +253,7 @@ tools/reach_check.py scan P25 --person-at-arm   # straight up, the folded rest, 
 #   ... the same for P35, P45, P55, L45, R45, then:
 tools/reach_check.py home --person-at-arm
 PYTHONPATH=src <DimOS checkout>/.venv/bin/python tools/reach_check.py report
-PYTHONPATH=src <DimOS checkout>/.venv/bin/python tools/reach_check.py apply --model elbow --yes
+PYTHONPATH=src <DimOS checkout>/.venv/bin/python tools/reach_check.py apply --model <the one report recommends> --yes
 ```
 
 `report` gives each point's errors (height, along the reach, sideways, and what a pick there would miss by), then

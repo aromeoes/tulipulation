@@ -74,7 +74,16 @@ SPEED = 0.3
 PASS_HEIGHT_MM = 5.0
 PASS_PLANE_MM = 10.0
 #: The corrections tried: which joints each one turns ("elbow" is the 2026-12-14 board views' best fit).
-MODELS = {"elbow": ["yam_joint3"], "shoulder+elbow": ["yam_joint2", "yam_joint3"], "shoulder+elbow+wrist": ["yam_joint2", "yam_joint3", "yam_joint4"]}
+# fewest joints first (the report recommends the fewest that do about as well as the best). The wrist: on 2026-12-17
+# the arm at rest had its wrist piece resting on the shoulder motor, 4.9 mm apart in the model, and its fingers 1.5 cm
+# lower than the model said; both fit the wrist 4.9 degrees off with the rest right, as well as other mixes
+MODELS = {
+    "elbow": ["yam_joint3"],
+    "wrist": ["yam_joint4"],
+    "shoulder+elbow": ["yam_joint2", "yam_joint3"],
+    "elbow+wrist": ["yam_joint3", "yam_joint4"],
+    "shoulder+elbow+wrist": ["yam_joint2", "yam_joint3", "yam_joint4"],
+}
 
 
 # ───────── talking to the app ─────────
@@ -636,7 +645,8 @@ def cmd_report(args: argparse.Namespace) -> None:
             mark = "fit" if n in fit_names else ("pass" if worst(got["after"], [n]) <= 1.0 else "FAIL")
             print(f"      {n}: after it, height {a['up_mm']:+.0f}, out {a['out_mm']:+.0f}{side} mm  [{mark}]")
         # the fewest joints that do about as well (within 0.15 of the mark) as the best: more joints fit the noise too
-        if best is None or score < best[1] - 0.15:
+        # (of as many joints, the better one)
+        if best is None or score < best[1] - 0.15 or (len(joints) == len(MODELS[best[0]]) and score < best[1]):
             best = (label, score, got)
     if best:
         label, score, got = best
@@ -722,7 +732,7 @@ def main() -> None:
     r.add_argument("--fit", help="the points to fit on, e.g. P25,P45 (the rest check it)")
     r.add_argument("--with-offsets", help=argparse.SUPPRESS)
     a = sub.add_parser("apply")
-    a.add_argument("--model", choices=list(MODELS), default="elbow")
+    a.add_argument("--model", choices=list(MODELS), required=True, help="the one the report recommends")
     a.add_argument("--fit", help="the points the honest test fits on (default P25,P45)")
     a.add_argument("--yes", action="store_true")
     a.add_argument("--anyway", action="store_true", help=argparse.SUPPRESS)
