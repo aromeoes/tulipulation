@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -424,6 +425,42 @@ def gripper_open_cap(given: object) -> dict | None:
     return {"cap": round(cap, 3), **{k: given[k] for k in ("measured_at", "table", "stop_at", "free_torque_nm", "how") if k in given}}  # type: ignore[index]
 
 
+def joint_offsets(given: object) -> dict | None:
+    """The real arm's joint zero corrections, in degrees by joint ("yam_joint3": -3.75): the true angle is the reading
+    plus it. The reach check measures them (tools/reach_check.py); the run puts them in its model (arms.py)."""
+    if not given:
+        return None
+    if not isinstance(given, dict):
+        raise ApiError(400, "joint corrections are degrees by joint name")
+    out = {}
+    for name, value in given.items():
+        short = str(name).split("/")[-1]
+        if not re.fullmatch(r"(yam_)?joint[1-6]", short):
+            raise ApiError(400, f"{name!r} is not one of the arm's turning joints (joint1 to joint6)")
+        try:
+            degrees = float(value)
+        except (TypeError, ValueError):
+            raise ApiError(400, f"the correction of {short} is a number of degrees") from None
+        if not math.isfinite(degrees) or abs(degrees) > 10:
+            raise ApiError(400, f"a correction of {degrees} degrees on {short} is not a joint reading's error (at most 10)")
+        if degrees:
+            out[short] = round(degrees, 3)
+    return out or None
+
+
+def pick_reach_cm(given: object) -> float | None:
+    """How far from the arm's base (cm) the real arm picks: as far as the reach check found it accurate."""
+    if given is None:
+        return None
+    try:
+        reach = float(given)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        raise ApiError(400, "the pick reach is a number of centimetres") from None
+    if not 15 <= reach <= 100:
+        raise ApiError(400, f"a pick reach of {reach} cm is not between 15 and 100")
+    return round(reach, 1)
+
+
 def taught_grasps(given: object) -> dict:
     """The grasps taught from the arm's pose, one per thing (taught_grasp.py), checked."""
     if not isinstance(given, dict):
@@ -470,6 +507,13 @@ def update_project(project_id: str, body: dict) -> dict:
                 project[key] = body[key]
         if "gripper_open_cap" in body:
             project["gripper_open_cap"] = gripper_open_cap(body["gripper_open_cap"])
+        if "joint_offsets" in body:
+            project["joint_offsets"] = joint_offsets(body["joint_offsets"])
+        if "pick_reach_cm" in body:
+            project["pick_reach_cm"] = pick_reach_cm(body["pick_reach_cm"])
+        if "reach_check" in body:
+            # where the corrections and the reach came from: the tool's summary, kept as it sent it
+            project["reach_check"] = body["reach_check"] if isinstance(body["reach_check"], dict) else None
         if "taught_grasps" in body:
             project["taught_grasps"] = taught_grasps(body["taught_grasps"])
         if "calibration_target" in body:

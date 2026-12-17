@@ -107,6 +107,16 @@ def _taught_grasps(project: dict[str, Any]) -> Any:
     return TaughtGrasps.blueprint(project_api=_project_api(project))
 
 
+def real_pick_reach_m(project: dict[str, Any]) -> float | None:
+    """How far from its base (m) the real arm picks: as far as the reach check found it accurate (the project's
+    `pick_reach_cm`), else the arm's default (arms.REAL_PICK_REACH_CM); None: no limit."""
+    try:
+        given = float(project["pick_reach_cm"])
+    except (KeyError, TypeError, ValueError):
+        given = arms.REAL_PICK_REACH_CM.get(project.get("arm") or "")
+    return None if not given else given / 100.0
+
+
 def real_open_cap(project: dict[str, Any], arm: Any) -> float:
     """How far the real gripper may open: the limit measured on this project's arm (gripper_open_limit.py), else the
     arm's default (arms.py)."""
@@ -187,7 +197,9 @@ def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
         raise ValueError(f"the {arm_id} cannot be run on real hardware by this app yet (can: {sorted(REAL_CONNECTIONS)})")
     if asked["connection"] not in ("mock", REAL_CONNECTIONS[arm_id]):
         raise ValueError(f"the {arm_id} is not driven through the {asked['connection']!r} connection")
-    arm = arms.spec(arm_id, real=True)
+    # the joints' zero corrections the reach check measured on this arm (tools/reach_check.py), in every part of the
+    # run that places the hand or the wrist camera from the joint readings (arms.with_joint_offsets)
+    arm = arms.spec(arm_id, real=True, joint_offsets_deg=project.get("joint_offsets") or None)
     # the planner's model: the arm's own, or one that tolerates the real arm resting on its stops (arms.ArmSpec)
     planner_model = arm.planner_model or arm.model
     tasks = [
@@ -389,9 +401,9 @@ def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
         sees = bool(known and features["perception"] and not asked.get("camera_only") and (camera_kind == "oak" or table_depth))
         if sees:
             # Calibrated on this arm: the same seeing and pick skills as the simulated bench's, in the world frame.
-            from dimos.manipulation.pick_and_place_module import PickAndPlaceModule
-
+            # DimOS's pick, refused beyond the distance the arm is known to pick accurately (reach_limit.py)
             from tulipulation.grasp_preview import GraspPreview
+            from tulipulation.reach_limit import LimitedPick
             from tulipulation.scene_facts import SceneFacts
             from tulipulation.standing_grasp import StandingGrasp
 
@@ -399,7 +411,7 @@ def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
             parts += [
                 GraspPreview.blueprint(),
                 SceneFacts.blueprint(),
-                PickAndPlaceModule.blueprint(planning_frame="world", robot=planner_model),
+                LimitedPick.blueprint(instance_name="PickAndPlaceModule", planning_frame="world", robot=planner_model, pick_reach_m=real_pick_reach_m(project)),
                 StandingGrasp.blueprint(instance_name="HeuristicGraspModule", project_api=_project_api(project), **arm.grasp_aim,
                                         **({"support_z": table_top} if table_depth else {})),
                 _taught_grasps(project),

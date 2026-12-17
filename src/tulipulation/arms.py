@@ -261,16 +261,83 @@ def _openyam(real: bool = False) -> ArmSpec:
 _BUILDERS = {"b601": _b601, "xarm7": _xarm7, "openyam": _openyam}
 
 
+#: How far from its base (cm) a real arm picks until the reach check (tools/reach_check.py) has measured it further:
+#: the project's `pick_reach_cm` wins. The OpenYAM's joints read a few degrees off, and the miss that makes grows with
+#: the reach (a pick at 69 cm dragged on the table on 2026-12-15; docs/real-hardware.md). 50 cm: where the 2026-12-14
+#: board views put the error near 1.5 cm, before any correction.
+REAL_PICK_REACH_CM = {"openyam": 50.0}
+
 #: Arms the app can run on real hardware, each through DimOS's stock connection for it. The xArm7 is not one yet:
 #: DimOS drives it over the network (its IP address), and none has been here to try it on.
 REAL = ("b601", "openyam")
 
 
-def spec(arm: str, real: bool = False) -> ArmSpec:
+def spec(arm: str, real: bool = False, joint_offsets_deg: dict[str, float] | None = None) -> ArmSpec:
+    """The arm as a project runs it. `joint_offsets_deg` (real arms only): the project's `joint_offsets`, the joints'
+    zero corrections the reach check measured (`with_joint_offsets`), in degrees."""
     if arm not in _BUILDERS:
         raise ValueError(f"arm {arm!r} has no simulated bench yet (have: {sorted(_BUILDERS)})")
     if real:
         if arm not in REAL:
             raise ValueError(f"arm {arm!r} cannot be run on real hardware by this app yet (can: {sorted(REAL)})")
-        return _BUILDERS[arm](real=True)
+        built = _BUILDERS[arm](real=True)
+        offsets = {name: math.radians(float(value)) for name, value in (joint_offsets_deg or {}).items() if float(value) != 0.0}
+        if not offsets:
+            return built
+        return replace(
+            built,
+            model=built.model.model_copy(update={"model": with_joint_offsets(built.model.model, offsets)}),
+            planner_model=None
+            if built.planner_model is None
+            else built.planner_model.model_copy(update={"model": with_joint_offsets(built.planner_model.model, offsets)}),
+        )
+    if any(float(value) != 0.0 for value in (joint_offsets_deg or {}).values()):
+        raise ValueError("joint zero corrections are for a real arm: the simulated one reads its joints exactly")
     return _BUILDERS[arm]()
+
+
+def with_joint_offsets(model: Any, offsets: dict[str, float]) -> Any:
+    """`model` (a DimOS RobotModel) with each named joint's zero moved: the joint's true angle is its reading plus
+    `offsets[name]` (rad; a name with or without the robot's prefix, "yam_joint3" or "arm/yam_joint3").
+
+    Why: the real OpenYAM reads its joints a few degrees off (tools/reach_check.py measures it; docs/real-hardware.md).
+    Every part of a run places the hand, and the wrist camera on it, from the joint readings through this model: the
+    coordinator's frames, the planner, the jog and the pick. Turning the joint's origin by the offset about the
+    joint's own axis gives, for every reading q, the hand where it really is: origin * R(axis, offset) * R(axis, q)
+    = origin * R(axis, q + offset). The limits stay as they are: they are the motors' readings, as the commands are.
+    DimOS's RobotModel has no joint-zero setting, so this rewrites the model's materialized URDF (its meshes already
+    resolved to absolute paths) and makes a model of that. Apply it last: the result names its joints as loaded."""
+    import xml.etree.ElementTree as ET
+
+    from dimos.robot.assets.model import RobotModel
+    from scipy.spatial.transform import Rotation
+
+    wanted = {name: float(value) for name, value in offsets.items() if float(value) != 0.0}
+    if not wanted:
+        return model
+    loaded = model.load()
+    root = ET.fromstring(loaded.xml)
+    done: set[str] = set()
+    for joint in root.findall("joint"):
+        name = str(joint.get("name") or "")
+        short = name.split("/")[-1]
+        key = name if name in wanted else short if short in wanted else None
+        if key is None:
+            continue
+        if joint.get("type") not in ("revolute", "continuous"):
+            raise ValueError(f"{name} is a {joint.get('type')} joint: only a turning joint has a zero to correct")
+        axis_element = joint.find("axis")
+        axis = [float(v) for v in (axis_element.get("xyz") if axis_element is not None else "1 0 0").split()]
+        length = math.sqrt(sum(v * v for v in axis))
+        origin = joint.find("origin")
+        if origin is None:
+            origin = ET.SubElement(joint, "origin", xyz="0 0 0", rpy="0 0 0")
+        rpy = [float(v) for v in (origin.get("rpy") or "0 0 0").split()]
+        # URDF's rpy turns about the fixed axes x, then y, then z: scipy's extrinsic "xyz"
+        turned = Rotation.from_euler("xyz", rpy) * Rotation.from_rotvec([v / length * wanted[key] for v in axis])
+        origin.set("rpy", " ".join(repr(float(v)) for v in turned.as_euler("xyz")))
+        done.add(key)
+    missing = sorted(set(wanted) - done)
+    if missing:
+        raise ValueError(f"the model has no joint named {', '.join(missing)}")
+    return RobotModel.from_urdf_string(ET.tostring(root, encoding="unicode"), package_paths=dict(loaded.package_paths))

@@ -107,7 +107,8 @@ def test_the_module_undistorts_with_dimos_rectifier_and_sends_rgbd():
 
 def _entries(project, asked):
     built = generator.build_real(project, asked)
-    return {e.module.__name__: e for e in built.blueprints}, built
+    # the real run's pick is DimOS's PickAndPlaceModule held to the arm's measured reach (reach_limit.LimitedPick)
+    return {"PickAndPlaceModule" if e.module.__name__ == "LimitedPick" else e.module.__name__: e for e in built.blueprints}, built
 
 
 def test_a_calibrated_usb_camera_gets_depth_from_the_table_and_dimos_pick_skills(monkeypatch):

@@ -188,7 +188,8 @@ def test_the_real_build_takes_the_real_calibration_and_only_then_the_pick_skills
 
     def built(camera: dict, asked: dict | None = None) -> tuple[set[str], list]:
         blueprint = generator.build_real({"arm": "b601", "cameras": [camera], "features": {"agent": False}}, asked or {"connection": "mock", "camera": "oak"})
-        names = {entry.module.__name__ for entry in blueprint.blueprints}
+        # the real run's pick is DimOS's PickAndPlaceModule held to the arm's measured reach (reach_limit.LimitedPick)
+        names = {"PickAndPlaceModule" if entry.module.__name__ == "LimitedPick" else entry.module.__name__ for entry in blueprint.blueprints}
         poses = next(entry.kwargs for entry in blueprint.blueprints if entry.module.__name__ == "CameraPoses")["cameras"]
         return names, poses
 
