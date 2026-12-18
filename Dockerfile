@@ -9,9 +9,10 @@ ARG CUDA_IMAGE=nvidia/cuda:12.8.1-runtime-ubuntu24.04@sha256:ebef3c171eeef0298e4
 ARG UV_IMAGE=ghcr.io/astral-sh/uv:0.13.1@sha256:4a1f3666816dafadd20ceb71eac9a7d56d7ef30279f7d64048519ab901ada336
 ARG NIX_IMAGE=nixos/nix:2.28.3@sha256:e623d73af9cac82d1b50784c83e0cf2a4b83bfd2cfe8d5b67809a2fc94e043ac
 
+# DimOS main of 2026-12-03 (gateway API 9.4.0): the commit the app is ported to (README.md, "The DimOS it runs on").
+# It has no tag, so it is fetched by its id.
 ARG DIMOS_REPO=https://github.com/dimensionalOS/dimos
-ARG DIMOS_TAG=desktop-gateway-v8.5.1
-ARG DIMOS_COMMIT=2f26c136adec15a2859f5c3af0424b7b55d3093c
+ARG DIMOS_COMMIT=c1ff37f8208929d41d4164aaefc927a7ec4efbff
 
 FROM ${UV_IMAGE} AS uv
 
@@ -21,9 +22,10 @@ FROM ${UV_IMAGE} AS uv
 # no nix at run time.
 FROM ${NIX_IMAGE} AS recorder
 ARG DIMOS_REPO
-ARG DIMOS_TAG
 ARG DIMOS_COMMIT
-RUN git clone --depth 1 --branch "${DIMOS_TAG}" "${DIMOS_REPO}" /src \
+RUN git init -q /src && git -C /src remote add origin "${DIMOS_REPO}" \
+    && git -C /src fetch -q --depth 1 origin "${DIMOS_COMMIT}" \
+    && git -C /src checkout -q --detach FETCH_HEAD \
     && test "$(git -C /src rev-parse HEAD)" = "${DIMOS_COMMIT}"
 WORKDIR /src/dimos/experimental/memory/rust
 # DimOS's public binary cache (the key is the one Desktop's installer trusts, docs/install.md).
@@ -70,25 +72,29 @@ ENV UV_PYTHON_INSTALL_DIR=/opt/python \
     UV_LINK_MODE=copy \
     UV_NO_PROGRESS=1
 
-# ── DimOS at the tag the app was built against, with its Python environment ──────────────────
+# ── DimOS at the commit the app was built against, with its Python environment ───────────────
 ARG DIMOS_REPO
-ARG DIMOS_TAG
 ARG DIMOS_COMMIT
 ARG PYTHON_VERSION=3.12.15
-RUN GIT_LFS_SKIP_SMUDGE=1 git clone --depth 1 --branch "${DIMOS_TAG}" "${DIMOS_REPO}" /opt/dimos \
+RUN export GIT_LFS_SKIP_SMUDGE=1 \
+    && git init -q /opt/dimos && git -C /opt/dimos remote add origin "${DIMOS_REPO}" \
+    && git -C /opt/dimos fetch -q --depth 1 origin "${DIMOS_COMMIT}" \
+    && git -C /opt/dimos checkout -q --detach FETCH_HEAD \
     && test "$(git -C /opt/dimos rev-parse HEAD)" = "${DIMOS_COMMIT}"
 WORKDIR /opt/dimos
-# The extras of the manual install (docs/build-notes.md); versions come from DimOS's uv.lock
-# (torch 2.7.1+cu128 among them).
+# The extras of the manual install (README.md, "Install the app"); versions come from DimOS's uv.lock
+# (torch 2.7.1+cu128 among them). yolo: Ultralytics, for the YOLO-E masks and detector (AGPL-3.0,
+# so DimOS keeps it out of its other extras).
 RUN --mount=type=cache,target=/home/tulip/.cache/uv,uid=1000,gid=1000 \
     uv python install "${PYTHON_VERSION}" \
     && uv sync --frozen --python "${PYTHON_VERSION}" \
-        --extra manipulation --extra mapping --extra apriltag --extra cuda --extra learning \
+        --extra manipulation --extra mapping --extra apriltag --extra cuda --extra learning --extra yolo \
         --no-default-groups
 
-# The two DimOS data sets the bench needs (git LFS, fetched and unpacked by DimOS's own loader),
-# so a first launch does not download them.
-RUN .venv/bin/python -c "from dimos.utils.data import get_data; [print(get_data(n)) for n in ('xarm_grasp_sim', 'models_yoloe')]" \
+# The DimOS data set the bench needs (git LFS, fetched and unpacked by DimOS's own loader), so a
+# first launch does not download it. The YOLO-E weights are no longer a data set: Ultralytics
+# downloads them at their first use, into the cache volume.
+RUN .venv/bin/python -c "from dimos.utils.data import get_data; [print(get_data(n)) for n in ('xarm_grasp_sim',)]" \
     && rm -rf .git/lfs/objects
 
 # The recorder, where DimOS looks for it (so it is not built at launch).

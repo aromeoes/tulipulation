@@ -5,17 +5,25 @@ hub, and the app. Written and tested on 2026-11-18 on `omarchy` (20 cores, RTX 3
 rounds: first without a GPU in the container, then with the GPU after nvidia-container-toolkit 1.20.1 was installed
 (NVIDIA driver 615.78.08, CDI spec in `/etc/cdi/nvidia.yaml`). Each number below says which round it is from.
 
-**2026-12-10: the image does not run this version of the app.** It pins DimOS `desktop-gateway-v8.5.1`; the app now
-needs DimOS `main` of 2026-12-03 or later (`README.md`, "The DimOS it runs on"), and the `yolo` extra in the `uv sync`
-line. The Dockerfile was not rebuilt on the newer DimOS: everything below is the image as measured on the old tag.
+**2026-12-18: the image runs DimOS `main` at `c1ff37f820`** (2026-12-03, gateway API 9.4.0), the commit the app is
+ported to (`README.md`, "The DimOS it runs on"), with the `yolo` extra. Until then it pinned `desktop-gateway-v8.5.1`,
+which lacks two modules the app imports (`dimos.manipulation.manipulation_localize`,
+`dimos.simulation.engines.mujoco_arm_connection`), so every project launch failed. The open OpenYAM pull requests the
+Legion's DimOS has on top of that commit are not in the image: they are the real arm's fixes (gains, gravity model,
+learned controller) and a jog fix, and the image is simulation only. Before the change, on the Legion without Docker:
+the image's steps (fetch by commit id, `uv sync --frozen` with uv 0.13.1, the data step; the recorder's build is in
+DimOS's binary cache), then `entrypoint.sh` in a network, PID and mount namespace of its own with no GPU, and
+`docker/smoke_check.py` against it: 8 of 8 steps passed (B601 project running 167 s after the click on empty caches,
+joints and camera pictures in the page, the jog moved the arm, stop). The measurements below are from the image on the
+old tag (2026-11-18) unless a line says otherwise.
 
 ## What is in the image
 
 | Part | Version | Where | How it gets there |
 |---|---|---|---|
 | Base | `nvidia/cuda:12.8.1-runtime-ubuntu24.04` (digest pinned) | | matches torch 2.7.1+cu128 from DimOS's lock file |
-| DimOS | tag `desktop-gateway-v8.5.1`, commit `2f26c136` (checked at build) | `/opt/dimos` | `git clone`, then `uv sync --frozen` with the extras of the manual install (manipulation, mapping, apriltag, cuda, learning), Python 3.12.15, uv 0.13.1 |
-| DimOS data | `xarm_grasp_sim`, `models_yoloe` | `/opt/dimos/data` | DimOS's own loader (git LFS) at build |
+| DimOS | `main` at commit `c1ff37f820` (2026-12-03, gateway API 9.4.0; checked at build) | `/opt/dimos` | `git fetch` of that commit by its id (it has no tag), then `uv sync --frozen` with the extras of the manual install (manipulation, mapping, apriltag, cuda, learning, yolo), Python 3.12.15, uv 0.13.1 |
+| DimOS data | `xarm_grasp_sim` | `/opt/dimos/data` | DimOS's own loader (git LFS) at build. The YOLO-E weights are no data set on this DimOS: Ultralytics downloads them at their first use, into the cache volume |
 | Recorder | `dimos-memory-recorder` | `/nix/store` (72 MB, no nix in the image) | DimOS's own build command (`nix build path:.`) in a build stage; only its closure is copied |
 | Desktop | v0.2.279 (sha256 checked) | `/opt/desktop/dimos-desktop` | the binary `install.sh` downloads; `setup` is not run (no boot service) |
 | App | this repository | `/opt/tulipulation` | copied last; `uv pip install -e` into DimOS's environment; linked into the Desktop home at start |
@@ -459,6 +467,6 @@ firewall rule from the owner.
 | TURN | Configuration is written into Desktop's config (`api/zenoh-gateway` reports the server count); no connection through a relay was made |
 | Coolify | Not deployed. Open: whether it keeps `devices:`, and how it treats the fixed volume and network names |
 | Software rendering | About 0.7 of real time with the automatic settings (see "Without a GPU"). Picking did not work there and was not resolved |
-| Desktop updates | The image pins 0.2.279 and DimOS `desktop-gateway-v8.5.1`. Desktop logs that this pair is "not a matching set" for two catalog routes the app does not use (the same on the Legion) |
+| Desktop updates | The image pins Desktop 0.2.279 and DimOS `c1ff37f820` (gateway API 9.4.0) |
 | First launch needs the internet | Arm models, run-time Python environments and perception models are fetched into the cache volume (20 GB in the end). The page also loads three.js, dim-app and fonts from CDNs in the browser |
 | Image size | 8.9 GB compressed. The `base` CUDA image and leaving out unused extras would shrink it |
