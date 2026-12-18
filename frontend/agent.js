@@ -30,7 +30,7 @@
       row = agentRow(m, true); row.classList.add('thinking'); row.setAttribute('role', 'status'); chat.appendChild(row); chat.scrollTop = 1e6;
     }
     var d = st.doing, since = (performance.now() - statusAt) / 1000;
-    var asked = (lastArgs[d.tool] || {}).name, what = d.what === 'thinking' ? 'Thinking' : CAMERA_TOOLS.indexOf(d.tool) >= 0 ? 'Looking with the camera' : d.tool === 'go_to_saved_pose' && asked ? 'Going to \u2018' + asked + '\u2019' : 'Running ' + d.tool;
+    var asked = (lastArgs[d.tool] || {}).name, into = d.tool === 'place_into' && (lastArgs[d.tool] || {}).pose, what = d.what === 'thinking' ? 'Thinking' : CAMERA_TOOLS.indexOf(d.tool) >= 0 ? 'Looking with the camera' : d.tool === 'go_to_saved_pose' && asked ? 'Going to \u2018' + asked + '\u2019' : into ? 'Placing into the container below \u2018' + into + '\u2019' : 'Running ' + d.tool;
     row.querySelector('.what').textContent = what; row.querySelector('.secs').textContent = clock(d.for_s + since); row.dataset.tool = d.tool || '';
   }
   function setBusy(b) {
@@ -83,7 +83,7 @@
     var since = (performance.now() - statusAt) / 1000, total = st.session ? st.session.in + st.session.out + st.session.tools_in + st.session.tools_out : 0;
     line.title = st.session && st.session.turns ? 'This session: ' + num(total) + ' tokens in ' + st.session.turns + (st.session.turns === 1 ? ' turn' : ' turns') + ' (' + num(st.session.in) + ' in, ' + num(st.session.out) + ' out' + (st.session.tools_in + st.session.tools_out ? ', ' + num(st.session.tools_in + st.session.tools_out) + ' inside tools' : '') + '). Counted by the model provider; a watch memory, if on, is not included.' : 'Tokens are counted by the model provider, per reply.';
     if (st.working && st.doing) {
-      var d = st.doing, pose = d.tool === 'go_to_saved_pose' && (lastArgs[d.tool] || {}).name, what = d.what === 'thinking' ? 'Thinking' : pose ? 'Going to \u2018' + pose + '\u2019' : d.what === 'arm' ? 'Waiting for the arm: ' + d.tool : 'Calling ' + d.tool + (d.more ? ' and ' + d.more + ' more' : '');
+      var d = st.doing, pose = d.tool === 'go_to_saved_pose' && (lastArgs[d.tool] || {}).name, into = d.tool === 'place_into' && (lastArgs[d.tool] || {}).pose, what = d.what === 'thinking' ? 'Thinking' : pose ? 'Going to \u2018' + pose + '\u2019' : into ? 'Placing into the container below \u2018' + into + '\u2019' : d.what === 'arm' ? 'Waiting for the arm: ' + d.tool : 'Calling ' + d.tool + (d.more ? ' and ' + d.more + ' more' : '');
       if (C.estop) what = 'E-STOP is on: ' + (d.tool ? d.tool + ' is stopped' : 'the turn is waiting');
       line.dataset.state = C.estop ? 'stopped' : 'working';
       $('agent-doing').textContent = what + (d.what === 'thinking' ? '' : ' · ' + clock(d.for_s + since));

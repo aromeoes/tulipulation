@@ -10,20 +10,32 @@ DimOS's module also believes it holds a thing from a pick until its own place_at
 other way (the gripper opened from the page, the thing taken out by hand) stayed "held", and every pick after was
 refused with "Still holding object ...; use place_at" (2026-12-18, the cup). Before a pick or a place, the gripper's
 own reading decides: open, or closed on nothing, holds nothing (DimOS's grasp check's own thresholds), and the belief
-goes with words that say why. Everything else is DimOS's PickAndPlaceModule unchanged.
+goes with words that say why.
+
+Into a container (2026-12-18): asked to put the bottle in the tray, the agent went to the saved pose "above tray" and
+then called place_at at the simulator's bin (x 0.17, y 0), near the arm's home, where it let the bottle go. A place is a
+point to the agent, and on the real desk a container's only known place is a pose saved above it. place_into goes to
+that pose, lowers the thing straight down until it hangs `place_into_clearance_m` above the height it stood at when it
+was gripped (the tip's height at the grasp says how far below the tip the thing reaches: nothing to measure), lets go
+and rises back. Everything else is DimOS's PickAndPlaceModule unchanged.
 """
 
 from __future__ import annotations
 
 import dataclasses
+import json
 import math
 from typing import Any
+import urllib.request
 
 from dimos.agents.annotation import skill
 from dimos.agents.capabilities import CAP_MOVEMENT
 from dimos.agents.skill_result import SkillResult
 from dimos.manipulation.pick_and_place_module import PickAndPlaceModule, PickAndPlaceModuleConfig
 from dimos.manipulation.planning.spec.models import PlanningGroupID
+from dimos.msgs.sensor_msgs.JointState import JointState
+
+from tulipulation import poses
 
 
 def beyond_reach(position: Any, reach_m: float | None) -> float | None:
@@ -62,9 +74,23 @@ def said_first(words: str | None, result: SkillResult) -> SkillResult:
     return dataclasses.replace(result, message=f"{words} {result.message}") if words else result
 
 
+def release_drop(tip_z: float, grasp_z: float, clearance: float) -> float:
+    """How far (m) to lower a tip at height `tip_z`, straight down, so that a thing gripped with the tip at `grasp_z`
+    (standing on the table then) hangs `clearance` above the height it stood at. 0 when it is that low already.
+
+    A thing gripped from the side and lowered with the gripper pointing down lies in the jaws: it reaches less far
+    below the tip than it did standing, so it is let go a little higher than `clearance`, never lower."""
+    return max(0.0, tip_z - (grasp_z + clearance))
+
+
 class LimitedPickConfig(PickAndPlaceModuleConfig):
     #: How far from the arm's base (m) a pick is started: None, no limit (the simulated arm).
     pick_reach_m: float | None = None
+    #: The project, as the app's server serves it: place_into reads the project's saved poses from it.
+    project_api: str = ""
+    #: place_into lets a thing go this high (m) above the height it stood at when it was picked: clear of a tray's
+    #: floor, low enough that it does not tip over as it drops.
+    place_into_clearance_m: float = 0.02
 
 
 class LimitedPick(PickAndPlaceModule):
@@ -153,3 +179,73 @@ class LimitedPick(PickAndPlaceModule):
         let_go = self._let_go_if_empty(planning_group)
         stock = getattr(PickAndPlaceModule.place_at, "__wrapped__", PickAndPlaceModule.place_at)
         return said_first(let_go, stock(self, x, y, z, planning_group=planning_group))
+
+    @skill(uses=[CAP_MOVEMENT])
+    def place_into(self, pose: str, planning_group: PlanningGroupID | None = None) -> SkillResult:
+        """Put what the arm holds into a container with walls (a tray, a basket, a box, a bin), from a pose saved
+        above it. The arm moves to that pose, lowers the thing straight down until it is just above the height it
+        stood at when it was picked, lets go, and rises back to the pose. Use this, not place_at, for a container.
+
+        Args:
+            pose: The saved pose above the container, as list_saved_poses names it, for example "above tray".
+            planning_group: Gripper-capable pose group; omitted only when unambiguous.
+        """
+        let_go = self._let_go_if_empty(planning_group)
+        if not self._holding_object or self._selected_grasp is None:
+            return said_first(let_go, SkillResult(f"Not holding any object; nothing was put into the container below {pose!r}. Use pick_object first."))
+        try:
+            group = self._gripper_group(planning_group)
+            saved = self._saved_poses()
+        except (LookupError, ValueError, OSError) as error:
+            return SkillResult(f"Not moved: {error}.")
+        found, why = poses.find(pose, saved)
+        if found is None:
+            return SkillResult(f"Not moved: {why}.\n{poses.listing(saved)}")
+        name = found["name"]
+        joint_names = next(list(g.joint_names) for g in self._manipulation.list_planning_groups() if g.id == group)
+        try:
+            values = poses.in_order(found, joint_names)
+        except ValueError as error:
+            return SkillResult(f"Not moved: {error}.")
+        # DimOS's planned move, collision-checked, the thing riding with the tool: the same as go_to_saved_pose
+        plan = self._manipulation.plan_to_joints({group: JointState(name=joint_names, position=values)})
+        if not plan.succeeded:
+            return self._stopped(f"Move to the saved pose {name!r}", plan)
+        done = self._manipulation.execute(blocking=True)
+        if not done.succeeded:
+            return self._stopped(f"Move to the saved pose {name!r}", done)
+        tip = self._manipulation.get_state().groups[group].end_effector_pose
+        tip_z = float(tip.position.z) if tip is not None else float((found.get("tip") or {}).get("z", 0.0))
+        held = self._selected_object_id
+        drop = release_drop(tip_z, float(self._selected_grasp.position.z), self.config.place_into_clearance_m)
+        if drop > 0 and (blocked := self._straight(-drop, group)):
+            return self._stopped(f"Lowering object {held} {drop * 100:.0f} cm below {name!r}", blocked)
+        if not_open := self._open_gripper(group, "to let the thing go"):
+            return SkillResult(f"{not_open.message} The arm stayed {drop * 100:.0f} cm below {name!r}.")
+        self._holding_object = False
+        self._clear_selection()
+        self._clear_target_box()
+        if drop > 0 and (blocked := self._straight(drop, group)):
+            return self._stopped(f"Let go of object {held}; rising back to {name!r}", blocked)
+        return said_first(let_go, SkillResult(
+            f"Placed object {held} into the container below {name!r}: lowered {drop * 100:.0f} cm from the pose, let go "
+            "and rose back to it.",
+            metadata={"object_id": held, "pose": name, "lowered_m": round(drop, 3)},
+        ))
+
+    def _saved_poses(self) -> list[dict[str, Any]]:
+        """The project's saved poses, read now through the app's server (the Poses panel's)."""
+        if not self.config.project_api:
+            raise LookupError("this run has no project to read saved poses from")
+        with urllib.request.urlopen(self.config.project_api, timeout=10) as answer:
+            return list(json.loads(answer.read()).get("poses") or [])
+
+    def _straight(self, dz: float, group: PlanningGroupID) -> Any:
+        """Move the tip straight up (dz > 0) or down by `dz` m, as DimOS's pick does its last leg (_servo): no
+        collision check, the leg ends near the container's floor. The result that stopped it, or None."""
+        result = self._manipulation.move_linear(0.0, 0.0, dz, group, check_collision=False)
+        if not result.plan.succeeded:
+            return result.plan
+        if result.execution is None:
+            raise RuntimeError("Linear move was planned but never executed")
+        return None if result.execution.succeeded else result.execution

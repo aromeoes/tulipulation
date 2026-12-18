@@ -411,7 +411,8 @@ def build_real(project: dict[str, Any], asked: dict[str, Any]) -> Blueprint:
             parts += [
                 GraspPreview.blueprint(),
                 SceneFacts.blueprint(),
-                LimitedPick.blueprint(instance_name="PickAndPlaceModule", planning_frame="world", robot=planner_model, pick_reach_m=real_pick_reach_m(project)),
+                LimitedPick.blueprint(instance_name="PickAndPlaceModule", planning_frame="world", robot=planner_model, pick_reach_m=real_pick_reach_m(project),
+                                      project_api=_project_api(project)),   # place_into reads the saved poses
                 StandingGrasp.blueprint(instance_name="HeuristicGraspModule", project_api=_project_api(project), **arm.grasp_aim,
                                         **({"support_z": table_top} if table_depth else {})),
                 _taught_grasps(project),

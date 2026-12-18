@@ -304,6 +304,12 @@ gap** to watch the gripper's height: its fingertips stop about 8 mm above the ta
 
 **Check:** the thing ends where you asked, upright, and nothing scraped the table.
 
+**Into a tray, basket or box:** the agent knows a container only by a pose saved above it. Put the arm over the
+container (Teleop), save the pose ("above tray"), then ask **"Put the bottle in the tray."** The agent picks, then
+calls `place_into` with that pose: the arm moves to the pose, lowers the thing straight down until it hangs 2 cm above
+the height it stood at when it was gripped, lets go and rises back. Save the pose with the container's walls clear
+below the gripper: the way down is straight and not checked for collisions.
+
 | What it cannot do (yet) | |
 |---|---|
 | Things on top of other things, or held up | depth comes from the table under them |
