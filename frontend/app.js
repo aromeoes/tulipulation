@@ -69,6 +69,7 @@
         if (has('camera_views')) mods.cameras = m.id;
         if (has('tulip_agent_status')) mods.agent = m.id;
         if (has('try_words')) mods.tester = m.id;
+        if (has('peek')) mods.peek = m.id;   // the 3D view's live objects (layers.js)
       });
       return mods;
     });

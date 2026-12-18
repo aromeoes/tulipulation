@@ -173,6 +173,39 @@ def _plain_value(value: Any) -> Any:
     return value.value if hasattr(value, "value") else value
 
 
+def peeked(name: str, confidence: float, box: list[float], mask: np.ndarray | None, depth_m: np.ndarray, K: list[float],
+           to_world: np.ndarray, table_z: float | None, max_distance: float = 0.0) -> dict[str, Any] | None:
+    """One detection placed in the world, for the 3D view's live layer: with the project's table height, the shape its
+    whole outline fits standing on the table (standing_shape.py, as a scan stands things up): where it stands, its
+    width and height; else the median depth inside its mask (as the panel's tries). None when it has no depth, or
+    stands further than `max_distance` from the world's origin (0: no limit)."""
+    from tulipulation import standing_shape
+
+    thing: dict[str, Any] = {"name": name, "score": round(float(confidence), 3), "foot": None, "width": None, "height": None, "fitted": False}
+    if table_z is not None and mask is not None:
+        flat = standing_shape.outline_points(mask, depth_m, K, to_world)
+        shape = standing_shape.standing(flat, to_world[:3, 3], table_z) if flat is not None else None
+        if shape is not None:
+            x, y = (float(v) for v in shape["foot_xy"])
+            height = float(shape["height"])
+            thing.update(position=[x, y, table_z + height / 2.0], foot=[x, y, float(table_z)], width=2.0 * float(shape["foot_r"]),
+                         height=height, fitted=True)
+    if not thing["fitted"]:
+        at = point_in_camera(box, mask, depth_m, K)
+        if at is None:
+            return None
+        thing["position"] = [float(v) for v in (to_world @ np.array([*at, 1.0]))[:3]]
+    if max_distance and float(np.linalg.norm(thing["position"])) > max_distance:
+        return None
+    for key in ("position", "foot"):
+        if thing[key] is not None:
+            thing[key] = [round(v, 4) for v in thing[key]]
+    for key in ("width", "height"):
+        if thing[key] is not None:
+            thing[key] = round(thing[key], 4)
+    return thing
+
+
 class CameraBusy(Exception):
     """A look that got no answer in its time, or was given up: the message is for the person or the agent."""
 
@@ -266,7 +299,7 @@ class OneAtATime:
 
 #: How long each kind of asker waits for its answer, seconds. The agent's tools answer well before the MCP
 #: server's own limit (120 s), so the agent always gets words back, never silence.
-WAIT_S = {"detect": 60.0, "scan": 75.0, "describe": 90.0}
+WAIT_S = {"detect": 60.0, "scan": 75.0, "describe": 90.0, "peek": 8.0}
 #: how long a look waits for localize's memory while it starts (its models load once, at the start: 5 to 40 s here)
 READY_WAIT_S = 45.0
 #: how long a scan waits for a picture newer than its asking to reach localize's memory
@@ -755,6 +788,50 @@ class ObjectSceneRegistrationModule(ManipulationLocalize):
     def get_detected_objects(self) -> list[dict[str, Any]]:
         """The things of the last look: id, name, score, and (with depth) the centre and size of their points."""
         return [{k: v for k, v in thing.items() if k != "object"} for thing in self._found]
+
+    @rpc
+    def peek(self, words: list[str]) -> dict[str, Any]:
+        """Where the things of these words are now, for the 3D view's live layer (asked about once a second while it
+        is on): the project's detector and masks on the newest picture, each thing placed in the world (`peeked`).
+        Read only: nothing is remembered, nothing goes to the planner or the agent, no id is made for a pick. In its
+        turn with every other look, so it never runs beside the agent's; a look that waits too long says so."""
+        words = seeing.clean(words or [])
+        if not words:
+            return {"ok": True, "things": [], "words": []}
+        try:
+            return self._turns.ask("peek", lambda: self._peek(words), WAIT_S["peek"])
+        except CameraBusy as busy:
+            return {"ok": False, "busy": True, "why": str(busy), "things": [], "words": words}
+
+    def _peek(self, words: list[str]) -> dict[str, Any]:
+        began = time.time()
+        frames = self._frames()
+        if frames is None or self._detector is None:
+            why = "no picture from the camera yet" if frames is None else f"the camera's models are not loaded yet ({self._stage})"
+            return {"ok": False, "why": why, "things": [], "words": words}
+        color, depth = frames
+        if depth is None or getattr(self, "_camera_info", None) is None or not self.config.knows_pose:
+            return {"ok": False, "why": "this camera gives no positions (no depth, or its place on the arm is not known)", "things": [], "words": words}
+        to_world = self._camera_to_world(color)
+        if to_world is None:
+            return {"ok": False, "why": f"the camera's place in the world is not known yet ({self._no_place})", "things": [], "words": words}
+        raw = depth.to_opencv()
+        depth_m = raw.astype(np.float32) / 1000.0 if depth.format == ImageFormat.DEPTH16 else raw.astype(np.float32)
+        K = list(self._camera_info.K)
+        with self._processing_lock:
+            found = localize_models.look(self._detector, color, words, self.config.detector_confidence)
+            if self._segmenter is not None and found.detections:
+                found = self._segmenter.segment(found)
+        table_z = self.config.standing_table_z
+        things = []
+        for detection in found.detections:
+            thing = peeked(str(detection.name), float(detection.confidence), [float(v) for v in detection.bbox], getattr(detection, "mask", None),
+                           depth_m, K, to_world, table_z, float(self.config.max_distance))
+            if thing is not None:
+                things.append(thing)
+        things.sort(key=lambda t: -t["score"])
+        return {"ok": True, "words": words, "things": things, "frame": self._target_frame, "ts": float(color.ts),
+                "ms": round((time.time() - began) * 1000), "by": self._by()}
 
     def _say_who(self) -> None:
         """Tell who answered the look that was just made (never a reason for a look to fail)."""
