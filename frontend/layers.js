@@ -16,7 +16,7 @@
   var W = null, obsG = null, graspG = null, liveG = null, busy = false;
   var L = tulip.layers = { on: false, obstacles: [], perception: {}, grasps: [], seq: -1, frame: 'world', error: null };
   var AMBER = 0xffb53d, APPROACH = 0.05, HALF = 0.02, DRAW_LIMIT = 20, EMPHASIS = 3;   // glyph sizes and limits as in dimos/manipulation/visualization/viser/scene.py
-  var LIVE_MS = 1000, LIVE_INK = ['#3CDC3C', '#3CC8FF', '#FF7AD9', '#FFD23C', '#B48CFF', '#FFFFFF'];   // a look at most once a second; one colour per row of the list
+  var LIVE_MS = 1000, LIVE_INK = ['#3CC8FF', '#FF7AD9', '#FFD23C', '#B48CFF', '#FFFFFF', '#9BE7FF'];   // a look at most once a second; one colour per row of the list (not the best grasp's green, nor the obstacles' amber)
   var O = tulip.liveObjects = { on: false, busy: false, things: [], words: [], at: 0, ms: null, why: null, looks: 0 };
 
   function label(text, color) {
