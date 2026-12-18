@@ -69,13 +69,16 @@ def with_home(saved: list[dict[str, Any]], home: dict[str, Any] | None) -> list[
 
 
 def listing(poses: list[dict[str, Any]]) -> str:
-    """The saved poses for the agent: names, which is Home, and the joint values in radians."""
+    """The saved poses for the agent: names, which is Home, where the gripper is (when the pose was saved with it, in
+    the world frame: x forward, y left, z up, metres) and the joint values in radians."""
     if not poses:
         return "No poses are saved in this project."
     lines = []
     for p in poses:
         values = ", ".join(f"{v:.3f}" for v in p.get("joints") or [])
-        lines.append(f"- {p['name']}" + (" (Home: DimOS's home pose of the arm)" if p.get("home") else "") + f": joints [{values}] rad")
+        tip = p.get("tip") or {}
+        where = f" the gripper at x {tip['x']:.2f}, y {tip['y']:.2f}, z {tip['z']:.2f} m;" if all(isinstance(tip.get(k), (int, float)) for k in "xyz") else ""
+        lines.append(f"- {p['name']}" + (" (Home: DimOS's home pose of the arm)" if p.get("home") else "") + f":{where} joints [{values}] rad")
     return "Saved poses of this project:\n" + "\n".join(lines)
 
 

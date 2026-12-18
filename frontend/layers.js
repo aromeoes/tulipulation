@@ -1,15 +1,23 @@
-/* Two layers over the 3D view, both read from DimOS's planner module (never from the simulator):
+/* Three layers over the 3D view. Two are read from DimOS's planner module (never from the simulator):
    - what the planner believes is in the way: the obstacles of its planning world (door_obstacles), as amber
      outlines with their ids, clearly not the simulated objects themselves. Off by default.
    - how it means to grasp: the grasp provider's ranked proposals the planner was given to show (door_grasps),
-     drawn as DimOS's viser scene draws them (an approach axis and the closing axis across it, best first). */
+     drawn as DimOS's viser scene draws them (an approach axis and the closing axis across it, best first).
+   The third is the camera's:
+   - live objects: the Perception list's things, found in the camera's newest picture about once a second while the
+     header's Objects button is on (the perception module's peek: read only, nothing goes to the planner or the
+     agent). Each is drawn where it stands: a ring on the table around its foot, a line up to its top, its name and
+     score, in its row's colour. Off by default and off again on a new project: each look runs the detector and the
+     masks on the GPU. Waits while the agent works (its own looks go first) and while the page is hidden. */
 (function () {
   'use strict';
   var tulip = window.tulip, C = tulip.ctx, $ = C.$, el = C.el, T = C.T, rpc = tulip.rpc;
   if (!T) return;
-  var W = null, obsG = null, graspG = null, busy = false;
+  var W = null, obsG = null, graspG = null, liveG = null, busy = false;
   var L = tulip.layers = { on: false, obstacles: [], perception: {}, grasps: [], seq: -1, frame: 'world', error: null };
   var AMBER = 0xffb53d, APPROACH = 0.05, HALF = 0.02, DRAW_LIMIT = 20, EMPHASIS = 3;   // glyph sizes and limits as in dimos/manipulation/visualization/viser/scene.py
+  var LIVE_MS = 1000, LIVE_INK = ['#3CC8FF', '#FF7AD9', '#FFD23C', '#B48CFF', '#FFFFFF', '#9BE7FF'];   // a look at most once a second; one colour per row of the list (not the best grasp's green, nor the obstacles' amber)
+  var O = tulip.liveObjects = { on: false, busy: false, things: [], words: [], at: 0, ms: null, why: null, looks: 0 };
 
   function label(text, color) {
     var cv = document.createElement('canvas'), c = cv.getContext('2d'); c.font = '600 28px Inter, Arial, sans-serif';
@@ -52,10 +60,44 @@
       g.renderOrder = best ? 4 : 3; graspG.add(g);
     });
   }
+  function low(w) { return String(w).toLowerCase(); }
+  function liveInk(name) { var i = O.words.map(low).indexOf(low(name)); return LIVE_INK[(i < 0 ? O.words.length : i) % LIVE_INK.length]; }
+  function drawLive() {
+    if (!liveG) return; clear(liveG); liveG.visible = O.on;
+    if (!O.on) return;
+    O.things.forEach(function (t) {
+      var ink = liveInk(t.name), col = new T.Color(ink), g = new T.Group(), p = t.position;
+      var foot = t.foot || [p[0], p[1], p[2] - 0.03], top = t.foot && t.height ? t.foot[2] + t.height : p[2], r = t.width ? t.width / 2 : 0.025;
+      function m() { return new T.MeshBasicMaterial({ color: col, fog: false, toneMapped: false, depthTest: false, transparent: true }); }
+      var ring = new T.Mesh(new T.TorusGeometry(r, 0.0016, 8, 48), m()); ring.position.set(foot[0], foot[1], foot[2] + 0.002); g.add(ring);
+      var geo = new T.BufferGeometry(); geo.setAttribute('position', new T.Float32BufferAttribute([foot[0], foot[1], foot[2], foot[0], foot[1], top], 3));
+      g.add(new T.LineSegments(geo, new T.LineBasicMaterial({ color: col, fog: false, toneMapped: false, depthTest: false, transparent: true })));
+      var ball = new T.Mesh(new T.SphereGeometry(0.005, 12, 10), m()); ball.position.set(foot[0], foot[1], top); g.add(ball);
+      var tag = label(t.name + ' ' + t.score.toFixed(2), ink); tag.position.set(foot[0], foot[1], top + 0.025); g.add(tag);
+      g.renderOrder = 5; g.userData = { name: t.name, score: t.score, fitted: !!t.fitted }; liveG.add(g);
+    });
+  }
+  function liveTick() {
+    if (!O.on || O.busy || !W || document.hidden || !tulip.ready || !tulip.mods().peek || C.agentBusy) return;
+    if (Date.now() - O.at < LIVE_MS) return;
+    O.words = tulip.lookFor ? tulip.lookFor().slice() : [];
+    if (!O.words.length) { O.things = []; O.why = 'the Perception list is empty'; drawLive(); ui(); return; }
+    O.busy = true; O.at = Date.now();
+    rpc('peek', 'peek', [O.words]).then(function (r) {
+      O.looks++; O.ms = r.ms == null ? null : r.ms; O.why = r.ok ? null : (r.why || 'no answer');
+      if (r.ok) O.things = r.things || [];
+      drawLive();
+    }, function (e) { O.why = e.message; }).then(function () { O.busy = false; ui(); });
+  }
+  /** Live objects on or off: off stops the looks and takes the drawings away. */
+  O.set = function (on) { O.on = !!on; O.things = []; O.why = null; O.at = 0; drawLive(); ui(); liveTick(); };
+  /** For checks only: draw these things as if a look had found them (the layer must be on). */
+  O.show = function (things, words) { O.things = things || []; O.words = words || O.words; O.looks = Math.max(O.looks, 1); drawLive(); ui(); };
+
   /** What is drawn, read back from the scene: for checks, and for nothing else. */
   L.report = function () {
     function arr(g) { return g ? g.children.map(function (o) { return Object.assign({ position: o.position.toArray(), orientation: o.quaternion.toArray(), visible: g.visible && o.visible }, o.userData); }) : []; }
-    return { obstacles: L.on ? arr(obsG) : [], grasps: arr(graspG) };
+    return { obstacles: L.on ? arr(obsG) : [], grasps: arr(graspG), live: O.on ? arr(liveG) : [] };
   };
 
   function ui() {
@@ -63,6 +105,8 @@
     var p = L.perception || {};
     $('view-sub').textContent = (tulip.real === 'real' ? "the real arm's joint states" : tulip.cameraOnly ? 'stand-in arm: no real arm is connected' : tulip.real ? 'mock joint states' : 'MuJoCo state') + (L.on ? ' · planner: ' + L.obstacles.length + (L.obstacles.length === 1 ? ' obstacle' : ' obstacles') + (p.cached != null ? ', ' + p.cached + ' scanned' : '') : '') + (L.grasps.length ? ' · ' + L.grasps.length + ' grasp proposals' : '');
     $('obs-sync').disabled = !p.cached;
+    var lb = $('live-objs'); lb.hidden = !tulip.mods().peek; lb.setAttribute('aria-pressed', String(O.on));
+    if (O.on) $('view-sub').textContent += ' · objects: ' + (O.why ? O.why : !O.looks ? 'looking…' : O.things.length ? O.things.map(function (t) { return t.name; }).join(', ') : 'none seen') + (O.ms != null && !O.why ? ' (' + O.ms + ' ms)' : '');
   }
   function poll() {
     if (busy || !tulip.ready || !tulip.mods().planner || !W) return;
@@ -80,6 +124,7 @@
   L.set = function (on) { L.on = !!on; L._key = null; if (!L.on) { L.obstacles = []; } drawObstacles(); ui(); L.refresh(); };
 
   $('obs-toggle').addEventListener('click', function () { L.set(!L.on); });
+  $('live-objs').addEventListener('click', function () { O.set(!O.on); });
   // the stock module's own call: "Sync cached perception objects into the planning world"
   $('obs-sync').addEventListener('click', function () { rpc('planner', 'refresh_obstacles', []).then(L.refresh, function (e) { C.notify('The planner did not take the scanned objects', e.message); }); });
   $('obs-clear').addEventListener('click', function () { rpc('planner', 'door_clear_obstacles', []).then(L.refresh, function () {}); });
@@ -104,9 +149,10 @@
   var before = tulip.onWorld;
   tulip.onWorld = function (world) {
     if (before) before(world);
-    W = world; obsG = new T.Group(); graspG = new T.Group(); world.world.add(obsG); world.world.add(graspG); L._key = null; L.seq = -1; L.grasps = []; L.obstacles = []; drawObstacles(); ui();
+    W = world; obsG = new T.Group(); graspG = new T.Group(); liveG = new T.Group(); world.world.add(obsG); world.world.add(graspG); world.world.add(liveG); L._key = null; L.seq = -1; L.grasps = []; L.obstacles = []; drawObstacles(); drawLive(); ui();
   };
-  tulip.onProject = (tulip.onProject || []).concat([function () { L.seq = -1; L._key = null; L.grasps = []; L.obstacles = []; drawGrasps(); drawObstacles(); ui(); }]);
+  tulip.onProject = (tulip.onProject || []).concat([function () { L.seq = -1; L._key = null; L.grasps = []; L.obstacles = []; drawGrasps(); drawObstacles(); O.on = false; O.things = []; O.looks = 0; drawLive(); ui(); }]);
   setInterval(poll, 800);
+  setInterval(liveTick, 200);
   ui();
 })();

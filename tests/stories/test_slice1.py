@@ -96,8 +96,13 @@ def dimos_data_dir():
 
     info = __import__("conftest").call("GET", "gateways/desktop/info/apps")
     assert any(a["name"] == "tulipulation" for a in info["apps"])
-    home = Path(__import__("conftest").call("GET", "gateways/dimos/info")["paths"]["dimosDir"]).parent
-    return home / "data" / "apps" / "tulipulation"
+    # The Desktop home is where its DimOS runs are kept (<home>/state/dimos/runs), not where its DimOS checkout is:
+    # two homes may run one checkout, and the checkout may sit in another home (2026-12-10: this looked under the
+    # checkout's parent and rewrote the project of another Desktop).
+    home = Path(__import__("conftest").call("GET", "gateways/dimos/info")["paths"]["runsDir"]).parents[2]
+    data = home / "data" / "apps" / "tulipulation"
+    assert (data / "projects").is_dir(), f"not the app's data: {data}"
+    return data
 
 
 def test_S1_band_says_simulation(bench, dimos):

@@ -9,14 +9,14 @@ import time
 
 import pytest
 
-from conftest import in_simulation, APP, OUT, SCREENS, api, call, cut_wait, open_project, point, rotation_between, scene_rect, story, unpoint, wait_until
+from conftest import in_simulation, APP, OUT, SCREENS, api, call, cut_wait, open_project, point, rotation_between, scene_rect, story, unpoint, wait_until, top_menu
 
 
 def leave_to_setup(page, dimos):
     page.goto(APP)
     page.wait_js("!!window.tulip && tulip.booted && (tulip.ready || (!document.getElementById('setup').hidden && !tulip.launching))", 300)
     if page.js("!!tulip.state().project"):
-        page.click("#setup-btn")
+        top_menu(page, "setup-btn")
         page.click("#leave-yes")
     page.wait_js("!document.getElementById('setup').hidden", 20)
 
@@ -51,8 +51,16 @@ def test_H1_H3_H4_new_project_form_shows_hardware_and_models(page, dimos):
         assert tags[ident] == (["SIM", "REAL"] if arm["found"] else ["SIM"]), f"{ident}: tags {tags[ident]}, detected {arm['found']} ({arm['found_how']})"
     if "2e88:4603" in usb:
         assert tags["b601"] == ["SIM", "REAL"] and not arms["xarm7"]["found"]
+    # a new project starts with what is plugged in: the arm found and the cameras found, nothing else; with nothing
+    # plugged in, the simulated default (the B601 with its OAK)
+    found_arm = next((a["id"] for a in state["arms"] if a["found"] and a.get("real")), None)
+    found_cams = [c["id"] for c in state["cameras"] if c["found"]][:4]
+    expected = {"arm": found_arm or "b601", "cams": found_cams if (found_arm or found_cams) else ["oak"]}
+    chosen = page.js("({arm: (document.querySelector('#arms .arm[aria-checked=true]') || {dataset: {}}).dataset.arm, cams: [...document.querySelectorAll('#cams .camc')].map(c => c.dataset.cam)})")
+    assert chosen == expected, f"the form starts with {chosen}, detected {expected}"
     cam_tags = page.js("[...document.querySelectorAll('#cams .camc')].map(a => [a.dataset.cam, [...a.querySelectorAll('.tagm')].map(t => t.textContent)])")
-    assert cam_tags[0][0] == "oak" and cam_tags[0][1] == (["SIM", "REAL"] if cameras["oak"]["found"] else ["SIM"])
+    for ident, shown in cam_tags:
+        assert shown == (["SIM", "REAL"] if cameras[ident]["found"] else ["SIM"]), f"{ident}: tags {shown}"
     (OUT / "H1_hardware.json").write_text(json.dumps(api("GET", "hardware"), indent=1))
     point(page, '#arms .arm[data-arm="b601"] .tags', 3.0, "plugged in: REAL")
     point(page, '#arms .arm[data-arm="xarm7"] .tags', 2.5, "not plugged in: simulation only")
@@ -60,7 +68,15 @@ def test_H1_H3_H4_new_project_form_shows_hardware_and_models(page, dimos):
     page.mouse("mouseMoved", 5, 5)
     story("H4")
     page.pump(1.0)
-    # H4: cameras are added one by one; one with a model draws it, one without is text only
+    # H4: cameras are added one by one; one with a model draws it, one without is text only (from one camera: the
+    # first one the form started with, or the OAK)
+    page.js("[...document.querySelectorAll('#cams .camc .rm')].slice(1).reverse().forEach(b => b.click())")
+    if page.js("document.querySelectorAll('#cams .camc').length") == 0:
+        page.click("#cam-add")
+        page.pump(0.6)
+        page.js("[...document.querySelectorAll('.menu button')].find(b => b.firstChild.textContent === 'OAK-D S2').click()")
+        page.pump(0.6)
+    first = page.js("document.querySelector('#cams .camc').dataset.cam")
     assert page.js("document.querySelectorAll('#cams .camc').length") == 1
     point(page, "#cam-add", 2.2, "add cameras one by one")
     for name in ("RealSense D435i", "Other camera"):
@@ -69,7 +85,7 @@ def test_H1_H3_H4_new_project_form_shows_hardware_and_models(page, dimos):
         page.js(f"[...document.querySelectorAll('.menu button')].find(b => b.firstChild.textContent === {json.dumps(name)}).click()")
         page.pump(1.2)
     cards = page.js("[...document.querySelectorAll('#cams .camc')].map(c => ({cam: c.dataset.cam, canvas: !!c.querySelector('canvas'), name: c.querySelector('.n').textContent, mount: c.querySelector('.d').textContent}))")
-    assert [c["cam"] for c in cards] == ["oak", "d435i", "other"] and [c["mount"] for c in cards] == ["wrist camera", "front camera", "side camera"]
+    assert [c["cam"] for c in cards] == [first, "d435i", "other"] and [c["mount"] for c in cards] == ["wrist camera", "front camera", "side camera"]
     assert cards[1]["canvas"] and not cards[2]["canvas"], "a camera without a model must show as text only"
     page.wait_js("(() => { const c = document.querySelectorAll('#cams .camc canvas')[1]; const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 0) n++; return n > 500 })()", 20, "the camera model to be drawn")
     page.shot(SCREENS / "new-project-cameras.png")
@@ -90,8 +106,12 @@ def test_P1_P3_P2_P5_create_leave_reopen(page, dimos):
     assert page.js("document.querySelector('label[for=pkey] span').textContent") == "optional" and page.js("document.getElementById('pkey').value") == ""
     point(page, "#pkey", 2.8, "optional: skipped here")
     page.click('#arms .arm[data-arm="b601"]')
-    page.click("#cam-add")
-    page.js("[...document.querySelectorAll('.menu button')].find(b => b.firstChild.textContent === 'RealSense D435i').click()")
+    # the form starts with what is plugged in: this project's cameras are said outright
+    page.js("[...document.querySelectorAll('#cams .camc .rm')].reverse().forEach(b => b.click())")
+    for camera in ("OAK-D S2", "RealSense D435i"):
+        page.click("#cam-add")
+        page.pump(0.6)
+        page.js(f"[...document.querySelectorAll('.menu button')].find(b => b.firstChild.textContent === {json.dumps(camera)}).click()")
     page.pump(1.5)
     page.click("#launch")
     in_simulation(page)
@@ -115,7 +135,7 @@ def test_P1_P3_P2_P5_create_leave_reopen(page, dimos):
     page.shot(SCREENS / "agent-no-key.png")
     story()
     # something to restore: a second task and a saved pose
-    page.click("#task-btn")
+    page.click("#ptask-btn")
     page.type(".menu form input", "Stack them")
     page.js("document.querySelector('.menu form').requestSubmit()")
     page.type("#pose-name", "Parked")
@@ -125,7 +145,7 @@ def test_P1_P3_P2_P5_create_leave_reopen(page, dimos):
     run_id = dimos.active()["runId"]
     story("P3")
     page.pump(1.0)
-    page.click("#setup-btn")
+    top_menu(page, "setup-btn")
     page.pump(1.5)
     assert page.js("!document.getElementById('leave').hidden") and name in page.js("document.getElementById('leave-h').textContent")
     page.shot(SCREENS / "leave.png")
@@ -135,7 +155,7 @@ def test_P1_P3_P2_P5_create_leave_reopen(page, dimos):
     assert page.js("document.getElementById('leave').hidden && document.getElementById('setup').hidden && tulip.ready")
     assert dimos.active()["running"] and dimos.active()["runId"] == run_id
     # ... and Leave stops the blueprint and shows the projects
-    page.click("#setup-btn")
+    top_menu(page, "setup-btn")
     page.pump(1.0)
     page.click("#leave-yes")
     page.wait_js("!document.getElementById('setup').hidden", 10)
@@ -159,12 +179,12 @@ def test_P1_P3_P2_P5_create_leave_reopen(page, dimos):
     in_simulation(page)
     cut_wait(page, "tulip.ready", 400, "the project to reopen", lead=3.0)
     page.pump(3.0)
-    page.click("#task-btn")
+    page.click("#ptask-btn")
     page.pump(1.5)
-    page.click("#task-btn")
+    page.click("#ptask-btn")
     assert page.js("document.getElementById('setup-name').textContent") == name
     assert page.js("tulip.state().task") == "Stack them"
-    point(page, ["#setup-btn", "#task-btn"], 2.5, "back as it was")
+    point(page, "#ptask-btn", 2.5, "back as it was")
     point(page, "#pose-list", 2.2, "its saved pose too")
     assert page.js("[...document.querySelectorAll('#pose-list .prow2')].map(r => r.dataset.pose)") == ["Home", "Parked"]
     assert page.js("document.querySelectorAll('#dock .panel[data-id^=cam]').length") == 2

@@ -60,7 +60,8 @@ def test_every_skill_is_served_where_the_agent_calls_it(variant, monkeypatch):
 
 
 def test_scene_registration_is_the_apps_under_the_stock_name():
-    from dimos.perception.experimental.object_scene_registration import ObjectSceneRegistrationModule as Stock
+    # the name of the DimOS module the app extended until #5204; what it extends now is DimOS's localize
+    from dimos.manipulation.manipulation_localize import ManipulationLocalize as Stock
 
     from tulipulation import perception_tester as pt
 

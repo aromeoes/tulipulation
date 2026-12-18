@@ -7,7 +7,7 @@ from __future__ import annotations
 import json
 import time
 
-from conftest import APP, OUT, SCREENS, api, in_simulation, point, show_projects, story, story_project, wait_until
+from conftest import APP, OUT, SCREENS, api, in_simulation, point, show_projects, story, story_project, wait_until, top_menu
 
 SHOTS = SCREENS / "home"
 
@@ -107,10 +107,10 @@ def test_P7_the_home_card_a_running_project_and_close_project(page, dimos):
         assert abs(after["w"] - before["w"]) < 3 and abs(after["h"] - before["h"]) < 3, f"{ident} did not come back from maximised"
         panels[ident] = {"minimised": small, "maximised": big}
     # Close project, in the top bar: it asks, stops the project and lands on the home with nothing running
-    bar = page.js("(() => { const c = document.getElementById('setup-btn'); return {text: c.textContent.trim(), visible: !!c.offsetParent} })()")
-    assert bar == {"text": "Close project", "visible": True}, bar
-    point(page, "#setup-btn", 3.0, "Close project")
-    page.click("#setup-btn")
+    bar = page.js("(() => { const c = document.getElementById('ptask-btn'); return {text: c.textContent.trim(), visible: !!c.offsetParent, closeInBar: !!document.getElementById('setup-btn')} })()")
+    assert bar["visible"] and bar["text"].startswith("Project") and "Task" in bar["text"] and not bar["closeInBar"], bar   # Close project is in the pill's menu
+    point(page, "#ptask-btn", 3.0, "the project, its task and Close project")
+    top_menu(page, "setup-btn")
     page.wait_js("!document.getElementById('leave').hidden", 5, "the question")
     page.click("#leave-yes")
     page.wait_js("!document.getElementById('setup').hidden", 30, "the home")

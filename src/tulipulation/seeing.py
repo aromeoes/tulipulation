@@ -1,17 +1,20 @@
-"""How a project sees: which of DimOS's detectors finds the things, and what it is asked to look for.
+"""How a project sees: which detector finds the things, and what it is asked to look for.
 
-DimOS's scene registration module (ObjectSceneRegistrationModule) ships three detector backends. What is DimOS's
-own default depends on where one looks (checked in the checkout this app runs, tag desktop-gateway-v8.5.1):
+The three detectors and their settings are the ones DimOS's scene registration module shipped until DimOS #5204
+removed it (as checked at tag desktop-gateway-v8.5.1):
 
-- the module's config default: `yoloe` (prompt mode LRPC, confidence 0.6), masks from the same model;
-- DimOS's grasp blueprint when simulated (dimos/robot/manipulators/xarm/blueprints/grasp.py, `if SIMULATED`):
-  `owlv2` at confidence 0.07 with `yolo` masks, objects 5 cm apart kept apart, one sighting is enough;
+- that module's config default: `yoloe` (prompt mode LRPC, confidence 0.6), masks from the same model;
+- DimOS's grasp blueprint when simulated: `owlv2` at confidence 0.07 with `yolo` masks, objects 5 cm apart kept
+  apart, one sighting is enough;
 - the same blueprint on real hardware, and the xArm simulation and teleop blueprints: `moondream` with `edgetam`.
 
-This bench is simulated and its pick skills are the grasp blueprint's, so the default here is that blueprint's
-simulated setting: owlv2 at 0.07 with yolo masks. The others are offered as a project setting, with what was
-measured on this bench (docs/perception-report-2026-11-18.md). The page's list is server/api.py's DETECTORS; a
-check keeps the two and DimOS's own list of backends in step.
+This bench is simulated, so the default here is the simulated setting: owlv2 at 0.07 with yolo masks. The others
+are offered as a project setting, with what was measured on this bench (docs/perception-report-2026-11-18.md). The
+page's list is server/api.py's DETECTORS; a check keeps the two in step.
+
+DimOS now sees through localize (dimos/perception/localize), whose own setting is SigLIP, OWLv2 and EdgeTAM with
+thresholds fit on real recordings from two arm poses. `localize_settings` gives localize the project's detector and
+masks instead, with the thresholds that keep a project seeing as it did (perception_tester.py runs it).
 """
 
 from __future__ import annotations
@@ -94,9 +97,47 @@ def changes(wanted: list[str], scene_words: list[str] | None) -> dict[str, Any] 
 REAL_DEFAULT = {"detector_backend": "moondream", "segmentation_backend": "edgetam"}
 
 
+#: The name under which a run's perception module gives the project's detector and masks to DimOS's localize.
+PROJECT_MODEL = "tulipulation-project"
+#: A detector's threshold when the project sets none. Moondream gives no score: every box it returns counts.
+DEFAULT_CONFIDENCE = {"owlv2": 0.1, "yoloe": 0.25, "moondream": 0.25}
+#: A rise no cloud stays under: localize's surface-patch test never drops a thing (`localize_settings`, `flat_depth`).
+NO_SURFACE_TEST = -1.0
+
+
+def localize_settings(perception: dict | None, real: bool = False, flat_depth: bool = False) -> dict[str, Any]:
+    """DimOS's localize settings for a project (perception_tester.SceneRegistration.blueprint): its models and its
+    thresholds.
+
+    - The detector and the masks are the project's, made by the perception module under `PROJECT_MODEL`; the
+      embedding model that indexes the camera's memory is localize's own (SigLIP).
+    - `candidate_floor` and `accept_score`: the project's detector threshold for both. The module this replaces had
+      one threshold; localize's defaults (0.25 and 0.40) are for real pictures, and the simulated bench's pictures
+      score far lower (which is why DimOS's own simulated setting was 0.07).
+    - `min_views` 1: one look from where the arm is answers. DimOS's own flow looks from two arm poses.
+    - `cluster_radius_m` 0.05: two things 5 cm apart are two things, as before.
+    - `min_camera_range_m` 0.05: the wrist camera of a small arm looks at the table from 20 to 40 cm; localize's
+      default (0.28) would drop what is nearer.
+    - `embed_hz` 2: a scan reads the pictures taken since it was asked, and the next one is at most half a second away.
+    - `flat_depth`: the camera's depth is the table's (table_depth.py), one plane under every pixel. Localize drops a
+      thing whose points lie within 3 mm of the plane it fits as the support (a patch of the table, not an object),
+      and on that depth every thing does: the real OpenYAM's scans found nothing (2026-12-11). With it the test is
+      off (`surface_patch_max_rise_m` below any height); the base's own patch is already cut out of the depth.
+    """
+    from dimos.perception.localize.types import LocalizeParams
+
+    settings = module_settings(perception, real=real)
+    floor = float(settings.get("detector_confidence") or DEFAULT_CONFIDENCE.get(settings["detector_backend"], 0.25))
+    return {
+        "embedder": "siglip", "detector": PROJECT_MODEL, "segmenter": PROJECT_MODEL,
+        "params": LocalizeParams(candidate_floor=floor, accept_score=floor, min_views=1, cluster_radius_m=0.05, min_camera_range_m=0.05, embed_hz=2.0,
+                                 **({"surface_patch_max_rise_m": NO_SURFACE_TEST} if flat_depth else {})),
+    }
+
+
 def module_settings(perception: dict | None, real: bool = False) -> dict[str, Any]:
-    """Keyword settings for ObjectSceneRegistrationModule.blueprint (without the frame). `real`: a project that
-    is on the default detector gets DimOS's default for real hardware instead of its default for simulation."""
+    """The project's detector and masks, as the perception module's settings (without the frame). `real`: a project
+    that is on the default detector gets DimOS's default for real hardware instead of its default for simulation."""
     perception = perception or {}
     settings = dict(REAL_DEFAULT if real and detector(perception) == DEFAULT_DETECTOR else PRESETS[detector(perception)])
     # single settings a check or a measurement overrides (tests/manual/perception_bench.py)

@@ -31,8 +31,9 @@ def test_every_column_separates_its_stacked_panels_the_same_way(chrome, stand):
     page = open_chat(chrome, stand, TALK, {"working": False, "doing": None, "turn": None, "last": TURN, "session": dict(SESSION)}, [TURN])
     try:
         default = same(page, "the default layout")
-        assert [len(col) for col in default] == [1, 1, 2], default          # cam / teleop; view / recordings; agent / perception / poses
-        assert default[2][0]["between"] == ["agent", "perception"] and default[2][1]["between"] == ["perception", "poses"], default[2]
+        assert [len(col) for col in default] == [2, 1, 1], default          # cam / perception / teleop; view / recordings; agent / poses
+        assert default[0][0]["between"] == ["cam0", "perception"] and default[0][1]["between"] == ["perception", "teleop"], default[0]
+        assert default[2][0]["between"] == ["agent", "poses"], default[2]
         SHOTS.mkdir(parents=True, exist_ok=True)
         page.shot(SHOTS / "separators.png")
         # a panel minimised, in the right column and in the left one

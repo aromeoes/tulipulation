@@ -17,32 +17,71 @@ def server_lists() -> dict:
 
 
 def test_detectors_offered_are_the_ones_dimos_ships_and_the_default_is_dimos_own():
-    import dimos
-    from dimos.perception.experimental.object_scene_registration import ObjectSceneRegistrationConfig
+    import importlib.util
+    import inspect
+
+    from dimos.manipulation.manipulation_localize import ManipulationLocalizeConfig
+
+    from tulipulation import localize_models, perception_tester as pt, seeing
+
+    server = server_lists()
+    offered = [d["id"] for d in server["DETECTORS"]]
+    assert set(offered) == set(seeing.PRESETS) == {"owlv2", "moondream", "yoloe"}, offered
+    # each is a model DimOS ships, made from DimOS's own class (localize_models): none is this app's
+    made = inspect.getsource(localize_models)
+    for module, name in (("dimos.perception.detection.detectors.owlv2", "Owlv2Detector"), ("dimos.models.vl.moondream", "MoondreamVlModel"), ("dimos.perception.detection.detectors.yoloe", "Yoloe2DDetector")):
+        assert f"from {module} import {name}" in made and importlib.util.find_spec(module) is not None, module
+    for detector in server["DETECTORS"]:
+        assert detector["what"] and detector["cost"] and "GB" in detector["cost"] and "s a look" in detector["cost"], detector
+    # the detector of DimOS's localize (which holds the models since DimOS #5204) is the app's default
+    assert ManipulationLocalizeConfig.model_fields["detector"].default == "owlv2"
+    assert server["DEFAULT_DETECTOR"] == seeing.DEFAULT_DETECTOR == "owlv2"
+    assert [d["id"] for d in server["DETECTORS"] if d.get("default")] == ["owlv2"]
+    # its settings are the ones DimOS's simulated grasp blueprint had before localize, as measured on this bench
+    assert seeing.PRESETS[seeing.DEFAULT_DETECTOR] == {"detector_backend": "owlv2", "segmentation_backend": "yolo", "detector_confidence": 0.07, "segmentation_confidence": 0.05}
+    # every preset is a setting the module takes, with what DimOS's localize is given for it: the project's models
+    # under the project's name, and one threshold (the detector's) for a box to count
+    for name in seeing.PRESETS:
+        settings = {**seeing.module_settings({"detector": name}), **seeing.localize_settings({"detector": name})}
+        config = pt.SceneRegistrationConfig(**settings)
+        assert config.detector == config.segmenter == seeing.PROJECT_MODEL and config.embedder == "siglip"
+        floor = settings.get("detector_confidence") or seeing.DEFAULT_CONFIDENCE[name]
+        assert config.params.candidate_floor == config.params.accept_score == floor and config.params.min_views == 1
+    # no list of things is written in the server or in the module: it is the project's data and the scene's
+    assert "DEFAULT_PROMPTS" not in server and not hasattr(seeing, "DEFAULT_PROMPTS")
+
+
+def test_a_thing_on_the_tables_depth_is_not_taken_for_the_table():
+    """2026-12-11, the owner on the real OpenYAM: pick and place found nothing (six scans, "Detected 0 object(s)"),
+    though the detector boxed the deodorant in the same picture. The fisheye's depth is the table's (table_depth.py),
+    one plane under every pixel, so a thing's points lie on the plane localize fits as the support, and its
+    surface-patch test dropped every one. Run through localize's own gate: dropped without `flat_depth`, kept with it."""
+    from types import SimpleNamespace
+
+    import numpy as np
+
+    from dimos.msgs.geometry_msgs.Transform import Transform
+    from dimos.perception.localize.localize import _lift
+    from dimos.perception.localize.support_plane import SupportPlane
 
     from tulipulation import seeing
 
-    shipped = set(typing.get_args(ObjectSceneRegistrationConfig.model_fields["detector_backend"].annotation))
-    server = server_lists()
-    offered = [d["id"] for d in server["DETECTORS"]]
-    assert set(offered) <= shipped and set(offered) == set(seeing.PRESETS), (offered, shipped)
-    for detector in server["DETECTORS"]:
-        assert detector["what"] and detector["cost"] and "GB" in detector["cost"] and "s a look" in detector["cost"], detector
-    # the module's own default, and what DimOS's grasp blueprint sets when it is simulated
-    assert ObjectSceneRegistrationConfig.model_fields["detector_backend"].default == "yoloe"
-    grasp = (Path(dimos.__file__).parent / "robot" / "manipulators" / "xarm" / "blueprints" / "grasp.py").read_text()
-    simulated = grasp[grasp.index("def _scene_registration()") :]
-    simulated = simulated[simulated.index("if SIMULATED:") : simulated.index("return ObjectSceneRegistrationModule.blueprint(", simulated.index("if SIMULATED:") + 60)]
-    own = {key: re.search(rf'{key}=("?)([\w.]+)\1', simulated).group(2) for key in ("detector_backend", "segmentation_backend", "detector_confidence", "segmentation_confidence")}
-    default = seeing.PRESETS[seeing.DEFAULT_DETECTOR]
-    assert server["DEFAULT_DETECTOR"] == seeing.DEFAULT_DETECTOR == own["detector_backend"] == "owlv2"
-    assert [d["id"] for d in server["DETECTORS"] if d.get("default")] == ["owlv2"]
-    assert default["segmentation_backend"] == own["segmentation_backend"] and default["detector_confidence"] == float(own["detector_confidence"]) and default["segmentation_confidence"] == float(own["segmentation_confidence"])
-    # every preset is a setting the module takes
-    for preset in seeing.PRESETS.values():
-        ObjectSceneRegistrationConfig(**preset)
-    # no list of things is written in the server or in the module: it is the project's data and the scene's
-    assert "DEFAULT_PROMPTS" not in server and not hasattr(seeing, "DEFAULT_PROMPTS")
+    mid = 0.045  # the depth's plane: the table top plus half a typical thing
+    xs, ys = np.meshgrid(np.linspace(0.30, 0.36, 12), np.linspace(-0.04, 0.04, 12))
+    on_plane = np.column_stack([xs.ravel(), ys.ravel(), np.full(xs.size, mid)])
+    thing = SimpleNamespace(pointcloud=SimpleNamespace(pointcloud=SimpleNamespace(points=on_plane)))
+    rig = SimpleNamespace(world_to_optical=lambda ts, frame: Transform(), lift=lambda detections, transform: [thing])
+    picture = SimpleNamespace(ts=0.0, image=SimpleNamespace(frame_id="wrist/camera_optical"))
+    support = SupportPlane((0.0, 0.0, 1.0, -mid))  # what localize fits on that depth: the same plane
+
+    def kept(flat_depth: bool) -> int:
+        params = seeing.localize_settings({"detector": "owlv2"}, real=True, flat_depth=flat_depth)["params"]
+        return len(_lift(picture, rig, params, support))
+
+    assert kept(False) == 0, "the gate this works around is still in localize"
+    assert kept(True) == 1
+    # a camera with depth of its own keeps localize's test: a patch of the table is not a thing
+    assert seeing.localize_settings({"detector": "owlv2"}, real=True)["params"].surface_patch_max_rise_m == 0.003
 
 
 def test_the_list_of_things_to_look_for_is_cleaned_and_reaches_the_agent():

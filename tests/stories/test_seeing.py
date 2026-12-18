@@ -10,7 +10,7 @@ import time
 
 import pytest
 
-from conftest import in_simulation, APP, OUT, SCREENS, api, call, open_project, point, story, wait_until
+from conftest import in_simulation, APP, OUT, SCREENS, api, call, open_project, point, story, wait_until, top_menu
 from test_slice3 import chat, keyring_key
 
 SHOTS = SCREENS / "seeing"
@@ -21,8 +21,8 @@ def scan_twice(dimos, prompts) -> dict:
     """Scans by DimOS's skill: one to load what was not loaded yet, then three timed ones (the quickest counts)."""
     dimos.rpc("manipulationskills", "go_home")
     time.sleep(3.0)
-    dimos.rpc("pickandplacemodule", "scan_objects", prompts)
-    timed = [dimos.rpc("pickandplacemodule", "scan_objects", prompts) for _ in range(3)]
+    dimos.rpc("objectsceneregistrationmodule", "scan_objects", prompts)
+    timed = [dimos.rpc("objectsceneregistrationmodule", "scan_objects", prompts) for _ in range(3)]
     return {"ms": round(min(t["duration_ms"] for t in timed)), "all_ms": [round(t["duration_ms"]) for t in timed], "names": [o["name"] for o in timed[-1]["metadata"]["objects"]]}
 
 
@@ -64,7 +64,7 @@ def test_P6_detector_is_a_project_setting(page, dimos):
     report["moondream"] = slow
     assert len(set(words) & set(slow["names"])) >= 3, slow
     # Project settings: the three detectors with what each is good for and what it costs; a change restarts the project
-    page.click("#pset-btn")
+    top_menu(page, "pset-btn")
     page.wait_js("!document.getElementById('pset').hidden", 10, "Project settings")
     now = page.js(DETECTORS.format(host="#pset-seeing"))
     assert [d["id"] for d in now] == [d["id"] for d in offered] and [d["id"] for d in now if d["on"]] == ["moondream"], now

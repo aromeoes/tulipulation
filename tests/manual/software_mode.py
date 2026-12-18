@@ -62,9 +62,9 @@ def main() -> int:
         dimos.rpc("manipulationskills", "go_home")
         time.sleep(3.0)
         t0 = time.time()
-        found = dimos.rpc("pickandplacemodule", "scan_objects", PROMPTS)["metadata"]["objects"]
+        found = dimos.rpc("objectsceneregistrationmodule", "scan_objects", PROMPTS)["metadata"]["objects"]
         if not found:
-            found = dimos.rpc("pickandplacemodule", "scan_objects", PROMPTS)["metadata"]["objects"]
+            found = dimos.rpc("objectsceneregistrationmodule", "scan_objects", PROMPTS)["metadata"]["objects"]
         centres = {d["object_id"]: d for d in dimos.rpc("manipulationmodule", "door_detections")}
         start = dimos.bodies()["block35"]
         cubes = [o for o in found if o["name"] == "blue cube"]

@@ -16,7 +16,10 @@ from websockets.sync.client import connect
 
 from conftest import OUT, SCREENS, api, cut_wait, open_project, point, rotation_between, scene_rect, story_project, wait_until
 
-PORT = 8453
+#: The teleop page's port of the Desktop under test, as its app says it (8453 unless that Desktop was started with
+#: TULIPULATION_HEADSET_PORT): never another Desktop's, whose teleop page may be driving a real arm.
+def port() -> int:
+    return int(api("GET", "host")["headset_port"])
 
 
 class Controller:
@@ -30,7 +33,7 @@ class Controller:
         context = ssl.create_default_context()
         context.check_hostname = False
         context.verify_mode = ssl.CERT_NONE
-        self.ws = connect(f"wss://127.0.0.1:{PORT}/ws", ssl=context)
+        self.ws = connect(f"wss://127.0.0.1:{port()}/ws", ssl=context)
         self.position = [0.0, 1.2, -0.3]   # WebXR space: x right, y up, z toward the user
         self.orientation = [0.0, 0.0, 0.0, 1.0]
         self.grip, self.trigger, self.b, self.left_y = 0.0, 0.0, 0, 0
@@ -89,11 +92,11 @@ def headset(page, dimos):
 def test_T4_headset_page_is_served_over_https(headset, dimos):
     page = headset
     url = page.wait_js("document.getElementById('vr-url').textContent", 15, "the headset address")
-    assert url.startswith("https://") and url.endswith(f":{PORT}/teleop"), url
+    assert url.startswith("https://") and url.endswith(f":{port()}/teleop"), url
     context = ssl.create_default_context()
     context.check_hostname = False
     context.verify_mode = ssl.CERT_NONE
-    with urllib.request.urlopen(f"https://127.0.0.1:{PORT}/teleop", context=context, timeout=10) as response:
+    with urllib.request.urlopen(f"https://127.0.0.1:{port()}/teleop", context=context, timeout=10) as response:
         body = response.read().decode()
     assert response.status == 200 and "xr" in body.lower()
     page.wait_js("document.getElementById('vr-state-txt').textContent === 'Waiting for a headset'", 10)

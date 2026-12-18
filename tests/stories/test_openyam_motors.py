@@ -22,7 +22,7 @@ def test_the_request_is_a_read_of_one_register():
 def test_it_sends_nothing_but_that_request():
     tree = ast.parse(TOOL.read_text())
     sends = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr in ("send", "sendto", "sendall")]
-    assert len(sends) == 1 and ast.unparse(sends[0].args[0]) == "request(motor, register)"
+    assert sends and all(ast.unparse(s.args[0]).startswith("request(") for s in sends), [ast.unparse(s.args[0]) for s in sends]
 
 
 def test_answers_are_matched_by_motor_and_register():

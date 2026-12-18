@@ -104,6 +104,23 @@ def test_a_person_who_joins_a_checks_run_makes_it_theirs_at_once():
     assert owner.present(owner.note(None, T0), None, T0 + 1) == (owner.note(None, T0), False) and owner.present(None, None, T0) == (None, False)
 
 
+def test_every_launch_keeps_the_run_on_the_apps_private_bus(tmp_path, monkeypatch):
+    """DimOS's gateway (API 9) hands every launch Desktop's zenoh endpoint, which in this app's homes is the hub's
+    outside port: a run that dials it sits on both sides of the hub (every message twice, and its processes linked to
+    Desktop's side, where the hub lets no RPC through). Every launch the server writes carries the empty setting, and the gateway makes a flag of it."""
+    import inspect
+
+    from experimental.gateway.launches import global_flags
+
+    monkeypatch.setenv("TULIPULATION_STATE", str(tmp_path))
+    import api
+
+    assert api.PRIVATE_BUS == {"zenoh_connect": ""}
+    assert "--zenoh-connect=" in global_flags({**api.PRIVATE_BUS, "viewer": "none"})
+    written = [line for line in inspect.getsource(api.activate).splitlines() if '"global":' in line]
+    assert written and all(line.count('{**PRIVATE_BUS, "viewer"') == line.count('"viewer"') for line in written), written
+
+
 def test_the_server_takes_a_presence_and_answers_it_with_the_run(tmp_path, monkeypatch):
     monkeypatch.setenv("TULIPULATION_STATE", str(tmp_path))
     import api

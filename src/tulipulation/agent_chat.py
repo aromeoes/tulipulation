@@ -80,7 +80,7 @@ class AgentChat(Module):
             self.register_disposable(Disposable(self.answered_by.subscribe(self._on_answered_by)))
 
     #: DimOS's own tools that look with the camera and whose results this app does not write.
-    LOOKS = ("scan_objects",)
+    LOOKS = ("scan_objects", "localize")
 
     def _on_answered_by(self, label: str) -> None:
         with self._lock:

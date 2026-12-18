@@ -5,6 +5,10 @@ hub, and the app. Written and tested on 2026-11-18 on `omarchy` (20 cores, RTX 3
 rounds: first without a GPU in the container, then with the GPU after nvidia-container-toolkit 1.20.1 was installed
 (NVIDIA driver 615.78.08, CDI spec in `/etc/cdi/nvidia.yaml`). Each number below says which round it is from.
 
+**2026-12-10: the image does not run this version of the app.** It pins DimOS `desktop-gateway-v8.5.1`; the app now
+needs DimOS `main` of 2026-12-03 or later (`README.md`, "The DimOS it runs on"), and the `yolo` extra in the `uv sync`
+line. The Dockerfile was not rebuilt on the newer DimOS: everything below is the image as measured on the old tag.
+
 ## What is in the image
 
 | Part | Version | Where | How it gets there |

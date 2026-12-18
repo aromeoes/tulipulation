@@ -415,3 +415,20 @@ No motion for a question. The agent's instructions used to say "Call go_home bef
 answered from where the camera is; if nothing of the list is in view the answer says so, and no move is offered.
 Going home is tied to a pick that was asked for. Before a movement that was asked for, the agent says in one line
 what it is about to do. The checks read the coordinator's joint command stream through the turn (`conftest.Stillness`).
+
+## 2026-12-18, real OpenYAM: into the tray
+
+Asked "put it in the tray", the agent went to the saved pose "above tray" (`go_to_saved_pose`), then called
+`place_at(x 0.17, y 0, z 0.08)`: the simulated bench's bin, which the agent's notes still gave it on the real arm. The
+arm moved to 17 cm in front of its base, near home, and let the bottle go there. A place is a point to the agent, and
+on the real desk a container's only known place is a pose saved above it.
+
+| What | Where |
+|---|---|
+| `place_into(pose)`: DimOS's planned move to the saved pose, straight down until the thing hangs 2 cm above the height it stood at when gripped (the tip's height at the grasp, so nothing is measured), open, straight back up; the thing is released | `reach_limit.py` (LimitedPick) |
+| The real arm's notes no longer give the simulator's bin; they say to use `place_into` with the pose saved above a container, and never a position no tool gave | `prompts.py` (`REAL_INTO_NOTE`, `SIM_BIN_NOTE`) |
+| `list_saved_poses` says where each pose's gripper is (x, y, z), when the pose was saved with it | `poses.py` |
+| The chat says "Placing into the container below 'above tray'" while it runs | `frontend/agent.js` |
+
+The release height assumes the thing stood on the table when it was gripped. A thing gripped from the side and lowered
+with the gripper pointing down lies in the jaws, reaches less far below the tip, and is let go a little higher.

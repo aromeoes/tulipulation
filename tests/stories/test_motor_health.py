@@ -301,6 +301,13 @@ def test_the_motors_panel_is_in_the_dock_of_a_real_openyam_run_only(tmp_path):
             page.wait_js("tulip.ready && tulip.real === 'real'", 60, "the real run to be joined")
             page.wait_js("document.querySelectorAll('#motors-rows tr').length === 7", 10, "a row per motor")
             page.pump(0.6)
+            # minimised by default (its header only), the header saying all is well, no warm circle at 44-49 °C
+            start = page.js("""(() => { const p = document.querySelector('.panel[data-id="motors"]'), h = p.querySelector('.ph').getBoundingClientRect();
+              return {height: p.getBoundingClientRect().height, head: h.height, sub: document.getElementById('motors-sub').textContent, dot: !document.getElementById('motors-hot').hidden}; })()""")
+            assert start["height"] <= start["head"] + 4 and start["sub"] == "can0 · 7 motors answer, 200 frames/s each" and not start["dot"], start
+            page.click('.panel[data-id="motors"] .ph .t')   # a minimised panel opens from its header
+            page.wait_js("document.querySelector('.panel[data-id=\"motors\"]').getBoundingClientRect().height > 150", 5, "the panel open")
+            page.pump(0.4)
             got = page.js("""(() => {
               const rows = [...document.querySelectorAll('#motors-rows tr')].map(tr => ({motor: tr.dataset.motor, state: tr.dataset.state, fault: tr.dataset.fault || '', silent: tr.dataset.silent || '',
                 cells: [...tr.children].map(td => td.textContent), heat: [...tr.children].map(td => td.dataset.heat || '')}));
@@ -339,6 +346,20 @@ def test_the_motors_panel_is_in_the_dock_of_a_real_openyam_run_only(tmp_path):
             assert sub == {"text": "Joint 2: overload · Joint 5: no answer · Joint 3: hot · Gripper: warm", "alert": "fault"}, sub
             dot = page.js("(() => { const i = document.querySelector('#motors-rows tr td.st i'); const s = getComputedStyle(i); return {radius: s.borderTopLeftRadius, w: i.offsetWidth}; })()")
             assert dot == {"radius": "50%", "w": 7}, dot
+            # above 60 °C (joint 3 and the gripper here): the header's yellow circle, naming them
+            warm = page.js("""(() => { const i = document.getElementById('motors-hot'), s = getComputedStyle(i), root = getComputedStyle(document.documentElement);
+              const e = document.createElement('i'); e.style.color = root.getPropertyValue('--warm'); document.body.appendChild(e); const want = getComputedStyle(e).color; e.remove();
+              return {shown: !i.hidden, bg: s.backgroundColor, want, radius: s.borderTopLeftRadius, title: i.title, warm: tulip.motors.warm}; })()""")
+            assert warm["shown"] and warm["bg"] == warm["want"] and warm["radius"] == "50%", warm
+            assert warm["warm"] == ["joint3", "gripper"] and "Joint 3 (MOS 109 °C, rotor 92 °C)" in warm["title"], warm
+            # just above the line, nothing amber or red yet: the circle alone
+            just = dict(HEARD)
+            just[0x14] = HEARD[0x14][:12] + "3d" + HEARD[0x14][14:]   # joint 4: MOS 61 °C
+            stand.rpc("motorhealth", "motor_health", _report(just))
+            page.wait_js("tulip.motors.warm && tulip.motors.warm.join() === 'joint4'", 5, "the circle for 61 °C")
+            assert not page.js("document.getElementById('motors-hot').hidden") and page.js("document.getElementById('motors-sub').dataset.alert || ''") == ""
+            stand.rpc("motorhealth", "motor_health", _report(odd, silent=(0x15,)))
+            page.wait_js("tulip.motors.warm && tulip.motors.warm.join() === 'joint3,gripper'", 5, "back to the odd frames")
             page.shot(SHOTS / "motors-alerts.png")
             assert {c["module"] for c in stand.calls() if c["name"] == "motor_health"} == {"motorhealth"}
             assert not [c for c in stand.calls() if c["module"] == "motorhealth" and c["name"] != "motor_health"], "the page only reads it"

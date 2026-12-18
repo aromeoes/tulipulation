@@ -8,6 +8,8 @@
   var cssv = function (n) { return getComputedStyle(app).getPropertyValue(n).trim(); };
   var T = window.THREE;
   var ICON = {
+    eye: '<svg viewBox="0 0 16 16"><path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8s-2.4 4.5-6.5 4.5S1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/></svg>',   // the Panels menu: a panel shown
+    eyeOff: '<svg viewBox="0 0 16 16"><path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8s-2.4 4.5-6.5 4.5S1.5 8 1.5 8z"/><path d="M2.5 13.5l11-11"/></svg>',   // a panel hidden
     max: '<svg viewBox="0 0 16 16"><path d="M3 6V3h3M13 6V3h-3M3 10v3h3M13 10v3h-3"/></svg>',
     min: '<svg viewBox="0 0 16 16"><path d="M4 8h8"/></svg>',
     open: '<svg viewBox="0 0 16 16"><path d="M3.5 4.5h9v7h-9z"/><path d="M3.5 6.5h9"/></svg>',                  // a minimised panel: open it again
@@ -67,6 +69,7 @@
         if (has('camera_views')) mods.cameras = m.id;
         if (has('tulip_agent_status')) mods.agent = m.id;
         if (has('try_words')) mods.tester = m.id;
+        if (has('peek')) mods.peek = m.id;   // the 3D view's live objects (layers.js)
       });
       return mods;
     });
@@ -110,14 +113,27 @@
     head.classList.add('tight');   // the narrowest a column gets (200 px): the header's parts move closer together
   }
   function camTitle(i) { var m = proj && proj.cameras[i] && proj.cameras[i].mount; return (m ? (m.parent === 'gripper' ? 'Wrist' : i === 0 ? 'Fixed' : MOUNTS[i]) : MOUNTS[i]) + ' camera'; }
-  var draft = { arm: 'b601', cams: ['oak'] };
+  var draft = { arm: 'b601', cams: ['oak'] }, draftTouched = false;
+  /* A new project starts with the hardware plugged into this computer (the owner's ask, 2026-12-14): the arm the
+     server found (api/state, hardware.scan) and the cameras it found, and nothing that is not there. With nothing
+     plugged in the form keeps its simulated default. Once the person picks an arm or a camera, theirs stays. */
+  function adoptDetected() {
+    if (draftTouched || !ARMS.length) return false;
+    var arm = ARMS.find(function (a) { return a.found && a.real; }), cams = (CAMCAT || []).filter(function (c) { return c.found; }).map(function (c) { return c.id; }).slice(0, 4);
+    if (!arm && !cams.length) return false;
+    var next = { arm: arm ? arm.id : draft.arm, cams: cams };
+    if (next.arm === draft.arm && next.cams.join() === draft.cams.join()) return false;
+    draft = next; return true;
+  }
   var proj = null, tasks = [], cur = 0;
   function camOf(t) { return CAMCAT.find(function (c) { return c.id === t; }) || { id: t, name: t }; }
   function armOf(id) { return ARMS.find(function (a) { return a.id === id; }) || { id: id, name: id }; }
   function loadCatalog() {
     return api.get('state').then(function (s) {
       ARMS = s.arms; CAMCAT = s.cameras; PROJECTS = s.projects; SCENE = s.scene; SIMINFO = s.sim || null; tulip.sim = SIMINFO; DETECTORS = s.detectors || []; if (!npSeeing && DETECTORS.length) newSeeing(); tulip.scene = s.scene; WRIST = s.wrist_mount; TABLEM = s.table_mounts; if (bus) bus.setDomain(s.domain); else busReady.then(function (b) { b.setDomain(s.domain); });
-      tulip.blueprint = s.blueprint; return s;
+      tulip.blueprint = s.blueprint;
+      if (adoptDetected() && $('arms').childElementCount) renderSetup();   // drawn already: redraw with what was found
+      return s;
     });
   }
 
@@ -244,7 +260,7 @@
       var b = el('button', 'arm'); b.type = 'button'; b.dataset.arm = a.id; b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(a.id === draft.arm));
       b.appendChild(preview('arm:' + a.id, a.model, a.found));
       var i = el('div', 'i'); i.appendChild(el('span', 'n', a.name)); i.appendChild(el('span', 'd' + (a.dof && a.reach ? '' : ' skline short'), a.dof && a.reach ? a.dof + ' DOF · ' + Math.round(a.reach * 100) * 10 + ' mm' : '\u00a0')); b.appendChild(i);
-      b.addEventListener('click', function () { draft.arm = a.id; document.querySelectorAll('#arms .arm').forEach(function (x) { x.setAttribute('aria-checked', String(x === b)); }); summary(); });
+      b.addEventListener('click', function () { draft.arm = a.id; draftTouched = true; document.querySelectorAll('#arms .arm').forEach(function (x) { x.setAttribute('aria-checked', String(x === b)); }); summary(); });
       hover(b, 'arm:' + a.id); $('arms').appendChild(b);
     });
     $('cams').innerHTML = '';
@@ -253,12 +269,12 @@
       if (c.model) card.appendChild(preview('cam:' + idx, c.model, c.found));
       else { var tg = el('div', 'tags'); tg.style.position = 'static'; tg.style.padding = '8px 8px 0'; tg.appendChild(el('span', 'tagm', 'SIM')); if (c.found) tg.appendChild(el('span', 'tagm real', 'REAL')); card.appendChild(tg); }
       var i = el('div', 'i'); i.appendChild(el('span', 'n', c.name)); i.appendChild(el('span', 'd', MOUNTS[idx].toLowerCase() + ' camera')); card.appendChild(i);
-      var x = el('button', 'ib rm'); x.type = 'button'; x.innerHTML = ICON.x; x.setAttribute('aria-label', 'Remove ' + c.name); x.addEventListener('click', function () { draft.cams.splice(idx, 1); renderSetup(); }); card.appendChild(x);
+      var x = el('button', 'ib rm'); x.type = 'button'; x.innerHTML = ICON.x; x.setAttribute('aria-label', 'Remove ' + c.name); x.addEventListener('click', function () { draft.cams.splice(idx, 1); draftTouched = true; renderSetup(); }); card.appendChild(x);
       hover(card, 'cam:' + idx); $('cams').appendChild(card);
     });
     if (draft.cams.length < 4) {
       var add = el('button', 'arm add'); add.type = 'button'; add.id = 'cam-add'; add.appendChild(el('span', '', '+ Add camera'));
-      add.addEventListener('click', function () { openMenu(add, function (m) { CAMCAT.forEach(function (c) { item(m, c.name, function () { draft.cams.push(c.id); renderSetup(); }, '', c.found ? 'detected' : 'simulation'); }); }); });
+      add.addEventListener('click', function () { openMenu(add, function (m) { CAMCAT.forEach(function (c) { item(m, c.name, function () { draft.cams.push(c.id); draftTouched = true; renderSetup(); }, '', c.found ? 'detected' : 'simulation'); }); }); });
       $('cams').appendChild(add);
     }
     summary();
@@ -584,7 +600,6 @@
     }, !!tulip.real);
     $('pset-yes').disabled = true; psetForm.was = was; $('pset').hidden = false;
   }
-  $('pset-btn').addEventListener('click', openSettings);
   $('pset-no').addEventListener('click', function () { $('pset').hidden = true; }); $('pset-x').addEventListener('click', function () { $('pset').hidden = true; });
   $('pset-yes').addEventListener('click', function () {
     var now = psetForm.value(); $('pset').hidden = true;
@@ -646,11 +661,21 @@
     $('band-hw-txt').textContent = a.found ? a.name + ' plugged in' : 'No real ' + a.name + ' plugged in'; $('band-hw').title = a.found ? (tulip.real === 'real' ? 'This project is driving the real arm.' : 'The real arm is plugged into this computer. It is not used in this mode.') : 'The real arm is not plugged into this computer.'; $('band-hw').classList.toggle('none', !a.found);
     for (var i = 0; i < 4; i++) { var on = i < p.cameras.length; removePanel('cam' + i); if (on) { camHead(i, camOf(p.cameras[i].type).name, mode ? 'real' : 'simulated'); P['cam' + i].dataset.title = camTitle(i); } }
     removePanel('motors');
-    if (!layout.length) layout.push({ w: null, items: [] });
-    p.cameras.forEach(function (c, i) { layout[0].items.splice(i, 0, { id: 'cam' + i, f: 0.8 }); });
-    // the Motors panel: only on real hardware, when the run listens to the arm's motors (the real OpenYAM), under the 3D view
-    if (motorsShown()) { var at3 = find('view') || { c: layout.length - 1, i: layout[layout.length - 1].items.length - 1 }; layout[at3.c].items.splice(at3.i + 1, 0, { id: 'motors', f: 0.62 }); }
-    layout.forEach(function (c) { var sum = c.items.reduce(function (x, y) { return x + y.f; }, 0) || 1; c.items.forEach(function (it) { it.f = it.f / sum; }); });
+    // the cameras: the first above Perception and any others under it (the default, so Perception stays next to the wrist
+    // camera); without Perception in a column, at the top of the first column
+    p.cameras.forEach(function (c, i) {
+      var id = 'cam' + i, perc = find('perception');
+      if (perc && perc.parent.d === 'col') perc.parent.kids.splice(perc.i + i, 0, leaf(id, 0.8));
+      else { var col = firstCol(layout); if (col) col.kids.splice(i, 0, leaf(id, 0.8)); else insertEdge(id, 'left'); }
+    });
+    // the Motors panel: only on real hardware, when the run listens to the arm's motors (the real OpenYAM), under the 3D
+    // view, minimised: its header says the worst and shows the warm circle
+    if (motorsShown()) {
+      var v = find('view');
+      if (v && v.parent.d === 'col') v.parent.kids.splice(v.i + 1, 0, leaf('motors', 0.62, { min: true }));
+      else if (v) insertAt('view', 'motors', 'bottom', { min: true }); else addPanel('motors', { min: true });
+    }
+    tidy(layout);
     maxId = null; renderDock();
     launched = true; tulip.launching = null; $('setup').hidden = true; resetSetupFooter(); renderTask(); band();
     goLive(p);
@@ -675,12 +700,6 @@
     $('stay').addEventListener('click', function () { reset(); $('sheet').hidden = true; if (!launched && !proj) { $('setup').hidden = false; tab('open'); } });
     // connects directly: the simulated project, if one is up, is stopped by the launch itself; the workbench stays behind the overlay
     function goReal() { var p = asked || (proj && (proj.whole || proj)); if (!p) return; if (launched) { launched = false; stopLive(); tulip.ready = false; smooth.reset('Connecting to the real ' + armOf(p.arm).name + '…'); } startLaunch(p, { real: true }); }
-    // back to simulation stops the real run: the same warning as leaving
-    $('to-sim').addEventListener('click', function () {
-      if (!proj) return;
-      $('leave-h').textContent = 'Back to simulation?'; $('leave-say').textContent = tulip.real === 'real' ? 'The real arm is connected. Going back stops it: DimOS switches the motors off and the arm DROPS from where it is (it has no brakes). Bring it to rest first: Home folds it.' : tulip.cameraOnly ? 'The real camera stops and the simulated bench starts.' : 'The mock connection stops and the simulated bench starts.';
-      $('leave-yes').textContent = 'Stop and simulate'; $('leave').dataset.then = 'sim'; $('leave').hidden = false; $('leave-no').focus();
-    });
     // Restart: the open project again, in the mode it runs in. On the real arm the same warning as going back (the
     // motors switch off and the arm drops) and then the held confirmation, as when it is opened on real hardware.
     $('restart').addEventListener('click', function () {
@@ -693,13 +712,13 @@
       $('leave-yes').textContent = 'Restart'; $('leave').dataset.then = 'restart'; $('leave').hidden = false; $('leave-no').focus();
     });
   })();
-  $('setup-btn').addEventListener('click', function () {
+  function closeProject() {
     if (!proj) return;
     $('leave-h').textContent = 'Leave ' + proj.name + '?';
     // the owner's words (2026-11-23); an episode being recorded is still said, because closing throws it away
     $('leave-say').textContent = 'By closing the project you are ending the blueprint. Make sure the arm is in its resting position.' + (recording ? ' The episode you are recording now is discarded.' : '');
     $('leave').hidden = false; $('leave-no').focus();
-  });
+  }
   $('leave-no').addEventListener('click', function () { $('leave').hidden = true; delete $('leave').dataset.then; $('leave-yes').textContent = 'Leave project'; });
   $('leave-yes').addEventListener('click', function () {
     $('leave').hidden = true; var then = $('leave').dataset.then; delete $('leave').dataset.then; $('leave-yes').textContent = 'Leave project';
@@ -724,11 +743,23 @@
     $('stash').insertBefore(sct, $('stash').firstChild);
   }
   var P = {}; document.querySelectorAll('#stash .panel').forEach(function (p) { P[p.dataset.id] = p; });
-  var layout = [{ w: 300, items: [{ id: 'teleop', f: 1 }] }, { w: null, items: [{ id: 'view', f: 0.66 }, { id: 'recs', f: 0.34 }] }, { w: 330, items: [{ id: 'agent', f: 0.60 }, { id: 'perception', f: 0.27 }, { id: 'poses', f: 0.13 }] }];   // the chat needs the height: its messages, the line under them, the chips and the field
+  // Perception sits under the wrist camera (the first camera goes above it when a project opens): what is found next to
+  // the picture it is found in (the owner's choice, 2026-11-27); the right column is the agent's and the poses'
+  // The dock is a tree of splits: panels side by side in a 'row', stacked in a 'col', at any depth, so a panel can span
+  // under or beside several others (the owner's ask, 2026-11-30: the wrist camera beside the 3D view, the recordings
+  // across both below). A split {d, kids, f, w}; a panel {id, f, min}. `f`: a share of its split's free length;
+  // `w`: a fixed width in px, in a row (a side column); `min`: the panel shows its header only.
+  function split(d, kids, extra) { return Object.assign({ d: d, kids: kids, f: 1 }, extra || {}); }
+  function leaf(id, f, extra) { return Object.assign({ id: id, f: f == null ? 1 : f }, extra || {}); }
+  var layout = split('row', [
+    split('col', [leaf('perception', 0.85), leaf('teleop', 1)], { w: 300 }),
+    split('col', [leaf('view', 0.66), leaf('recs', 0.34)]),
+    split('col', [leaf('agent', 0.80), leaf('poses', 0.20)], { w: 330 })   // the chat needs the height: its messages, the line under them, the chips and the field
+  ]);
   var maxId = null;
   Object.keys(P).forEach(function (id) {
     var ph = P[id].querySelector('.ph');
-    var mn = el('button', 'ib'); mn.innerHTML = ICON.min; mn.dataset.act = 'min'; mn.setAttribute('aria-label', 'Minimise ' + P[id].dataset.title); mn.title = 'Minimise'; mn.addEventListener('click', function (e) { e.stopPropagation(); var at = find(id); if (!at) return; var it = layout[at.c].items[at.i]; if (maxId) { maxId = null; it.min = true; } else it.min = !it.min; renderDock(); mn.focus(); });
+    var mn = el('button', 'ib'); mn.innerHTML = ICON.min; mn.dataset.act = 'min'; mn.setAttribute('aria-label', 'Minimise ' + P[id].dataset.title); mn.title = 'Minimise'; mn.addEventListener('click', function (e) { e.stopPropagation(); var at = find(id); if (!at) return; var it = at.node; if (maxId) { maxId = null; it.min = true; } else it.min = !it.min; renderDock(); mn.focus(); });
     ph.appendChild(mn);
     var mx = el('button', 'ib'); mx.innerHTML = ICON.max; mx.dataset.act = 'max'; mx.setAttribute('aria-label', 'Maximise ' + P[id].dataset.title); mx.title = 'Maximise'; mx.addEventListener('click', function (e) { e.stopPropagation(); maxId = maxId === id ? null : id; renderDock(); mx.focus(); });
     var cl = el('button', 'ib'); cl.innerHTML = ICON.x; cl.dataset.act = 'close'; cl.setAttribute('aria-label', 'Close ' + P[id].dataset.title); cl.title = 'Close (the Panels menu opens it again)'; cl.addEventListener('click', function () { removePanel(id); maxId = null; renderDock(); });
@@ -736,13 +767,13 @@
     P[id]._min = mn; P[id]._max = mx;
     ph.addEventListener('pointerdown', function (e) { if (e.target.closest('button,select,input')) return; startDrag(id, e); });
     // a minimised panel is only its header: pressing the header opens it again
-    ph.addEventListener('click', function (e) { if (e.target.closest('button,select,input') || P[id].classList.contains('dragging')) return; var at = find(id); if (at && layout[at.c].items[at.i].min && !maxId) { layout[at.c].items[at.i].min = false; renderDock(); } });
+    ph.addEventListener('click', function (e) { if (e.target.closest('button,select,input') || P[id].classList.contains('dragging') || P[id]._justDragged) return; var at = find(id); if (at && at.node.min && !maxId) { at.node.min = false; renderDock(); } });
   });
   /* The two buttons say what they will do now: a minimised panel offers to open it again (not to minimise it), a
      maximised one to put it back. Icon, tooltip and name for screen readers change together. */
   function headButtons() {
     Object.keys(P).forEach(function (id) {
-      var at = find(id), it = at && layout[at.c].items[at.i], isMin = !!(it && it.min && !maxId), isMax = maxId === id, t = P[id].dataset.title;
+      var at = find(id), it = at && at.node, isMin = !!(it && it.min && !maxId), isMax = maxId === id, t = P[id].dataset.title;
       var mn = P[id]._min, mx = P[id]._max;
       mn.innerHTML = isMin ? ICON.open : ICON.min; mn.title = isMin ? 'Restore' : 'Minimise'; mn.setAttribute('aria-label', (isMin ? 'Restore ' : 'Minimise ') + t); mn.dataset.state = isMin ? 'min' : '';
       mn.setAttribute('aria-expanded', String(!isMin));
@@ -776,60 +807,177 @@
   document.querySelectorAll('.mnt').forEach(function (b) { b.addEventListener('click', function () { mountMenu.pending = false; mountMenu(+b.dataset.cam, b); }); });
   /** The Motors panel has something to show: a real run that listens to its arm's motors (generator.build_real). */
   function motorsShown() { return tulip.real === 'real' && !!mods.motorHealth; }
-  function find(id) { for (var c = 0; c < layout.length; c++) for (var i = 0; i < layout[c].items.length; i++) if (layout[c].items[i].id === id) return { c: c, i: i }; return null; }
-  function removePanel(id) { var at = find(id); if (!at) return; layout[at.c].items.splice(at.i, 1); if (!layout[at.c].items.length) layout.splice(at.c, 1); if (layout.length && !layout.some(function (c) { return c.w === null; })) layout.reduce(function (a, b) { return a.w > b.w ? a : b; }).w = null; }
+  /** Where a panel is in the tree: {node, parent, i}, or null. */
+  function find(id, node) {
+    node = node || layout;
+    for (var i = 0; i < node.kids.length; i++) {
+      var k = node.kids[i];
+      if (k.id === id) return { node: k, parent: node, i: i };
+      if (k.kids) { var got = find(id, k); if (got) return got; }
+    }
+    return null;
+  }
+  function firstCol(node) { if (node.d === 'col') return node; for (var i = 0; i < node.kids.length; i++) if (node.kids[i].kids) { var c = firstCol(node.kids[i]); if (c) return c; } return null; }
+  /** Shares that add up to 1 among the parts without a fixed width; a row always keeps one part that fills. */
+  function normalize(node) {
+    var row = node.d === 'row';
+    if (row && node.kids.length && node.kids.every(function (k) { return k.w != null; })) delete node.kids.reduce(function (a, b) { return a.w > b.w ? a : b; }).w;
+    var flex = node.kids.filter(function (k) { return !(row && k.w != null); }), sum = flex.reduce(function (t, k) { return t + (k.f || 0); }, 0);
+    flex.forEach(function (k) { k.f = sum > 0 ? (k.f || 0) / sum : 1 / flex.length; });
+  }
+  /** After a change: an empty split goes, one with a single part gives it its place, a split inside one of the same
+      direction joins it, fixed widths stay only in rows; the root stays a split. */
+  function tidy(node) {
+    node.kids.forEach(function (k) { if (k.kids) tidy(k); });
+    for (var i = node.kids.length - 1; i >= 0; i--) {
+      var k = node.kids[i];
+      if (!k.kids) continue;
+      if (!k.kids.length) { node.kids.splice(i, 1); continue; }
+      if (k.kids.length === 1) { var only = k.kids[0]; only.f = k.f; if (k.w != null) only.w = k.w; else delete only.w; node.kids[i] = only; continue; }
+      if (k.d === node.d) {
+        var share = k.f, total = k.kids.reduce(function (t, x) { return t + (x.f || 0); }, 0) || 1;
+        node.kids.splice.apply(node.kids, [i, 1].concat(k.kids.map(function (x) { x.f = share * (x.f || 0) / total; return x; })));
+      }
+    }
+    if (node.d !== 'row') node.kids.forEach(function (k) { delete k.w; });
+    normalize(node);
+    if (node === layout && node.kids.length === 1 && node.kids[0].kids) layout = split(node.kids[0].d, node.kids[0].kids);
+  }
+  function removePanel(id) { var at = find(id); if (!at) return; at.parent.kids.splice(at.i, 1); tidy(layout); }
+  /** Panel `id` beside panel `target` (zone left, right, top or bottom): it takes half of the target's place. */
+  function insertAt(target, id, zone, extra) {
+    var at = find(target); if (!at) { addPanel(id, extra); return; }
+    var d = zone === 'left' || zone === 'right' ? 'row' : 'col', after = zone === 'right' || zone === 'bottom', nw = leaf(id, 1, extra), t = at.node;
+    if (at.parent.d === d) {
+      nw.f = t.f / 2; t.f = t.f / 2;
+      if (t.w != null) { nw.w = Math.max(200, Math.round(t.w / 2)); t.w = Math.max(200, t.w - nw.w); }
+      at.parent.kids.splice(at.i + (after ? 1 : 0), 0, nw);
+    } else {
+      var sp = split(d, after ? [t, nw] : [nw, t], { f: t.f });
+      if (t.w != null) { sp.w = t.w; delete t.w; }
+      t.f = 0.5; nw.f = 0.5; at.parent.kids[at.i] = sp;
+    }
+    tidy(layout);
+  }
+  /** Panel `id` along a whole edge of the dock: across its full width (top, bottom) or height (left, right). */
+  function insertEdge(id, edge, extra) {
+    var d = edge === 'left' || edge === 'right' ? 'row' : 'col', after = edge === 'right' || edge === 'bottom', nw = leaf(id, 1, extra);
+    if (d === 'row') nw.w = 320; else nw.f = 0.3;
+    if (layout.d === d) {
+      if (d === 'col') layout.kids.forEach(function (k) { k.f = (k.f || 0) * 0.7; });
+      layout.kids.splice(after ? layout.kids.length : 0, 0, nw);
+    } else {
+      var old = layout; old.f = 0.7; delete old.w;
+      layout = split(d, after ? [old, nw] : [nw, old]);
+    }
+    tidy(layout);
+  }
+  /** A panel opened from the Panels menu: at the foot of the dock's last column. */
+  function addPanel(id, extra) {
+    var nw = leaf(id, 0.5, extra);
+    if (!layout.kids.length) layout.kids.push(nw);
+    else if (layout.d === 'row') {
+      var last = layout.kids[layout.kids.length - 1];
+      if (last.kids && last.d === 'col') last.kids.push(nw);
+      else { var sp = split('col', [last, nw], { f: last.f }); if (last.w != null) { sp.w = last.w; delete last.w; } last.f = 1; layout.kids[layout.kids.length - 1] = sp; }
+    } else { nw.f = 0.3; layout.kids.push(nw); }
+    tidy(layout);
+  }
+  function minLeaf(k) { return !k.kids && !!k.min; }
   function renderDock() {
     var dock = $('dock'); Object.keys(P).forEach(function (id) { $('stash').appendChild(P[id]); }); dock.innerHTML = '';
-    var cols = maxId ? [{ w: null, items: [{ id: maxId, f: 1 }] }] : layout;
-    cols.forEach(function (c, ci) {
-      if (ci) { var vs = el('div', 'vs'); dock.appendChild(vs); splitter(vs, ci, null); }
-      var col = el('div', 'dcol'); col.style.flex = c.w === null ? '1 1 0' : '0 0 ' + c.w + 'px';
-      var open = c.items.reduce(function (t, it) { return t + (it.min && !maxId ? 0 : it.f); }, 0) || 1;
-      c.items.forEach(function (it, ii) {
-        if (ii && !it.min && !c.items[ii - 1].min) { var hs = el('div', 'hs'); col.appendChild(hs); splitter(hs, ci, ii); }
-        else if (ii) col.appendChild(el('div', 'hs fixed'));   // beside a minimised panel: the same separator, not one to drag
-        P[it.id].classList.toggle('min', !!it.min && !maxId); P[it.id].style.flex = it.min && !maxId ? '0 0 30px' : (it.f / open) + ' 1 0'; col.appendChild(P[it.id]);
-      });
-      dock.appendChild(col);
-    });
+    if (maxId) { dock.dataset.dir = 'row'; P[maxId].classList.remove('min'); P[maxId].style.flex = '1 1 0'; P[maxId].style.alignSelf = ''; dock.appendChild(P[maxId]); }
+    else { dock.dataset.dir = layout.d; fill(layout, dock); }
     headButtons();
     if (world3) world3.resize();
   }
-  function splitter(node, ci, ii) {
-    node.addEventListener('pointerdown', function (e) {
-      e.preventDefault(); node.setPointerCapture(e.pointerId); node.classList.add('on');
-      var x0 = e.clientX, y0 = e.clientY, L = layout[ci - (ii === null ? 1 : 0)], R = layout[ci], a, b, ha, hb, wl = L.w, wr = R.w;
-      if (ii !== null) { a = R.items[ii - 1]; b = R.items[ii]; ha = P[a.id].offsetHeight; hb = P[b.id].offsetHeight; }
-      function mv(ev) {
-        if (ii === null) { var dx = ev.clientX - x0; if (wl !== null) L.w = Math.max(200, wl + dx); else if (wr !== null) R.w = Math.max(200, wr - dx); (wl !== null ? node.previousSibling : node.nextSibling).style.flex = '0 0 ' + (wl !== null ? L.w : R.w) + 'px'; }
-        else { var dy = ev.clientY - y0, na = Math.max(70, ha + dy), nb = Math.max(70, hb - dy), tot = a.f + b.f; a.f = tot * na / (na + nb); b.f = tot - a.f; P[a.id].style.flex = a.f + ' 1 0'; P[b.id].style.flex = b.f + ' 1 0'; }
-        if (world3) world3.resize();
+  /** A split's parts into a box, with a separator between each two: 5 px to drag (.vs between parts side by side, .hs
+      between stacked ones), a fixed one beside a minimised panel. */
+  function fill(node, box) {
+    var row = node.d === 'row';
+    var open = node.kids.reduce(function (t, k) { return t + ((row && k.w != null) || (!row && minLeaf(k)) ? 0 : k.f); }, 0) || 1;
+    node.kids.forEach(function (k, i) {
+      if (i) {
+        var fixed = !row && (minLeaf(k) || minLeaf(node.kids[i - 1])), sep = el('div', (row ? 'vs' : 'hs') + (fixed ? ' fixed' : ''));
+        box.appendChild(sep); if (!fixed) splitter(sep, node, i);
       }
-      function up() { node.classList.remove('on'); node.removeEventListener('pointermove', mv); node.removeEventListener('pointerup', up); }
-      node.addEventListener('pointermove', mv); node.addEventListener('pointerup', up);
+      var n = k.kids ? el('div', 'dsplit ' + (k.d === 'col' ? 'dcol' : 'drow')) : P[k.id];
+      if (k.kids) fill(k, n);
+      else { n.classList.toggle('min', !!k.min); n.style.alignSelf = k.min && row ? 'flex-start' : ''; }
+      n.style.flex = row && k.w != null ? '0 0 ' + k.w + 'px' : !row && minLeaf(k) ? '0 0 30px' : (k.f / open) + ' 1 0';
+      box.appendChild(n);
     });
   }
+  /** Dragging a separator: the two parts beside it share their length (a fixed width stays fixed, at least 200 px). */
+  function splitter(sep, node, i) {
+    sep.addEventListener('pointerdown', function (e) {
+      e.preventDefault(); sep.setPointerCapture(e.pointerId); sep.classList.add('on');
+      var row = node.d === 'row', a = node.kids[i - 1], b = node.kids[i], ea = sep.previousSibling, eb = sep.nextSibling;
+      var x0 = e.clientX, y0 = e.clientY, sa = row ? ea.offsetWidth : ea.offsetHeight, sb = row ? eb.offsetWidth : eb.offsetHeight, wa = a.w, wb = b.w, least = row ? 200 : 70;
+      var open = node.kids.reduce(function (t, k) { return t + ((row && k.w != null) || (!row && minLeaf(k)) ? 0 : k.f); }, 0) || 1;
+      function mv(ev) {
+        var d = row ? ev.clientX - x0 : ev.clientY - y0;
+        if (row && wa != null) { a.w = Math.max(least, wa + d); ea.style.flex = '0 0 ' + a.w + 'px'; }
+        else if (row && wb != null) { b.w = Math.max(least, wb - d); eb.style.flex = '0 0 ' + b.w + 'px'; }
+        else { var na = Math.max(least, sa + d), nb = Math.max(least, sb - d), tot = a.f + b.f; a.f = tot * na / (na + nb); b.f = tot - a.f; ea.style.flex = (a.f / open) + ' 1 0'; eb.style.flex = (b.f / open) + ' 1 0'; }
+        if (world3) world3.resize();
+      }
+      function up() { sep.classList.remove('on'); sep.removeEventListener('pointermove', mv); sep.removeEventListener('pointerup', up); }
+      sep.addEventListener('pointermove', mv); sep.addEventListener('pointerup', up);
+    });
+  }
+  /* Moving a panel by its header. One placeholder shows where it will land, with words: half of the panel under the
+     pointer (the side nearest the pointer: the panel goes beside or above or below it, sharing its place), or a strip
+     along an outer edge of the dock (within 26 px of it: the panel goes across the whole width or height). Escape
+     cancels. */
+  var DOCK_EDGE_PX = 26, SIDE_WORDS = { left: 'left of', right: 'right of', top: 'above', bottom: 'below' };
   function startDrag(id, e) {
-    var x0 = e.clientX, y0 = e.clientY, on = false, tgt = null, zone = null;
-    function clear() { document.querySelectorAll('.panel').forEach(function (p) { p.classList.remove('drop-top', 'drop-bottom', 'drop-left', 'drop-right', 'dragging'); }); }
+    var x0 = e.clientX, y0 = e.clientY, on = false, drop = null, ghost = null, title = P[id].dataset.title || id;
+    function show(r, say) {
+      if (!ghost) { ghost = el('div', 'dropghost'); ghost.setAttribute('aria-hidden', 'true'); ghost.appendChild(el('span', '', '')); app.appendChild(ghost); }
+      ghost.hidden = false; ghost.style.left = r.left + 'px'; ghost.style.top = r.top + 'px'; ghost.style.width = r.width + 'px'; ghost.style.height = r.height + 'px';
+      ghost.firstChild.textContent = say;
+    }
+    function where(x, y) {
+      var dock = $('dock').getBoundingClientRect();
+      if (x < dock.left || x > dock.right || y < dock.top || y > dock.bottom) return null;
+      var edges = [['left', x - dock.left], ['right', dock.right - x], ['top', y - dock.top], ['bottom', dock.bottom - y]].sort(function (a, b) { return a[1] - b[1]; });
+      if (edges[0][1] < DOCK_EDGE_PX) {
+        var edge = edges[0][0], across = edge === 'top' || edge === 'bottom', thick = across ? Math.round(dock.height * 0.3) : Math.min(320, Math.round(dock.width * 0.3));
+        var r = edge === 'left' ? { left: dock.left, top: dock.top, width: thick, height: dock.height } : edge === 'right' ? { left: dock.right - thick, top: dock.top, width: thick, height: dock.height }
+          : edge === 'top' ? { left: dock.left, top: dock.top, width: dock.width, height: thick } : { left: dock.left, top: dock.bottom - thick, width: dock.width, height: thick };
+        return { edge: edge, rect: r, say: title + (across ? ' across the whole width, ' + (edge === 'top' ? 'at the top' : 'at the bottom') : ' along the whole height, ' + (edge === 'left' ? 'at the left' : 'at the right')) };
+      }
+      var under = document.elementFromPoint(x, y), p = under && under.closest('#dock .panel');
+      if (!p || p.dataset.id === id) return null;
+      var b = p.getBoundingClientRect(), fx = (x - b.left) / b.width, fy = (y - b.top) / b.height;
+      var zone = [['left', fx], ['right', 1 - fx], ['top', fy], ['bottom', 1 - fy]].sort(function (m, n) { return m[1] - n[1]; })[0][0];
+      var half = zone === 'left' ? { left: b.left, top: b.top, width: b.width / 2, height: b.height } : zone === 'right' ? { left: b.left + b.width / 2, top: b.top, width: b.width / 2, height: b.height }
+        : zone === 'top' ? { left: b.left, top: b.top, width: b.width, height: b.height / 2 } : { left: b.left, top: b.top + b.height / 2, width: b.width, height: b.height / 2 };
+      return { target: p.dataset.id, zone: zone, rect: half, say: title + ' ' + SIDE_WORDS[zone] + ' ' + (P[p.dataset.id].dataset.title || p.dataset.id) };
+    }
     function mv(ev) {
       if (!on && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 7) return;
-      on = true; clear(); P[id].classList.add('dragging');
-      var under = document.elementFromPoint(ev.clientX, ev.clientY), p = under && under.closest('.panel');
-      tgt = null; if (!p || p.dataset.id === id) return;
-      var r = p.getBoundingClientRect(), fx = (ev.clientX - r.left) / r.width, fy = (ev.clientY - r.top) / r.height;
-      zone = fx < 0.3 ? 'left' : fx > 0.7 ? 'right' : fy < 0.5 ? 'top' : 'bottom'; tgt = p.dataset.id; p.classList.add('drop-' + zone);
+      if (!on) { on = true; P[id].classList.add('dragging'); app.classList.add('docking'); }
+      drop = maxId ? null : where(ev.clientX, ev.clientY);
+      if (drop) show(drop.rect, drop.say); else if (ghost) ghost.hidden = true;
     }
+    function stop() {
+      window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); window.removeEventListener('keydown', key, true);
+      if (ghost) ghost.remove(); ghost = null; P[id].classList.remove('dragging'); app.classList.remove('docking');
+    }
+    function key(ev) { if (ev.key === 'Escape' && on) { ev.preventDefault(); ev.stopPropagation(); drop = null; stop(); } }
     function up() {
-      window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); clear();
-      if (!on || !tgt || maxId) return;
-      removePanel(id); var at = find(tgt);
-      if (zone === 'top' || zone === 'bottom') layout[at.c].items.splice(at.i + (zone === 'bottom' ? 1 : 0), 0, { id: id, f: 1 });
-      else layout.splice(at.c + (zone === 'right' ? 1 : 0), 0, { w: 320, items: [{ id: id, f: 1 }] });
-      layout.forEach(function (c) { var s = c.items.reduce(function (a, b) { return a + b.f; }, 0); c.items.forEach(function (it) { it.f = it.f / s; }); });
+      var d = drop; stop();
+      if (!on) return;
+      P[id]._justDragged = true; setTimeout(function () { P[id]._justDragged = false; }, 0);   // the header's click after a drag does not open a minimised panel
+      if (!d || maxId) return;
+      var was = find(id), extra = was && was.node.min ? { min: true } : null;
+      removePanel(id);
+      if (d.edge) insertEdge(id, d.edge, extra); else insertAt(d.target, id, d.zone, extra);
       renderDock();
     }
-    window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
+    window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up); window.addEventListener('keydown', key, true);
   }
   /* popup menus */
   var menuEl = null;
@@ -844,20 +992,26 @@
   function item(m, text, fn, cls, right) { var b = el('button', cls || ''); b.type = 'button'; b.appendChild(el('span', '', text)); if (right) b.appendChild(el('span', 'muted', right)); b.addEventListener('click', function () { closeMenu(); fn(); }); m.appendChild(b); return b; }
   $('panels-btn').addEventListener('click', function () {
     openMenu($('panels-btn'), function (m) {
-      Object.keys(P).forEach(function (id) { if (/^cam/.test(id) && +id.slice(3) >= (proj ? proj.cameras.length : 1)) return; if (id === 'motors' && !motorsShown()) return; var open = !!find(id); var b = item(m, P[id].dataset.title, function () { maxId = null; if (open) removePanel(id); else if (layout.length) layout[layout.length - 1].items.push({ id: id, f: 0.5 }); else layout.push({ w: null, items: [{ id: id, f: 1 }] }); renderDock(); }, '', open ? 'shown' : 'hidden'); b.dataset.panel = id; });
+      Object.keys(P).forEach(function (id) { if (/^cam/.test(id) && +id.slice(3) >= (proj ? proj.cameras.length : 1)) return; if (id === 'motors' && !motorsShown()) return; var open = !!find(id); var b = item(m, P[id].dataset.title, function () { maxId = null; if (open) removePanel(id); else addPanel(id); renderDock(); }, 'peye'); b.dataset.panel = id; var eye = el('span', 'eye'); eye.innerHTML = open ? ICON.eye : ICON.eyeOff; eye.setAttribute('aria-hidden', 'true'); b.appendChild(eye); b.dataset.shown = open ? '1' : '0'; b.setAttribute('aria-pressed', String(open)); b.title = open ? 'Shown: press to hide it' : 'Hidden: press to show it'; });
     });
   });
 
   /* ───────── tasks ───────── */
   function saveProject(fields) { if (!proj) return Promise.resolve(); return api.put('projects/' + proj.id, fields).catch(function (e) { notify('Tulipulation', 'Could not save the project: ' + e.message); }); }
   function renderTask() { $('task-name').textContent = tasks[cur] ? tasks[cur].name : ''; renderRecs(); }
-  $('task-btn').addEventListener('click', function () {
-    openMenu($('task-btn'), function (m) {
+  /* The project and its task are one element (the owner's ask, 2026-11-30). Pressing it opens Project settings, the
+     tasks (choose one, or add one) and Close project; the items keep the ids the three buttons had. */
+  $('ptask-btn').addEventListener('click', function () {
+    openMenu($('ptask-btn'), function (m) {
+      if (proj) m.appendChild(el('span', 'hd', proj.name));
+      item(m, 'Project settings', openSettings).id = 'pset-btn';
+      m.appendChild(el('div', 'sep')); m.appendChild(el('span', 'hd', 'Task'));
       tasks.forEach(function (t, i) { item(m, t.name, function () { cur = i; proj.task = i; saveProject({ task: i }); renderTask(); }, '', i === cur ? 'current' : ''); });
-      m.appendChild(el('div', 'sep'));
       var f = document.createElement('form'); f.innerHTML = '<input type="text" placeholder="New task" aria-label="New task"><button class="btn pri" type="submit">Add</button>';
       f.addEventListener('submit', function (e) { e.preventDefault(); var v = f.querySelector('input').value.trim(); if (!v) return; tasks.push({ id: Math.random().toString(16).slice(2, 10), name: v }); cur = tasks.length - 1; proj.task = cur; saveProject({ tasks: tasks, task: cur }); closeMenu(); renderTask(); });
       m.appendChild(f);
+      m.appendChild(el('div', 'sep'));
+      item(m, 'Close project', closeProject, 'closep').id = 'setup-btn';
     });
   });
 
@@ -907,8 +1061,9 @@
       var tex = new T.CanvasTexture(cv); tex.anisotropy = main.capabilities.getMaxAnisotropy(); tex.generateMipmaps = true; tex.minFilter = T.LinearMipmapLinearFilter;
       var mat = new T.MeshStandardMaterial({ color: FLOOR.clone().multiplyScalar(1.58), roughness: 0.96, metalness: 0, alphaMap: tex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
       // the first two are wholly in view from the default camera (beyond the table: nearer floor is hidden by it)
+      // at the floor's height now: they load after a real arm's bench(false) has moved the floor up
       [[-0.50, 2.40, 0.70], [-2.05, 0.95, 0.5], [0.50, -1.20, 0.95], [1.90, 0.40, 0.5]].forEach(function (p) {
-        var m = new T.Mesh(new T.PlaneGeometry(p[2], p[2] * vb[3] / vb[2]), mat); m.position.set(p[0], p[1], -0.739); m.receiveShadow = true; m.renderOrder = 1; m.userData.symbol = true; world.add(m);
+        var m = new T.Mesh(new T.PlaneGeometry(p[2], p[2] * vb[3] / vb[2]), mat); m.position.set(p[0], p[1], benchOn ? -0.739 : 0); m.receiveShadow = true; m.renderOrder = 1; m.userData.symbol = true; world.add(m);
       });
     }).catch(function () {});
     // the calibration tag's plate
@@ -977,7 +1132,9 @@
       arm.root.updateMatrixWorld(true);
       var box = new T.Box3().setFromObject(arm.root);
       world.updateMatrixWorld(true);
-      [[-0.15, -0.40, -0.04], [0.75, 0.40, 0.10]].forEach(function (c) { box.expandByPoint(world.localToWorld(new T.Vector3(c[0], c[1], c[2]))); });
+      // the arm, wherever it is, and the work area in front of it: the bin (x 0.17), the tag (y -0.21) and picks out to
+      // 0.48 m; 2026-11-30 the owner asked for a closer view (until then x -0.15 to 0.75, y +-0.40: the arm looked small)
+      [[-0.08, -0.28, -0.04], [0.55, 0.28, 0.10]].forEach(function (c) { box.expandByPoint(world.localToWorld(new T.Vector3(c[0], c[1], c[2]))); });
       return box;
     }
     function worstCorner(box) {
@@ -991,7 +1148,7 @@
       orbit.target.copy(centre);
       for (var i = 0; i < 22; i++) {   // the nearest distance at which every corner of the box is inside, with a margin
         var d = (lo + hi) / 2; cam.position.copy(centre).addScaledVector(VIEW_DIR, d); cam.lookAt(centre); cam.updateMatrixWorld(true);
-        if (worstCorner(box) > 0.9) lo = d; else hi = d;
+        if (worstCorner(box) > 0.95) lo = d; else hi = d;
       }
       cam.position.copy(centre).addScaledVector(VIEW_DIR, hi); cam.lookAt(centre); cam.updateMatrixWorld(true); orbit.update(); userMoved = false; framedOnce = true;
     }
@@ -1027,10 +1184,22 @@
       frMat.color.set(cssv('--frustum') || '#7E9AFF').convertSRGBToLinear();
     }
 
-    /** Joint positions by DimOS name ("arm/joint1"): the drawn arm follows them. */
+    /* The run's joint zero corrections (degrees by joint, the project's joint_offsets: a real arm that reads a joint
+       off). The run's model turns each joint's origin by them (tulipulation/arms.py), which is the same as drawing
+       the joint at its reading plus the correction: the drawn arm, its Table gap and its tip then agree with the run. */
+    var offs = {};
+    function setOffsets(given) {
+      offs = {};
+      Object.keys(given || {}).forEach(function (k) {
+        var hit = Object.keys(arm.joints).filter(function (n) { var s = n.split('/').pop(); return s === k || s === 'yam_' + k || 'yam_' + s === k; })[0];
+        if (hit) offs[hit] = T.MathUtils.degToRad(Number(given[k]) || 0);
+      });
+      if (drawn) setJoints(drawn.name, drawn.position);
+    }
+    /** Joint positions by DimOS name ("arm/joint1"), as the arm reads them: the drawn arm follows them. */
     function setJoints(names, positions) {
       var known = 0; drawn = { name: names, position: Array.prototype.slice.call(positions) };
-      for (var i = 0; i < names.length; i++) { var full = names[i], n = full === armInfo.gripper_joint && armInfo.gripper_asset ? armInfo.gripper_asset : arm.joints[full] ? full : full.split('/').pop(); if (arm.joints[n]) known++; arm.setQ(n, positions[i]); }
+      for (var i = 0; i < names.length; i++) { var full = names[i], n = full === armInfo.gripper_joint && armInfo.gripper_asset ? armInfo.gripper_asset : arm.joints[full] ? full : full.split('/').pop(); if (arm.joints[n]) known++; arm.setQ(n, full === armInfo.gripper_joint ? drawnJaw(armInfo, positions[i]) : positions[i] + (offs[n] || 0)); }
       return known;   // how many of these joints the drawn arm has: none means they belong to another arm
     }
     var wp = new T.Vector3(), wq = new T.Quaternion(), wqi = new T.Quaternion(), eu = new T.Euler();
@@ -1050,7 +1219,7 @@
       orbit.update(); main.render(scene, cam);
     }
     resize(); paint(); requestAnimationFrame(frame);
-    return { resize: resize, setCameras: setCameras, setCameraPose: setCameraPose, setJoints: setJoints, setBody: setBody3, tcpPose: tcpPose, arm: arm, objs: objs, views: views, cam: cam, orbit: orbit, scene: scene, world: world, tcp: tcp, hooks: hooks, main: main, MAINONLY: MAINONLY, layer: layer,
+    return { resize: resize, setCameras: setCameras, setCameraPose: setCameraPose, setJoints: setJoints, setOffsets: setOffsets, setBody: setBody3, tcpPose: tcpPose, arm: arm, objs: objs, views: views, cam: cam, orbit: orbit, scene: scene, world: world, tcp: tcp, hooks: hooks, main: main, MAINONLY: MAINONLY, layer: layer,
       // the simulated bench (table, tag, objects) or, for a real arm, nothing but a floor at the arm's base
       bench: function (on) { benchOn = !!on; benchOnly.forEach(function (m) { m.visible = benchOn; }); world.children.forEach(function (m) { if (m === floor) m.position.z = benchOn ? -0.74 : -0.001; else if (m.userData && m.userData.symbol) m.position.z = benchOn ? -0.739 : 0; }); if (!benchOn) Object.keys(objs).forEach(function (k) { objs[k].visible = false; objs[k].placed = false; }); },
       hide: hide, show: show, shown: function () { return shown; }, drawnJoints: function () { return drawn; },
@@ -1165,6 +1334,9 @@
         if (tulip.onWorld) tulip.onWorld(world3);
       }
       world3.setCameras(p.cameras.length, p.cameras.map(function (c) { return camOf(c.type).model; })); world3.bench(!tulip.real);
+      // the joint corrections this run was started with (what the server handed it), not the project's newest
+      world3.setOffsets(null);
+      getJSON('api/active').then(function (a) { if (proj === p && world3) world3.setOffsets(a && a.id === (p.whole || p).id ? a.joint_offsets : null); }).catch(function () {});
       subs.push(bus.subscribe('coordinator_joint_state', function (m) {
         for (var i = 0; i < m.name.length; i++) { live.joints[m.name[i]] = m.position[i]; var sr = live.seen[m.name[i]]; if (!sr) live.seen[m.name[i]] = [m.position[i], m.position[i]]; else { if (m.position[i] < sr[0]) sr[0] = m.position[i]; if (m.position[i] > sr[1]) sr[1] = m.position[i]; } }
         live.jointsAt = performance.now(); var known = 0; for (var k = 0; k < m.name.length; k++) if (world3.hasJoint(m.name[k]) || world3.hasJoint(m.name[k].split('/').pop()) || m.name[k] === info.gripper_joint) known++;
@@ -1202,6 +1374,12 @@
   }
   var poseT = 0;
   /** The gripper's reading in its own unit: a sliding finger in millimetres, a turning one in degrees. */
+  /** The jaw's value as the drawn model takes it. DimOS's OpenYAM connections (real, mock) report joint7 open at the
+      lower end of its range; the drawn model opens at the upper end: mirrored in that range (arm info `real_jaw`). */
+  function drawnJaw(info, v) {
+    var j = info && info.real_jaw;
+    return tulip.real && j && j.open_at === 'lower' && typeof v === 'number' ? j.range[0] + j.range[1] - v : v;
+  }
   function gripText(v) {
     var info = armOf(proj.arm), kind = world3 && world3.jointKind ? world3.jointKind(info.gripper_asset || info.gripper_joint) : '';
     return kind === 'prismatic' || !kind ? (v * 1000).toFixed(1) + ' mm' : T.MathUtils.radToDeg(v).toFixed(0) + '°';
@@ -1213,7 +1391,7 @@
     var stale = !live.jointsAt || now - live.jointsAt > 1500;
     $('pose').innerHTML = stale ? '<span style="grid-column:1 / -1">Waiting for the arm\'s joint states…</span>' :
       '<span>x <b>' + S.x.toFixed(3) + '</b></span><span>y <b>' + S.y.toFixed(3) + '</b></span><span>z <b>' + S.z.toFixed(3) + '</b></span><span>roll <b>' + S.roll.toFixed(0) + '°</b></span><span>pitch <b>' + S.pitch.toFixed(0) + '°</b></span><span>yaw <b>' + S.yaw.toFixed(0) + '°</b></span>' +
-      (grip ? '<span style="grid-column:1 / -1">gripper <b>' + gripText(live.joints[grip]) + '</b></span>' : '');
+      (grip ? '<span style="grid-column:1 / -1">gripper <b>' + gripText(drawnJaw(armOf(proj.arm), live.joints[grip])) + '</b></span>' : '');
   }
   $('view-reset').addEventListener('click', function () { if (world3) world3.fit(); });
   $('det-toggle').hidden = true;   // detections overlay: wired with the agent's perception
@@ -1290,7 +1468,7 @@
   }
   function typing(e) { var t = e.target; return t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT'); }
   /* The page is not in a state to teleop at all (no project, or a dialog is open): keys do nothing and say nothing. */
-  function away() { return !launched || !$('save').hidden || !$('sheet').hidden || !$('setup').hidden || !$('leave').hidden || !$('lrx').hidden || !$('lov').hidden || !$('modeask').hidden || !$('pset').hidden; }
+  function away() { return !launched || !$('save').hidden || !$('sheet').hidden || !$('setup').hidden || !$('leave').hidden || !$('lrx').hidden || !$('lov').hidden || !$('modeask').hidden || !$('pset').hidden || !$('kitask').hidden; }
   function blocked() { return away() || estop || replay; }
 
   /* ───────── Who has the arm ─────────
@@ -1392,12 +1570,12 @@
     else if (estop) { $('band-what').textContent = 'E-STOP'; $('band-say').textContent = 'Everything is stopped and the arm is held. Clear E-STOP to continue.'; }
     else if (rec) { $('band-what').textContent = 'RECORDING'; $('band-say').textContent = recording.name + ' · ' + (tasks[cur] ? tasks[cur].name : ''); }
     else if (tulip.cameraOnly) { $('band-what').textContent = 'CAMERA ONLY'; $('band-say').textContent = 'Real ' + camOf(((proj.cameras || [])[0] || {}).type || 'oak').name + ' · no arm is connected: the drawn arm is a stand-in and nothing on your desk moves'; }
-    else if (tulip.real) { $('band-what').textContent = 'REAL'; $('band-say').textContent = tulip.real === 'mock' ? 'Mock connection: no arm is driven' : armOf(proj.arm).name + (tulip.realPort ? ' on ' + tulip.realPort : '') + ' · motors on: stopping or leaving the project switches them off and the arm drops'; }
+    else if (tulip.real) { $('band-what').textContent = 'REAL'; $('band-say').textContent = tulip.real === 'mock' ? 'Mock connection: no arm is driven' : armOf(proj.arm).name + (tulip.realPort ? ' on ' + tulip.realPort : '') + ' · motors on'; }
     else { $('band-what').textContent = 'SIMULATION'; $('band-say').textContent = SIMINFO && SIMINFO.gpu === false ? 'MuJoCo · No GPU on this server: camera pictures are slower' : 'MuJoCo'; }
     $('band-mode').textContent = tulip.cameraOnly ? 'CAMERA ONLY' : tulip.real ? 'REAL' : 'SIMULATION';
     $('rp').hidden = !replay; $('rcb').hidden = !rec || estop; $('band-sp').hidden = !!replay || (rec && !estop); $('band-mode').hidden = !busy;   // the band names the mode at all times: as its label, or as this tag beside another state
      var noArm = !tulip.real || tulip.cameraOnly;   // simulation or camera only: the way to the real arm is offered
-     $('band-hw').hidden = busy || !noArm; $('to-sim').hidden = busy || !tulip.real;   // the mode is chosen at opening; the band keeps only the way back
+     $('band-hw').hidden = busy || !noArm;   // the mode is chosen at opening (Close project, then open it again in another)
      $('restart').hidden = busy || !proj || !launched;   // the project again, in the same mode
     for (var ti = 0; ti < 4; ti++) $('camtag' + ti).hidden = !replay;
     $('view-sub').textContent = replay ? 'recorded joint states' : tulip.real === 'real' ? "the real arm's joint states" : tulip.cameraOnly ? 'stand-in arm: no real arm is connected' : tulip.real ? 'mock joint states' : 'MuJoCo state';
@@ -1419,7 +1597,7 @@
       get replay() { return replay; }, set replay(v) { replay = v; }, get recording() { return recording; }, set recording(v) { recording = v; }, get agentBusy() { return agentBusy; }, set agentBusy(v) { var was = agentBusy; agentBusy = !!v; if (agentBusy && !was) yieldKeys(); if (agentBusy !== was) drawHold(); }   /* the agent took the arm: keys that were held stop sending and turn amber (said once, when it starts: the chat sets this at every poll) */ } };
   tulip.relaunch = function () {
     // a restart switches a real arm's motors off for a moment: never done by the app on its own
-    if (tulip.real === 'real') { notify('Tulipulation', 'Not while the real arm is connected: a restart would switch its motors off and the arm would drop. Go back to simulation first.'); return; }
+    if (tulip.real === 'real') { notify('Tulipulation', 'Not while the real arm is connected: a restart would switch its motors off and the arm would drop. Fold it (Home), then use Restart.'); return; }
     if (!proj) return; var p = proj.whole || proj; launched = false; stopLive(); tulip.ready = false; smooth.reset('Starting ' + p.name + '…'); startLaunch(p, tulip.cameraOnly ? { real: 'camera' } : {}); };
   /* ───────── follow the project that is running: another page, or a restart from one, may have changed it ───────── */
   var shownRun = null, gone = 0, strangers = 0, followBusy = false, leaving = false;
@@ -1503,6 +1681,7 @@
   /** The arm cards' models as drawn: joint values and how often each was drawn (for checks). */
   tulip.previews = function () { var out = {}; if (pv) for (var id in pv.cards) out[id] = { q: (pv.cards[id].q || []).slice(), draws: pv.cards[id].draws || 0, hovered: pv.hover === id }; return out; };
   tulip.pubs = function () { return { twist: twistPub, grip: gripPub }; };
+  tulip.dockTree = function () { return JSON.parse(JSON.stringify(layout)); };
   tulip.ctx.buildArm = buildArm; tulip.ctx.loadArmData = loadArmData; tulip.ctx.armOf = armOf; tulip.ctx.T = T; tulip.ctx.live = live;
   renderDock(); band();
   if (!T) { $('main-load').textContent = 'The 3D view could not load here.'; }

@@ -1,4 +1,5 @@
-/* The gap under the gripper, from the 3D view's "Table gap" button (off by default; the page remembers the choice):
+/* The gap under the gripper, from the 3D view's Table gap chip (closed by default; it opens and closes itself, and
+   the page remembers the choice):
    the drawn arm's lowest point among the gripper's parts, and how far above the table that is. To compare what the
    app believes with a ruler: on 2026-11-27 the real OpenYAM's fingertips met the table 2.2 cm lower than the model
    said, which is how the table's calibrated height came about.
@@ -73,29 +74,39 @@
     group.visible = true;
     note();
   }
-  function note() {
-    var box = $('gap-note'); if (!box) return;
-    box.hidden = !gap.on;
-    if (!gap.on) return;
-    if (gap.mm === null) { box.textContent = 'Table gap: waiting for the arm.'; delete box.dataset.under; return; }
-    var where = gap.table === 'calibrated' ? 'the table, z ' + gap.table_z.toFixed(3) + ' as the calibration measured it'
-      : gap.table === 'model' ? "the model's table, z 0 (this camera's calibration has no table height)" : 'the bench, z 0';
+  /* The chip: a button in the 3D view's corner that opens and closes Table gap. Closed: "Table gap". Open: the
+     number and a few words, the line drawn in the view. Built once; only its words change. Where the table is, and the
+     gap to the model's table (z 0), are in its tooltip. */
+  var noteBits = null;
+  function noteParts() {
+    if (noteBits) return noteBits;
+    var box = $('gap-note'); if (!box) return null;
     box.innerHTML = '';
-    var big = document.createElement('b'); big.textContent = gap.mm + ' mm'; box.appendChild(big);
-    box.appendChild(document.createTextNode(' from the gripper\'s lowest point down to ' + where + (gap.mm < 0 ? ': it is BELOW it.' : '.')));
-    if (gap.table === 'calibrated') box.appendChild(document.createTextNode(' To the model\'s table (z 0): ' + gap.model_mm + ' mm.'));
-    box.title = 'Lowest point x ' + gap.lowest[0].toFixed(3) + ', y ' + gap.lowest[1].toFixed(3) + ', z ' + gap.lowest[2].toFixed(3) + ' m, from the joint states the view shows.';
-    if (gap.mm < 0) box.dataset.under = '1'; else delete box.dataset.under;
+    var big = document.createElement('b'), say = document.createElement('span');
+    box.appendChild(big); box.appendChild(say);
+    box.addEventListener('click', function () { set(!gap.on); });
+    noteBits = { box: box, big: big, say: say };
+    return noteBits;
+  }
+  function note() {
+    var n = noteParts(); if (!n) return;
+    n.box.setAttribute('aria-pressed', String(gap.on));
+    if (!gap.on) { n.big.textContent = ''; n.say.textContent = 'Table gap'; n.box.title = 'Measure from the gripper\'s lowest point down to the table, as the app believes both are: to compare with a ruler'; delete n.box.dataset.under; return; }
+    if (gap.mm === null) { n.big.textContent = ''; n.say.textContent = 'Table gap: waiting for the arm'; delete n.box.dataset.under; n.box.title = 'Close Table gap'; return; }
+    var where = gap.table === 'calibrated' ? 'the table at z ' + gap.table_z.toFixed(3) + ', as the calibration measured it; to the model\'s table (z 0): ' + gap.model_mm + ' mm'
+      : gap.table === 'model' ? "the model's table, z 0 (this camera's calibration has no table height)" : 'the bench, z 0';
+    n.big.textContent = gap.mm + ' mm';
+    n.say.textContent = gap.mm < 0 ? ': lowest point below the table' : ' from lowest point down to table';
+    n.box.title = 'Down to ' + where + '. Lowest point x ' + gap.lowest[0].toFixed(3) + ', y ' + gap.lowest[1].toFixed(3) + ', z ' + gap.lowest[2].toFixed(3) + ' m, from the joint states the view shows. Press to close.';
+    if (gap.mm < 0) n.box.dataset.under = '1'; else delete n.box.dataset.under;
   }
   function set(on) {
     gap.on = !!on; last = 0;
     try { localStorage.setItem('tulip.gap', gap.on ? '1' : '0'); } catch (e) { /* the choice is only not remembered */ }
-    $('gap-btn').setAttribute('aria-pressed', String(gap.on));
     if (group) group.visible = false;
     note();
   }
   gap.set = set;
-  $('gap-btn').addEventListener('click', function () { set(!gap.on); });
 
   var before = tulip.onWorld;
   tulip.onWorld = function (world) {

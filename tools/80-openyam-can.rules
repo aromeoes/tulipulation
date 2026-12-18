@@ -1,0 +1,9 @@
+# Bring a SocketCAN USB adapter (gs_usb: the MKS CANable 2.0 with candleLight firmware) up at 1 Mbit/s as soon as it
+# is plugged in, so the OpenYAM's can0 needs no sudo after a replug or a reboot.
+#
+# Install once (and bring up the adapter plugged in now):
+#   sudo cp tools/80-openyam-can.rules /etc/udev/rules.d/ && sudo udevadm control --reload \
+#     && sudo udevadm trigger --action=add --subsystem-match=net --sysname-match='can*'
+# Check: ip -details link show can0   ->  "state UP", "bitrate 1000000"
+# Remove: sudo rm /etc/udev/rules.d/80-openyam-can.rules && sudo udevadm control --reload
+ACTION=="add", SUBSYSTEM=="net", KERNEL=="can*", DRIVERS=="gs_usb", RUN+="/usr/bin/ip link set dev $name type can bitrate 1000000", RUN+="/usr/bin/ip link set dev $name txqueuelen 1000", RUN+="/usr/bin/ip link set dev $name up"

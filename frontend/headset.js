@@ -24,7 +24,12 @@
     if (p.headset) C.busReady.then(function (bus) { off = bus.subscribe('right_cartesian_command', function () { seen = performance.now(); }); timer = setInterval(ui, 700); });
     ui();
   }
-  function set(on) { if (!C.proj) return; C.proj.headset = on; C.saveProject({ headset: on }).then(function () { tulip.relaunch(); }); }
+  // On the real arm a restart switches the motors off: the band's Restart asks to fold the arm first, then for the held
+  // confirmation again (the app's relaunch refuses on the real arm). In simulation and Camera only, a plain relaunch.
+  function set(on) {
+    if (!C.proj) return; C.proj.headset = on;
+    C.saveProject({ headset: on }).then(function () { if (tulip.real === 'real') $('restart').click(); else tulip.relaunch(); });
+  }
   $('vr-start').addEventListener('click', function () { set(true); });
   $('vr-stop').addEventListener('click', function () { set(false); });
   tulip.onProject = (tulip.onProject || []).concat([onProject]);

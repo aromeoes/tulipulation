@@ -297,7 +297,7 @@ def test_restart_starts_the_project_again_in_its_mode_and_the_real_arm_asks_agai
     arm it warns (the motors switch off and the arm drops) and then asks for the held confirmation, as opening does."""
     page = (REPO / "frontend" / "app.js").read_text()
     html = (REPO / "frontend" / "index.html").read_text()
-    assert '<button class="btn" id="restart" hidden' in html and html.index('id="restart"') < html.index('id="to-sim"')
+    assert '<button class="btn" id="restart" hidden' in html and 'id="to-sim"' not in html, "no Back to simulation (2026-11-30)"
     assert "$('restart').hidden = busy || !proj || !launched;" in page
     flow = page[page.index("if (then === 'restart' && proj) {"):]
     flow = flow[: flow.index("return;\n    }") + len("return;\n    }")]
@@ -358,3 +358,76 @@ def test_camera_only_runs_the_usb_wrist_camera_with_no_arm(monkeypatch):
 def test_the_page_counts_dimos_webcam_module_as_the_real_camera():
     page = (REPO / "frontend" / "app.js").read_text()
     assert "if (has('oak_status') || m['class'] === 'WebcamModule') mods.oak = m.id;" in page
+
+
+def test_headset_teleop_on_the_real_openyam_is_dimos_webxr_teleop_and_the_button_restarts_safely(monkeypatch):
+    """2026-11-30: "Turn on headset teleop" did nothing on the real arm: the real build had no headset teleop, and the
+    page's relaunch refuses on the real arm. Now the real build has it as DimOS's teleop_webxr_openyam (ArmTeleopModule,
+    the OpenYAM teleop_ik task, a Damiao teleop coordinator that also takes the keyboard's twists), and the button goes
+    through the band's Restart (fold first, hold again)."""
+    from collections import defaultdict
+
+    from dimos.core.coordination.module_coordinator import stream_name_types
+
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    asked = {"connection": "openyam", "can_port": "can0", "camera": None}
+    plain = generator.build_real({"arm": "openyam", "cameras": [], "features": {"headset": False}}, asked)
+    with_headset = generator.build_real({"arm": "openyam", "cameras": [], "features": {"headset": True}}, asked)
+    names = {e.module.__name__ for e in plain.blueprints}
+    assert "ArmTeleopModule" not in names and "DamiaoTwistCoordinator" in names
+    entries = {e.module.__name__: e for e in with_headset.blueprints}
+    assert {"ArmTeleopModule", "RealTeleopCoordinator", "OpenYamConnection"} <= set(entries), sorted(entries)
+    assert entries["ArmTeleopModule"].kwargs["server_port"] == generator.HEADSET_PORT
+    tasks = entries["RealTeleopCoordinator"].kwargs["tasks"]
+    assert (tasks[0].name, tasks[0].type, tasks[0].priority) == ("teleop_openyam", "teleop_ik", 30) and [t.name for t in tasks[1:]] == ["eef_twist_arm", "joint_trajectory", "arm_gripper", "operator_hold"]
+    # the folded arm rests a little past joint 2's zero: the headset task takes the planner's tolerant model, or no grip
+    # engages from Home (2026-11-30)
+    limits = {x.name: x.lower for x in tasks[0].params["robot_model"].model._joint_position_limits}
+    assert limits["yam_joint2"] <= -0.0097 and limits["yam_joint3"] <= -0.0097, limits
+    remaps = {(k[0], k[1]): v for k, v in with_headset.remapping_map.items()}
+    assert remaps[("armteleopmodule", "right_controller_output")] == "right_cartesian_command" and remaps[("armteleopmodule", "right_gripper_command")] == "gripper_command"
+    assert remaps[("ControlCoordinator", "arm_joint_state")] == "joint_state" and remaps[("openyamconnection", "position_command")] == "arm_position_command"
+    types = defaultdict(set)
+    for name, kind in stream_name_types(with_headset):
+        types[name].add(kind)
+    assert not {n: t for n, t in types.items() if len(t) > 1}, "a stream with two types"
+    for needed in ("right_cartesian_command", "ee_twist_command", "gripper_command", "arm_position_command", "joint_state"):
+        assert needed in types, needed
+    # every module class can be imported by its path, as DimOS hands it to a worker (a local class failed to start)
+    import importlib
+
+    for e in with_headset.blueprints:
+        cls = e.module
+        assert "<locals>" not in cls.__qualname__ and getattr(importlib.import_module(cls.__module__), cls.__qualname__) is cls, f"{cls.__module__}.{cls.__qualname__}"
+    page = (REPO / "frontend" / "headset.js").read_text()
+    assert "if (tulip.real === 'real') $('restart').click(); else tulip.relaunch();" in page
+    assert "Go back to simulation first" not in (REPO / "frontend" / "app.js").read_text()
+
+
+def test_the_real_jaw_is_drawn_open_when_dimos_says_open():
+    """DimOS's OpenYAM connections report joint7 open at the LOWER end (0.01081); the drawn model opens at the upper
+    end. On 2026-11-30 the real jaw was open and drawn closed. The page mirrors it in the range, on real and mock runs."""
+    import json
+    import shutil
+    import subprocess
+
+    import api
+
+    jaw = next(a for a in api.ARMS if a["id"] == "openyam")["real_jaw"]
+    assert jaw == {"range": [0.01081, 0.0594641], "open_at": "lower"}
+    page = (REPO / "frontend" / "app.js").read_text()
+    start = page.index("  function drawnJaw(info, v) {")
+    source = page[start: page.index("\n  }\n", start) + 4]
+    assert "drawnJaw(armInfo, positions[i])" in page and "gripText(drawnJaw(armOf(proj.arm), live.joints[grip]))" in page
+    if not shutil.which("node"):
+        pytest.skip("no node to run the page's function")
+    script = "var tulip;" + source + """
+    var info = {real_jaw: %s}, out = {};
+    tulip = {real: 'real'}; out.open = drawnJaw(info, 0.01081); out.closed = drawnJaw(info, 0.0594641); out.mid = drawnJaw(info, 0.035);
+    tulip = {real: 'mock'}; out.mock = drawnJaw(info, 0.01081);
+    tulip = {real: ''}; out.sim = drawnJaw(info, 0.01081);
+    out.other = drawnJaw({}, 0.01081);
+    console.log(JSON.stringify(out));""" % json.dumps(jaw)
+    out = json.loads(subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout)
+    assert out["open"] == pytest.approx(0.0594641) and out["closed"] == pytest.approx(0.01081) and out["mid"] == pytest.approx(0.0352741)
+    assert out["mock"] == pytest.approx(0.0594641) and out["sim"] == 0.01081 and out["other"] == 0.01081

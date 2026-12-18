@@ -128,8 +128,8 @@
       b.disabled = false;
       if (tulip.real) {
         var k = c.calibration_real;
-        b.textContent = rough(i) ? 'Roughly calibrated' : calibrated(i) ? 'Calibrated' : 'Not calibrated'; b.classList.toggle('pri', !calibrated(i)); delete b.dataset.mount;
-        b.title = rough(i) ? 'Roughly calibrated on this arm ' + new Date(k.date * 1000).toLocaleString() + ': the views disagreed by ' + k.error_mm + ' mm (' + (k.reprojection_px == null ? '' : k.reprojection_px + ' px, ') + k.samples + ' views), so picks may miss by about that much. Press to calibrate again' : calibrated(i) ? 'Calibrated on this arm ' + new Date(k.date * 1000).toLocaleString() + ', error ' + k.error_mm + ' mm. Press to calibrate again' : tulip.cameraOnly ? 'In Camera only the camera is not on a moving arm: the steps can be rehearsed, but the result cannot pass' : 'A real camera is never placed by its mount. Press to calibrate it against this arm with a printed chessboard: until then the agent names what is in the picture, without positions';
+        b.textContent = kitUsed(i) ? 'Kit calibration' : rough(i) ? 'Roughly calibrated' : calibrated(i) ? 'Calibrated' : 'Not calibrated'; b.classList.toggle('pri', !calibrated(i)); delete b.dataset.mount;
+        b.title = kitUsed(i) ? 'Placed with ' + ((k.kit && k.kit.maker) || 'the maker') + '\'s published numbers for the kit\'s camera (' + ((k.kit && k.kit.lens) || '') + ' lens), not measured on this arm. Press to calibrate with a chessboard instead' : rough(i) ? 'Roughly calibrated on this arm ' + new Date(k.date * 1000).toLocaleString() + ': the views disagreed by ' + k.error_mm + ' mm (' + (k.reprojection_px == null ? '' : k.reprojection_px + ' px, ') + k.samples + ' views), so picks may miss by about that much. Press to calibrate again' : calibrated(i) ? 'Calibrated on this arm ' + new Date(k.date * 1000).toLocaleString() + ', error ' + k.error_mm + ' mm. Press to calibrate again' : kitFor(i) ? 'Press to place it: with the kit\'s published numbers (nothing moves) or with a printed chessboard. Until then the agent names what is in the picture, without positions' : tulip.cameraOnly ? 'In Camera only the camera is not on a moving arm: the steps can be rehearsed, but the result cannot pass' : 'A real camera is never placed by its mount. Press to calibrate it against this arm with a printed chessboard: until then the agent names what is in the picture, without positions';
         continue;
       }
       var mount = !calibrated(i) && !!C.proj.trust_mount; b.textContent = calibrated(i) ? 'Calibrated' : mount ? 'Pose from mount (simulation)' : 'Not calibrated'; b.classList.toggle('pri', !calibrated(i) && !mount); if (mount) b.dataset.mount = '1'; else delete b.dataset.mount;
@@ -488,22 +488,91 @@
     if (!lens.on || lens.solving) return; lens.solving = true;
     rpc('calibration', 'lens_use_reported', [lens.camera]).then(lensDone).catch(function (e) { lens.solving = false; lensSay(e.message, 'bad'); });
   });
+  /* A kit's own camera (the OpenYAM's USB camera on its gripper, as its maker builds it): the server offers the maker's
+     published numbers (kit_camera) as the first way to place it, the chessboard as the second. Real arm only: in
+     simulation the camera is where its mount says. */
+  function kitFor(i) { var c = cam(i); return !!(real() && C.proj.kit_camera && c && c.type === 'uvc' && c.mount && c.mount.parent === 'gripper'); }
+  function kitUsed(i) { var c = cam(i), k = c && c.calibration_real; return !!(k && k.ok && k.source === 'kit'); }
+  function allCams() { return (C.proj.whole || C.proj).cameras.map(function (c) { return { type: c.type, mount: c.mount, calibration: c.calibration || null, calibration_real: c.calibration_real || null }; }); }
+  /* Which of the maker's lenses this camera has, from its live picture: the fisheye's round picture leaves the four
+     corners black, the other two fill the frame. null when the picture cannot say (no frame yet, or no black
+     corners: the pseudo-fisheye and the standard lens look alike), and the person is asked. */
+  function kitLensSeen(i) {
+    var cv = $('camcv' + i);
+    if (!cv || !cv.width || !cv.height || !(tulip.live && tulip.live.images[i] > 0)) return null;
+    try {
+      var g = cv.getContext('2d'), s = Math.max(8, Math.round(cv.width * 0.03)), dark = 0;
+      [[0, 0], [cv.width - s, 0], [0, cv.height - s], [cv.width - s, cv.height - s]].forEach(function (p) {
+        var d = g.getImageData(p[0], p[1], s, s).data, sum = 0;
+        for (var k = 0; k < d.length; k += 4) sum += 0.299 * d[k] + 0.587 * d[k + 1] + 0.114 * d[k + 2];
+        if (sum / (d.length / 4) < 24) dark++;
+      });
+      return dark === 4 ? 'fisheye' : null;
+    } catch (e) { return null; }
+  }
+  function kitChoice(i) {
+    var kit = C.proj.kit_camera, k = cam(i).calibration_real, m = kit.mount, seen = kitLensSeen(i);
+    $('calib-say').textContent = 'Choose your calibration method';
+    $('calib-kit-h').textContent = kit.maker + '\'s OpenYAM kit default calibration';
+    $('calib-kit-d-up').textContent = m.up + ' cm'; $('calib-kit-d-fwd').textContent = Math.abs(m.fwd) + ' cm'; $('calib-kit-d-tilt').textContent = m.tilt + '°';
+    var lens = $('calib-kit-lens'); lens.innerHTML = '';
+    kit.lenses.forEach(function (l) { var o = el('option', '', l.name + ': ' + l.say); o.value = l.id; lens.appendChild(o); });
+    lens.value = seen || (k && k.kit && k.kit.lens) || kit.lenses[0].id;
+    $('calib-kit-lens-row').hidden = !!seen;   // asked only when the picture cannot tell
+    $('calib-kit-use').disabled = false;
+    $('calib-choice').hidden = false; $('calib-target').hidden = true; $('calib-log').hidden = true;
+    $('calib-go').hidden = true;
+  }
+  $('calib-board-go').addEventListener('click', function () { board(+$('calib').dataset.camera); });
+  // Use the kit's calibration: asked once more (kitask), then saved, then the step closes by itself
+  $('calib-kit-use').addEventListener('click', function () {
+    $('kitask-say').textContent = 'The camera is placed with Anvil\'s numbers. It applies the next time the project starts: Home, then Restart.';
+    $('kitask-say').classList.remove('bad'); $('kitask-yes').disabled = false; $('kitask').hidden = false; $('kitask-yes').focus();
+  });
+  $('kitask-no').addEventListener('click', function () { $('kitask').hidden = true; });
+  $('kitask-yes').addEventListener('click', function () {
+    var i = +$('calib').dataset.camera, k = cam(i).calibration_real;
+    // the table's height is not the kit's: what this bench measured before (a chessboard round measures it), else the
+    // arm standing on the table
+    var tableZ = k && typeof k.table_z === 'number' && Math.abs(k.table_z) <= 0.06 ? k.table_z : 0;
+    $('kitask-yes').disabled = true;
+    tulip.api.get('projects/' + C.proj.id + '/kit-calibration?camera=' + i + '&lens=' + encodeURIComponent($('calib-kit-lens').value) + '&table_z=' + tableZ).then(function (made) {
+      cam(i).calibration_real = made;
+      return C.saveProject({ cameras: allCams() }).then(function () {
+        badge();
+        $('kitask').hidden = true; $('calib').hidden = true; lensStop();
+        C.notify('Kit calibration saved', 'It applies the next time the project starts: Home, then Restart.');
+      });
+    }).catch(function (e) {
+      $('kitask-say').textContent = 'The kit\'s calibration was not saved: ' + e.message; $('kitask-say').classList.add('bad'); $('kitask-yes').disabled = false;
+    });
+  });
   function open(i) {
     if (!C.proj || C.blocked() || C.agentBusy) return; var c = cam(i), grip = c.mount.parent === 'gripper';
     if (!tulip.mods().calibration) { C.notify('Calibration', 'This project runs without the calibration module.'); return; }
     if (real() && !grip) { C.notify('Calibration', 'On the real arm only a camera on the gripper is calibrated by this app yet.'); return; }
     run++; state = { camera: i, samples: 0, result: null, running: false };
     $('calib-h').textContent = 'Calibrate the ' + ($('camt' + i).dataset.full || $('camt' + i).textContent).toLowerCase();
+    $('calib').classList.toggle('side', real());   // on the real arm the dialog leaves the page (E-STOP, the camera's picture, the arm) in view
+    $('calib-log').innerHTML = ''; $('calib-result').hidden = true; $('calib-use').hidden = true; $('calib-saved').hidden = true;
+    $('calib-stop').hidden = true; $('calib-solve').hidden = true; $('calib-rough').hidden = true; $('calib-rough-say').hidden = true;
+    lensStop();
+    $('calib').hidden = false; $('calib').dataset.camera = i;
+    // the kit's own camera on the real arm: its maker's numbers first, the chessboard second (kitChoice)
+    if (kitFor(i)) { kitChoice(i); return; }
+    board(i);
+  }
+  /* The chessboard round on the real arm, the tag in simulation: nothing starts before the person presses Start or
+     First look. */
+  function board(i) {
+    var grip = cam(i).mount.parent === 'gripper';
+    $('calib-choice').hidden = true; $('calib-log').hidden = false;
     $('calib-say').textContent = real()
       ? (tulip.cameraOnly ? 'Camera only: the camera is not on a moving arm, so this is a rehearsal of the steps; its result cannot pass. ' : '') + 'Lay the printed chessboard flat on the table in front of the arm and leave it there. Move the arm (jog or Planner) until the whole board is in the camera\'s picture, then press First look: nothing moves until the board is found. Then each press of Next view moves the arm to one view through DimOS\'s planner, at its normal speed. Keep E-STOP in reach; Stop halts a move at any time.'
       : grip ? 'The tag on the bench stays where it is. The arm looks at it from up to ten sides; from them DimOS solves where the camera sits on the gripper. Keep the bench clear: the arm moves.' : 'The camera looks at the tag on the bench, whose place is known, and its pose in the room is solved from that.';
     $('calib-target').hidden = !real(); if (real()) shownTarget();
-    $('calib').classList.toggle('side', real());   // on the real arm the dialog leaves the page (E-STOP, the camera's picture, the arm) in view
-    $('calib-log').innerHTML = ''; $('calib-result').hidden = true; $('calib-use').hidden = true; $('calib-saved').hidden = true; $('calib-go').hidden = false; $('calib-go').disabled = false; $('calib-go').textContent = 'Start';
-    $('calib-stop').hidden = true; $('calib-solve').hidden = true; $('calib-rough').hidden = true; $('calib-rough-say').hidden = true;
+    $('calib-go').hidden = false; $('calib-go').disabled = false; $('calib-go').textContent = 'Start';
     if (real()) realButtons();
-    lensStop();
-    $('calib').hidden = false; $('calib').dataset.camera = i;
     // what the calibration will do, until it starts (calibdemo.js): nothing has started in a step just opened. A
     // camera whose lens is to be measured first shows it too, above the lens step, until its first shot or the arm's
     // first move (lensShow, lensArm): before, the lens step came first and the demo only after it, and in the

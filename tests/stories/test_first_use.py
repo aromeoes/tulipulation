@@ -17,7 +17,7 @@ import time
 
 import pytest
 
-from conftest import APP, OUT, api, in_simulation, story, wait_until
+from conftest import APP, OUT, api, in_simulation, story, wait_until, top_menu
 from test_planner_drags import arrow_points, to_the_arm, verdict
 from test_slice2 import record
 from test_slice3 import arm_joints, door, tip, wait_idle
@@ -69,6 +69,10 @@ def test_a_first_time_user_walks_through_a_new_project(page, dimos, arm):
     page.wait_js("document.querySelectorAll('#arms .arm:not(.skel)').length >= 3", 20, "the arms")
     page.type("#pname", name)
     page.click(f'#arms .arm[data-arm="{arm}"]')
+    # the form starts with the cameras plugged in; with an arm and no camera plugged in it has none: add the OAK
+    if page.js("document.querySelectorAll('#cams .camc').length") == 0:
+        page.click("#cam-add")
+        page.js("[...document.querySelectorAll('.menu button')].find(b => b.firstChild.textContent === 'OAK-D S2').click()")
     began = time.time()
     page.click("#launch")
     in_simulation(page)
@@ -122,7 +126,7 @@ def test_a_first_time_user_walks_through_a_new_project(page, dimos, arm):
     found = [w for w, state in rows.items() if state == "found"]
     assert len(found) >= len(words) - 1, f"from the {arm}'s home pose the detector found only {found} of {words}"
     # Close project
-    page.click("#setup-btn")
+    top_menu(page, "setup-btn")
     page.wait_js("!document.getElementById('leave').hidden", 5, "the question")
     page.click("#leave-yes")
     page.wait_js("!document.getElementById('setup').hidden", 30, "the home")

@@ -10,6 +10,9 @@ from dataclasses import dataclass, field, replace
 import math
 from typing import Any
 
+#: The robot's name in front of every joint ("arm/joint1") and of the coordinator's ports for it.
+ROBOT = "arm"
+
 #: id -> what the app shows. `sim` says the arm runs on the bench in simulation.
 CATALOG = {
     "b601": {"name": "Seeed B601-DM", "robot_type": "seeed_b601_dm"},
@@ -44,6 +47,14 @@ class ArmSpec:
     #: The planner's model when it must differ from `model` (which the coordinator and the jog use): the real OpenYAM's
     #: tolerates the arm resting on its stops (`_openyam`). None: `model`.
     planner_model: Any = None
+    #: The gripper joint as the simulated bench's scene has it (scene/arms/<arm>.xml): its range, which is the range
+    #: the coordinator reports the gripper in and takes it in, and whether the scene's joint runs the other way to the
+    #: model's (bench_arm.py; tests/stories/test_bench_arm.py holds the range to the scene, the live gripper checks the way).
+    scene_gripper_range: tuple[float, float] = (0.0, 0.0)
+    scene_gripper_mirrored: bool = False
+    #: The model the simulated coordinator declares the gripper's range on, when `model`'s own already has that
+    #: joint's limits replaced for the planner (a model takes one replacement per joint). None: `model`'s.
+    scene_model: Any = None
 
 
 def _b601(real: bool = False) -> ArmSpec:
@@ -88,6 +99,8 @@ def _b601(real: bool = False) -> ArmSpec:
         # seeed-arm-web's measurements of the B601 gripper along the approach.
         grasp_aim={"pad_behind_tcp": 0.03, "fingertip_reach": 0.0, "palm_behind_tcp": 0.064},
         robot_type="seeed_b601_dm",
+        scene_gripper_range=(0.0, 0.0285),
+        scene_gripper_mirrored=True,
         real_open_cap=1.0,  # 2026-11-26: the owner wants the limit in DimOS's adapter, not in Tulipulation (no cap here)
     )
 
@@ -124,33 +137,30 @@ def _b601_vendor_velocity_limits(home_joints: list[float]):
 
 
 def _xarm7() -> ArmSpec:
-    from dimos.control.coordinator import TaskConfig
     from dimos.msgs.geometry_msgs.PoseStamped import PoseStamped
-    from dimos.robot.manipulators.xarm.config import (
-        XARM_HEURISTIC_AIM,
-        make_xarm7_sim_hardware,
-        make_xarm7_sim_robot_config,
-    )
+    from dimos.robot.manipulators.xarm.blueprints.basic import xarm_gripper_task
+    from dimos.robot.manipulators.xarm.config import XARM_HEURISTIC_AIM, make_xarm7_sim_robot_config
 
     # The hand 45 cm above the table at x 0.15, camera straight down: objects, bin and tag in one picture
     # (DimOS's own xArm scan pose is over x 0.42 and its gripper hides what is nearer than x 0.36).
     view = [0.0, -0.8866, 0.0, 1.162, 0.0, 2.047, 0.0]
-    model = make_xarm7_sim_robot_config(base_pose=PoseStamped(frame_id="world"), tf_extra_links=[])
+    # Joints named under the robot "arm" ("arm/joint1" ... "arm/drive_joint"), as DimOS's own xArm blueprints name
+    # them: its coordinator drives every arm through a connection module, and the declared model names the joints.
+    model = make_xarm7_sim_robot_config(base_pose=PoseStamped(frame_id="world"), tf_extra_links=[], robot=ROBOT)
     model = model.model_copy(update={"home_joints": view})
-    stock = make_xarm7_sim_hardware(home_joints=view)
+    gripper = xarm_gripper_task()   # DimOS's: arm/drive_joint, open at its lower end (0 rad)
     return ArmSpec(
         arm="xarm7",
         model=model,
-        arm_joints=list(stock.joints[:7]),
-        gripper_joint=stock.joints[7],
-        gripper_task=TaskConfig(
-            name="arm_gripper", type="gripper", joint_names=[stock.joints[7]], priority=20
-        ),
+        arm_joints=list(model.joint_names),
+        gripper_joint=gripper.joint_names[0],
+        gripper_task=gripper,
         tip_frame="link_tcp",
         ready_joints=view,
         view_joints=view,
         grasp_aim=dict(XARM_HEURISTIC_AIM),
         robot_type="xarm7",
+        scene_gripper_range=(0.0, 0.85),
     )
 
 
@@ -197,9 +207,12 @@ def _openyam(real: bool = False) -> ArmSpec:
     # The model's tip (arm_tcp) has X along the approach; grasping wants Z along it and the jaws closing
     # along Y: a quarter turn about Y, then half a turn about the approach so a top-down grasp keeps the
     # wrist roll inside its limits.
+    def with_tip(base: Any) -> Any:
+        return base.with_fixed_frame("tcp", "arm_tcp", rpy=(math.pi, -math.pi / 2, 0.0))
+
     model = vendor.model_copy(
         update={
-            "model": robot_model.with_fixed_frame("tcp", "arm_tcp", rpy=(math.pi, -math.pi / 2, 0.0)),
+            "model": with_tip(robot_model),
             "planning_groups": [replace(group, tip_link="tcp") for group in vendor.planning_groups],
             "base_pose": PoseStamped(frame_id="world", position=Vector3(z=bench.MOUNT_Z["openyam"])),
             "collision_exclusion_pairs": list(OPENYAM_HAND_EXCLUSIONS),
@@ -238,22 +251,93 @@ def _openyam(real: bool = False) -> ArmSpec:
         view_joints=view,
         grasp_aim=dict(OPENYAM_AIM),
         robot_type="openyam",
+        scene_gripper_range=(0.01081, 0.0594641),
+        scene_gripper_mirrored=True,
+        # the simulated planner's joint7 runs from 0 (above); the coordinator's keeps the scene's own range
+        scene_model=None if real else with_tip(vendor.model),
     )
 
 
 _BUILDERS = {"b601": _b601, "xarm7": _xarm7, "openyam": _openyam}
 
 
+#: How far from its base (cm) a real arm picks until the reach check (tools/reach_check.py) has measured it further:
+#: the project's `pick_reach_cm` wins. The OpenYAM's joints read a few degrees off, and the miss that makes grows with
+#: the reach (a pick at 69 cm dragged on the table on 2026-12-15; docs/real-hardware.md). 50 cm: where the 2026-12-14
+#: board views put the error near 1.5 cm, before any correction.
+REAL_PICK_REACH_CM = {"openyam": 50.0}
+
 #: Arms the app can run on real hardware, each through DimOS's stock connection for it. The xArm7 is not one yet:
 #: DimOS drives it over the network (its IP address), and none has been here to try it on.
 REAL = ("b601", "openyam")
 
 
-def spec(arm: str, real: bool = False) -> ArmSpec:
+def spec(arm: str, real: bool = False, joint_offsets_deg: dict[str, float] | None = None) -> ArmSpec:
+    """The arm as a project runs it. `joint_offsets_deg` (real arms only): the project's `joint_offsets`, the joints'
+    zero corrections the reach check measured (`with_joint_offsets`), in degrees."""
     if arm not in _BUILDERS:
         raise ValueError(f"arm {arm!r} has no simulated bench yet (have: {sorted(_BUILDERS)})")
     if real:
         if arm not in REAL:
             raise ValueError(f"arm {arm!r} cannot be run on real hardware by this app yet (can: {sorted(REAL)})")
-        return _BUILDERS[arm](real=True)
+        built = _BUILDERS[arm](real=True)
+        offsets = {name: math.radians(float(value)) for name, value in (joint_offsets_deg or {}).items() if float(value) != 0.0}
+        if not offsets:
+            return built
+        return replace(
+            built,
+            model=built.model.model_copy(update={"model": with_joint_offsets(built.model.model, offsets)}),
+            planner_model=None
+            if built.planner_model is None
+            else built.planner_model.model_copy(update={"model": with_joint_offsets(built.planner_model.model, offsets)}),
+        )
+    if any(float(value) != 0.0 for value in (joint_offsets_deg or {}).values()):
+        raise ValueError("joint zero corrections are for a real arm: the simulated one reads its joints exactly")
     return _BUILDERS[arm]()
+
+
+def with_joint_offsets(model: Any, offsets: dict[str, float]) -> Any:
+    """`model` (a DimOS RobotModel) with each named joint's zero moved: the joint's true angle is its reading plus
+    `offsets[name]` (rad; a name with or without the robot's prefix, "yam_joint3" or "arm/yam_joint3").
+
+    Why: the real OpenYAM reads its joints a few degrees off (tools/reach_check.py measures it; docs/real-hardware.md).
+    Every part of a run places the hand, and the wrist camera on it, from the joint readings through this model: the
+    coordinator's frames, the planner, the jog and the pick. Turning the joint's origin by the offset about the
+    joint's own axis gives, for every reading q, the hand where it really is: origin * R(axis, offset) * R(axis, q)
+    = origin * R(axis, q + offset). The limits stay as they are: they are the motors' readings, as the commands are.
+    DimOS's RobotModel has no joint-zero setting, so this rewrites the model's materialized URDF (its meshes already
+    resolved to absolute paths) and makes a model of that. Apply it last: the result names its joints as loaded."""
+    import xml.etree.ElementTree as ET
+
+    from dimos.robot.assets.model import RobotModel
+    from scipy.spatial.transform import Rotation
+
+    wanted = {name: float(value) for name, value in offsets.items() if float(value) != 0.0}
+    if not wanted:
+        return model
+    loaded = model.load()
+    root = ET.fromstring(loaded.xml)
+    done: set[str] = set()
+    for joint in root.findall("joint"):
+        name = str(joint.get("name") or "")
+        short = name.split("/")[-1]
+        key = name if name in wanted else short if short in wanted else None
+        if key is None:
+            continue
+        if joint.get("type") not in ("revolute", "continuous"):
+            raise ValueError(f"{name} is a {joint.get('type')} joint: only a turning joint has a zero to correct")
+        axis_element = joint.find("axis")
+        axis = [float(v) for v in (axis_element.get("xyz") if axis_element is not None else "1 0 0").split()]
+        length = math.sqrt(sum(v * v for v in axis))
+        origin = joint.find("origin")
+        if origin is None:
+            origin = ET.SubElement(joint, "origin", xyz="0 0 0", rpy="0 0 0")
+        rpy = [float(v) for v in (origin.get("rpy") or "0 0 0").split()]
+        # URDF's rpy turns about the fixed axes x, then y, then z: scipy's extrinsic "xyz"
+        turned = Rotation.from_euler("xyz", rpy) * Rotation.from_rotvec([v / length * wanted[key] for v in axis])
+        origin.set("rpy", " ".join(repr(float(v)) for v in turned.as_euler("xyz")))
+        done.add(key)
+    missing = sorted(set(wanted) - done)
+    if missing:
+        raise ValueError(f"the model has no joint named {', '.join(missing)}")
+    return RobotModel.from_urdf_string(ET.tostring(root, encoding="unicode"), package_paths=dict(loaded.package_paths))

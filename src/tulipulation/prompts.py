@@ -42,15 +42,12 @@ pick_object for a thing with a taught grasp, call grasp_report and say what it s
 grasp could not be reached where the thing stands now) before anything else.
 - place_at keeps the gripper's angle from the grasp. After a pick from the side, a place near the arm's base (the \
 bin) can find no way there: then say so, and offer a place farther out (35 to 45 cm in front of the arm) instead.
+- What the arm holds is what the gripper reads now (get_robot_state), not what was said earlier in this chat: an \
+open gripper holds nothing, and pick_object and place_at check it themselves.
 - pick_object can say "Pick complete" with nothing in the gripper. After a pick, call get_robot_state: \
 if the gripper is fully closed, nothing is held; say so, go_home, scan again and retry once. After a pick that \
 holds the thing, stay where the arm is: do not go home or to the start pose unless asked.
-- {container} Its centre is at \
-x = {bin_x:.2f}, y = {bin_y:.2f}. To put something in it, place_at that (x, y) \
-with z = 0.08 (its walls are 0.06 high; the arm cannot reach much higher over it). If the planner \
-rejects that target, try z = 0.07, then 0.09. If all are rejected (joint limits, no solution, no path), the arm \
-is in a poor posture for it: call move_to_joints with "{home_joints}" (the home pose; the gripper stays closed), \
-then place_at again from there.
+- {put_into}
 - go_home opens the gripper before it moves. Never call go_home, and never open the gripper, while the arm holds \
 something that is still to be placed: the thing falls where the arm is.
 - The same for a pick the planner finds no path to: go_home, scan again, and try the pick once more. After placing, scan again and report where the object is.
@@ -59,6 +56,11 @@ something that is still to be placed: the thing falls where the arm is.
 
 
 TOOLS_NOTE = """
+- DimOS's general notes further up tell you to look with localize from two arm poses and to call add_surface before \
+a pick. Not on this bench: here one look answers, through scan_objects (or detect, where these notes say so), and \
+pick_object takes an object_id from that look. Never call localize, state, find_surface, add_surface, \
+clear_surface, ignore_object, hold_object, release_object, propose_grasps or list_grasp_generators unless the \
+person asks for one of them by name.
 - The person can stop the arm at any time with the E-STOP button. While it is on, moving and gripper tools fail \
 with errors such as "not accepted", "Failed to set gripper position" or an aborted trajectory. When a tool fails \
 like that, call no more tools: say in one sentence that the action was stopped, probably by E-STOP, how far it \
@@ -129,10 +131,27 @@ TABLE_PLACE_NOTE = """- To set a thing you picked from the table back down on it
 place's x and y: lower presses it into the table, higher drops it.
 """
 
+#: The simulated bench's bin, where things are put: its centre is the simulator's (bench.BIN_CENTRE).
+SIM_BIN_NOTE = """{container} Its centre is at \
+x = {bin_x:.2f}, y = {bin_y:.2f}. To put something in it, place_at that (x, y) \
+with z = 0.08 (its walls are 0.06 high; the arm cannot reach much higher over it). If the planner \
+rejects that target, try z = 0.07, then 0.09. If all are rejected (joint limits, no solution, no path), the arm \
+is in a poor posture for it: call move_to_joints with "{home_joints}" (the home pose; the gripper stays closed), \
+then place_at again from there."""
+
+#: On the real desk a container's only known place is a pose saved above it (reach_limit.py, place_into): on
+#: 2026-12-18, told the simulator's bin centre, the agent put the bottle down there, near the arm's home, not in the tray.
+REAL_INTO_NOTE = """To put what the arm holds into a container (a tray, a basket, a box, a bin): call list_saved_poses, \
+then place_into with the pose saved above that container (for "the tray", a pose such as "above tray"). place_into \
+moves there itself, lowers the thing straight down, lets go and rises back: do not go_to_saved_pose first. Never \
+place_at into a container, and never use a position for a place that no tool gave you: on this desk a container's \
+place is known only from a pose saved above it. If no saved pose is above the container named, say so, and ask the \
+person to put the arm over it and save the pose (for example "save this pose as above the tray")."""
+
 #: On real hardware.
 #: the real arm once its camera is calibrated: the bench notes above were written for the simulated bench
 REAL_SEEING_NOTE = """- On the real arm the note above wins over the bench notes: do not go_home before a pick unless asked; scan \
-from where the arm is. There is no bin on the real desk unless the person names a place to put a thing.
+from where the arm is.
 """
 
 REAL_NOTE = """
@@ -274,4 +293,5 @@ def system_prompt(arm: arms.ArmSpec, sees: bool = True, cameras: int = 1, watch:
             answer = "I cannot see: this project has no camera."
         return MANIPULATION_AGENT_SYSTEM_PROMPT + BLIND_NOTES.format(arm_name=name, dof=len(arm.arm_joints), why=why, answer=answer, watching=WATCHING if watch else "") + real_note + TOOLS_NOTE
     home = ", ".join(f"{value:g}" for value in arm.view_joints)
-    return MANIPULATION_AGENT_SYSTEM_PROMPT + BENCH_NOTES.format(arm_name=name, dof=len(arm.arm_joints), bin_x=bench.BIN_CENTRE[0], bin_y=bench.BIN_CENTRE[1], what_to_scan_for=what_to_scan_for, things_words=_things_words(things), container=full_bench, home_joints=home, two_answers=two_answers, no_motion=no_motion) + (real_note + REAL_SEEING_NOTE if real else "") + (TABLE_ONLY_NOTE + TABLE_PLACE_NOTE.format(place_z=table_place_z) if table_place_z is not None else "") + TOOLS_NOTE
+    return MANIPULATION_AGENT_SYSTEM_PROMPT + BENCH_NOTES.format(arm_name=name, dof=len(arm.arm_joints), what_to_scan_for=what_to_scan_for, things_words=_things_words(things), two_answers=two_answers, no_motion=no_motion,
+        put_into=REAL_INTO_NOTE if real else SIM_BIN_NOTE.format(container=full_bench, bin_x=bench.BIN_CENTRE[0], bin_y=bench.BIN_CENTRE[1], home_joints=home)) + (real_note + REAL_SEEING_NOTE if real else "") + (TABLE_ONLY_NOTE + TABLE_PLACE_NOTE.format(place_z=table_place_z) if table_place_z is not None else "") + TOOLS_NOTE

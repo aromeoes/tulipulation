@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -22,6 +23,12 @@ BLUEPRINT = "tulipulation.project"
 #: The zenoh domain of every simulated run: its streams live under dimos-domains/<this>/,
 #: apart from the un-domained streams a real stack on the same machine would use.
 SIM_DOMAIN = "tulipulation-sim"
+#: A run stays on this app's private zenoh bus (desktop/zenoh_hub.py): it dials nothing. DimOS's gateway (API 9) gives
+#: every launch Desktop's own endpoint (config.yaml `zenoh.connect`, env ZENOH_CONNECT), which here is the hub's
+#: outside port: the run's processes then sit on both sides of the hub. Every message arrives twice (measured
+#: 2026-12-10: the coordinator's 100 Hz joint states at 200 Hz, twice the pictures in a recording), and its
+#: processes are linked to Desktop's side of the hub, where the hub is there to let no RPC through. The empty flag overrides it.
+PRIVATE_BUS = {"zenoh_connect": ""}
 
 
 class ApiError(Exception):
@@ -73,9 +80,13 @@ ARMS = [
      # the B601's first three joints turn at 0.2 rad/s at most: a slower jog stays on its axis (docs/build-notes.md)
      "jog": {"lin": 0.025, "ang": 0.3}},
     {"id": "xarm7", "name": "UFACTORY xArm7", "model": "xarm7", "sim": True, "mount_z": 0.0,
-     "tcp": {"link": "link_tcp", "xyz": [0.0, 0.0, 0.0], "rpy": [0.0, 0.0, 0.0]}, "gripper_joint": "arm/gripper", "gripper_asset": "drive_joint", "dof": 7, "jog": {"lin": 0.06, "ang": 0.5}},
+     "tcp": {"link": "link_tcp", "xyz": [0.0, 0.0, 0.0], "rpy": [0.0, 0.0, 0.0]}, "gripper_joint": "arm/drive_joint", "gripper_asset": "drive_joint", "dof": 7, "jog": {"lin": 0.06, "ang": 0.5}},
     {"id": "openyam", "name": "OpenYAM", "model": "openyam", "sim": True, "real": True, "mount_z": 0.0764,
-     "tcp": {"link": "tcp", "xyz": [0.0, 0.0, 0.0], "rpy": [0.0, 0.0, 0.0]}, "gripper_joint": "arm/joint7", "dof": 6, "jog": {"lin": 0.05, "ang": 0.5}},
+     "tcp": {"link": "tcp", "xyz": [0.0, 0.0, 0.0], "rpy": [0.0, 0.0, 0.0]}, "gripper_joint": "arm/joint7", "dof": 6, "jog": {"lin": 0.05, "ang": 0.5},
+     # DimOS's OpenYAM (real and mock connections) reports joint7 open at the lower end of its range (the gripper task's
+     # open_at "lower"); the drawn model opens at the upper end. The page mirrors the value in that range to draw it
+     # (seen 2026-11-30: the real jaw open, drawn closed)
+     "real_jaw": {"range": [0.01081, 0.0594641], "open_at": "lower"}},
 ]
 #: The bench as tulipulation/bench.py builds it (kept in step by tests/stories/test_slice4.py).
 SCENE = {
@@ -107,6 +118,104 @@ TABLE_MOUNTS = [
 
 def default_mount(arm: str, index: int) -> dict:
     return dict(WRIST_MOUNT.get(arm, WRIST_MOUNT["b601"])) if index == 0 else dict(TABLE_MOUNTS[min(index, 3)])
+
+
+#: A kit's wrist camera as its maker builds it and publishes it, for a person who would rather not calibrate with a
+#: chessboard. The OpenYAM's is Anvil's (github.com/anvil-robotics/anvil-hw at a081f845be, Apache-2.0): the camera's
+#: place on the hand (`openyam/openyam-cameras.yaml`: `wrist_cam` in `hand`, the optical frame) and one lens per
+#: camera module (`anvil-camera-intrinsics/`, 1920x1080, equidistant). Anvil's `hand` has the axes of this app's `tcp`
+#: and its `hand_tcp` (hand + 8 cm along the approach) is the same point: both are 13 cm from link 6 along the approach
+#: (checked by forward kinematics on Anvil's model and DimOS's at random joint angles: same rotation, same point). So
+#: the camera from the tcp is Anvil's xyz less 8 cm along z, with Anvil's rotation. On the owner's arm a chessboard
+#: calibration (2026-11-26) found the same rotation within 0.2 degrees and the same lens within 1.1 degrees.
+KIT_CAMERAS = {
+    "openyam": {
+        "maker": "Anvil",
+        "source": "github.com/anvil-robotics/anvil-hw a081f845be",
+        "translation_xyz": [0.074, 0.001, -0.071],
+        "rotation_xyzw": [-0.28364, -0.28364, 0.64773, 0.64772],
+        # the same place said as a mount (tulipulation.mounts.mount_of_hand; a check keeps the two equal)
+        "mount": {"parent": "gripper", "fwd": -7.1, "left": -0.1, "up": 7.4, "tilt": 47.3, "pan": 0.0, "roll": 0.0},
+        "lenses": [
+            {"id": "fisheye", "name": "Fisheye", "say": "a round picture with black corners",
+             "size": [1920, 1080], "fx": 601.947, "fy": 602.143, "cx": 974.947, "cy": 564.127,
+             "distortion": [-0.0361109, -0.0040187, 0.000732895, -0.000256313]},
+            {"id": "pseudo-fisheye", "name": "Pseudo-fisheye", "say": "a wide picture that fills the frame",
+             "size": [1920, 1080], "fx": 768.104, "fy": 768.401, "cx": 990.846, "cy": 617.391,
+             "distortion": [0.12223, -0.0343989, -0.00417198, 0.00219976]},
+            {"id": "standard", "name": "Standard", "say": "the narrowest picture of the three",
+             "size": [1920, 1080], "fx": 651.917, "fy": 652.233, "cx": 977.454, "cy": 561.954,
+             "distortion": [0.332533, 0.107706, 0.0281643, 0.0126473]},
+        ],
+    },
+}
+#: The size the app runs a USB camera at (generator.WEBCAM_SIZE: a check keeps them equal). The 1280x720 picture is
+#: the 1920x1080 one scaled (measured on the owner's camera: the focal length within 0.8 % of Anvil's, scaled), so the
+#: lens scales with it; an equidistant lens's coefficients do not change with the scale.
+KIT_LENS_SIZE = (1280, 720)
+#: The table heights a calibration may carry (generator.calibrated_table believes up to 6 cm).
+KIT_TABLE_LIMIT_M = 0.06
+
+
+def kit_offer(project: dict) -> dict | None:
+    """What the page offers for the project's arm in place of a chessboard: its maker and lenses, or None."""
+    kit = KIT_CAMERAS.get(project.get("arm") or "")
+    if kit is None:
+        return None
+    return {"maker": kit["maker"], "source": kit["source"], "mount": dict(kit["mount"]),
+            "lenses": [{"id": lens["id"], "name": lens["name"], "say": lens["say"]} for lens in kit["lenses"]]}
+
+
+def kit_calibration(arm: str, camera: dict, lens_id: str = "fisheye", table_z: float | None = None) -> dict:
+    """The kit's published numbers as the camera's real calibration (`calibration_real`): the place on the hand and
+    the lens a chessboard round would measure, here taken from the maker. Only for the kit's own USB camera on the
+    gripper. `table_z`: the table top's height in the arm's world (metres, 0 when the arm stands on the table), which
+    no published number can know."""
+    kit = KIT_CAMERAS.get(arm)
+    if kit is None:
+        raise ApiError(400, "Only the OpenYAM kit has published camera numbers: calibrate this camera with a chessboard.")
+    if camera.get("type") != "uvc" or (camera.get("mount") or {}).get("parent") != "gripper":
+        raise ApiError(400, "The kit's numbers are for its own USB camera on the gripper: calibrate this camera with a chessboard.")
+    lens = next((one for one in kit["lenses"] if one["id"] == lens_id), None)
+    if lens is None:
+        raise ApiError(400, f"The kit has no lens {lens_id!r}: one of " + ", ".join(one["id"] for one in kit["lenses"]) + ".")
+    try:
+        table = None if table_z is None or table_z == "" else float(table_z)
+    except (TypeError, ValueError):
+        raise ApiError(400, "The table height is a number of metres.") from None
+    if table is not None and not abs(table) <= KIT_TABLE_LIMIT_M:
+        raise ApiError(400, f"The table height is at most {KIT_TABLE_LIMIT_M * 100:.0f} cm above or below the arm's base.")
+    sx, sy = KIT_LENS_SIZE[0] / lens["size"][0], KIT_LENS_SIZE[1] / lens["size"][1]
+    return {
+        "ok": True, "pass": True, "source": "kit",
+        "why": f"{kit['maker']}'s published numbers for the kit's wrist camera ({lens['name'].lower()} lens), not measured on this arm",
+        "kit": {"maker": kit["maker"], "source": kit["source"], "lens": lens["id"]},
+        "parent": "tcp",
+        "translation_xyz": list(kit["translation_xyz"]), "rotation_xyzw": list(kit["rotation_xyzw"]),
+        "mount": dict(kit["mount"]),
+        "error_mm": None, "reprojection_px": None, "samples": 0,
+        "table_z": None if table is None else round(table, 4),
+        "date": time.time(),
+        "lens": {
+            "model": "equidistant", "width": KIT_LENS_SIZE[0], "height": KIT_LENS_SIZE[1],
+            "fx": round(lens["fx"] * sx, 3), "fy": round(lens["fy"] * sy, 3), "cx": round(lens["cx"] * sx, 3), "cy": round(lens["cy"] * sy, 3),
+            "distortion": list(lens["distortion"]), "kit": lens["id"],
+        },
+    }
+
+
+def kit_calibration_for(project_id: str, query: dict) -> dict:
+    """The kit calibration for one of the project's cameras (`camera`, `lens`, `table_z` in the query), not saved:
+    the page saves it with the project as it saves a chessboard's."""
+    project = load_project(project_id)
+    cameras = project.get("cameras") or []
+    try:
+        index = int(query.get("camera", 0))
+    except (TypeError, ValueError):
+        raise ApiError(400, "camera is the camera's number") from None
+    if not 0 <= index < len(cameras):
+        raise ApiError(400, f"no camera {index} in this project")
+    return kit_calibration(project.get("arm") or "", cameras[index], str(query.get("lens") or "fisheye"), query.get("table_z"))
 
 
 CAMERAS = [
@@ -171,7 +280,7 @@ DEFAULT_DETECTOR = "owlv2"
 DETECTORS = [
     {
         "id": "owlv2", "name": "OWLv2", "default": True,
-        "what": "DimOS's own setting for a simulated bench. Quick. It takes some things for others: from the xArm7 it misses one of the bench's three things.",
+        "what": "DimOS's own detector. Quick. It takes some things for others: from the xArm7 it misses one of the bench's three things.",
         "cost": "0.6 GB to download · 0.8 s a look · 3.1 GB of GPU memory",
     },
     {
@@ -181,7 +290,7 @@ DETECTORS = [
     },
     {
         "id": "yoloe", "name": "YOLO-E",
-        "what": "The model the scene module starts with when nothing is set. Quickest and smallest. On this bench it found only the block.",
+        "what": "Quickest and smallest. On this bench it found only the block.",
         "cost": "0.07 GB to download · 0.1 s a look · 1.0 GB of GPU memory",
     },
 ]
@@ -247,6 +356,7 @@ def public(project: dict) -> dict:
     out = {key: value for key, value in project.items() if key != "api_key"}
     out["has_key"] = bool(_read_key(project["id"]))
     out["trust_mount"] = trust_mount(project)
+    out["kit_camera"] = kit_offer(project)
     out["perception"] = perception(project)
     out["episodes"] = len(load_episodes(project["id"]))
     return out
@@ -315,6 +425,42 @@ def gripper_open_cap(given: object) -> dict | None:
     return {"cap": round(cap, 3), **{k: given[k] for k in ("measured_at", "table", "stop_at", "free_torque_nm", "how") if k in given}}  # type: ignore[index]
 
 
+def joint_offsets(given: object) -> dict | None:
+    """The real arm's joint zero corrections, in degrees by joint ("yam_joint3": -3.75): the true angle is the reading
+    plus it. The reach check measures them (tools/reach_check.py); the run puts them in its model (arms.py)."""
+    if not given:
+        return None
+    if not isinstance(given, dict):
+        raise ApiError(400, "joint corrections are degrees by joint name")
+    out = {}
+    for name, value in given.items():
+        short = str(name).split("/")[-1]
+        if not re.fullmatch(r"(yam_)?joint[1-6]", short):
+            raise ApiError(400, f"{name!r} is not one of the arm's turning joints (joint1 to joint6)")
+        try:
+            degrees = float(value)
+        except (TypeError, ValueError):
+            raise ApiError(400, f"the correction of {short} is a number of degrees") from None
+        if not math.isfinite(degrees) or abs(degrees) > 10:
+            raise ApiError(400, f"a correction of {degrees} degrees on {short} is not a joint reading's error (at most 10)")
+        if degrees:
+            out[short] = round(degrees, 3)
+    return out or None
+
+
+def pick_reach_cm(given: object) -> float | None:
+    """How far from the arm's base (cm) the real arm picks: as far as the reach check found it accurate."""
+    if given is None:
+        return None
+    try:
+        reach = float(given)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        raise ApiError(400, "the pick reach is a number of centimetres") from None
+    if not 15 <= reach <= 100:
+        raise ApiError(400, f"a pick reach of {reach} cm is not between 15 and 100")
+    return round(reach, 1)
+
+
 def taught_grasps(given: object) -> dict:
     """The grasps taught from the arm's pose, one per thing (taught_grasp.py), checked."""
     if not isinstance(given, dict):
@@ -361,6 +507,13 @@ def update_project(project_id: str, body: dict) -> dict:
                 project[key] = body[key]
         if "gripper_open_cap" in body:
             project["gripper_open_cap"] = gripper_open_cap(body["gripper_open_cap"])
+        if "joint_offsets" in body:
+            project["joint_offsets"] = joint_offsets(body["joint_offsets"])
+        if "pick_reach_cm" in body:
+            project["pick_reach_cm"] = pick_reach_cm(body["pick_reach_cm"])
+        if "reach_check" in body:
+            # where the corrections and the reach came from: the tool's summary, kept as it sent it
+            project["reach_check"] = body["reach_check"] if isinstance(body["reach_check"], dict) else None
         if "taught_grasps" in body:
             project["taught_grasps"] = taught_grasps(body["taught_grasps"])
         if "calibration_target" in body:
@@ -539,6 +692,10 @@ def activate(project_id: str, body: dict) -> dict:
         active["cameras"] = real_camera(active["cameras"], real, body)
         active["real"] = real
         active["trust_mount"] = False   # a real camera's place is never taken from its mount
+        # the arm's joint zero corrections and how far it picks, as the reach check measured them (tools/reach_check.py)
+        active["joint_offsets"] = project.get("joint_offsets") or None
+        if project.get("pick_reach_cm") is not None:
+            active["pick_reach_cm"] = project["pick_reach_cm"]
     # the mode the project last ran in: offered first the next time it is opened (the bare mock connection is a check's)
     if real is None or real["connection"] != "mock" or real.get("camera_only"):
         with _lock:
@@ -557,7 +714,7 @@ def activate(project_id: str, body: dict) -> dict:
         "domain": SIM_DOMAIN,
         "config": {
             # a real launch does not carry DimOS's simulation flag; its streams stay in the same domain, where the page listens
-            "global": {"viewer": "none", "zenoh_domain": SIM_DOMAIN} if real is not None else {"viewer": "none", "simulation": "mujoco", "zenoh_domain": SIM_DOMAIN},
+            "global": {**PRIVATE_BUS, "viewer": "none", "zenoh_domain": SIM_DOMAIN} if real is not None else {**PRIVATE_BUS, "viewer": "none", "simulation": "mujoco", "zenoh_domain": SIM_DOMAIN},
             "modules": {},
         },
         "project": public(project),
@@ -909,7 +1066,9 @@ def start_export(project_id: str, body: dict) -> dict:
     return job
 
 
-HEADSET_PORT = 8453
+#: The WebXR teleop page of the run (generator.HEADSET_PORT reads the same variable: a second Desktop on one machine
+#: gives its projects another port).
+HEADSET_PORT = int(os.environ.get("TULIPULATION_HEADSET_PORT") or 8453)
 
 
 def host_names() -> dict:
@@ -1013,6 +1172,9 @@ def route(method: str, path: str, query: dict, body: dict):
             return public(load_project(parts[1]))
         if method in ("PUT", "PATCH"):
             return update_project(parts[1], body)
+    if len(parts) == 3 and parts[0] == "projects" and parts[2] == "kit-calibration" and method == "GET":
+        # the kit's published camera numbers as a calibration, for the page to save as it saves a chessboard's
+        return kit_calibration_for(parts[1], query)
     if len(parts) == 3 and parts[0] == "projects" and method == "POST":
         if parts[2] == "activate":
             return activate(parts[1], body)

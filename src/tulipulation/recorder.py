@@ -34,6 +34,9 @@ class BenchRecorder(CollectionModule):
     cam3_camera_info: In[CameraInfo]
     # headset teleop, when the project has it: the controller pose the arm follows, and the buttons
     right_cartesian_command: In[PoseStamped]
+    # on the real OpenYAM the headset's task hands the tip's pose to the connection, whose learned controller moves
+    # the arm to it; the joint command is then only a hold. The pose that was asked is part of the episode.
+    ee_pose_command: In[PoseStamped]
     teleop_buttons: In[Buttons]
     ee_twist_command: In[TwistStamped]
     gripper_command: In[Float32]

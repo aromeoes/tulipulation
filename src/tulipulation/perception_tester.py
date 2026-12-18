@@ -1,24 +1,26 @@
-"""A perception tester inside DimOS's scene registration: try a word against the camera's picture and see what
-the detector makes of it, with the models the project already holds.
+"""How a project sees: DimOS's localize with this app's looks on top.
 
-DimOS has the pieces and no tool that puts them together (checked at desktop-gateway-v8.5.1 and on upstream main):
-scene registration takes words per call but answers 3D boxes only, keeps its detector and thresholds for as long as
-it runs, and remembers what it scanned in the pick skills' object list. A debugging tool wants the opposite: the
-boxes and masks on the very picture, how long it took, another detector or threshold for one try, and no trace
-left in the run.
+Since DimOS #5204 its pick and place reads the scene from `ManipulationLocalize` (dimos/manipulation): a module that
+remembers the wrist camera's pictures with the depth and the camera's place of each, and answers "where is the cup"
+from that memory with a detector, masks and the depth. The scene registration module this app used until then is gone
+from DimOS. The module here is DimOS's `ManipulationLocalize` with what this app had on the old one:
 
-The `ObjectSceneRegistrationModule` here is DimOS's own with those tries added (and under its name: see the class). It is the same module the pick
-skills use, so a try with the project's own detector runs on the model that is already in memory: nothing is loaded
-a second time (in Camera only the project's detector is Moondream with EdgeTAM, about 5 GB of an 8 GB card: a
-second copy could never fit). A try asks the detector and the segmenter exactly as the module's own pass does and
-stops there: nothing is published, nothing goes into the object list.
-
-- A try with another detector (or another threshold where the model fixes it when it is made, or other masks)
-  loads that one model beside the project's, one at a time, and lets it go after a while. When it does not fit,
-  the answer says which model is in the way and that the project's own detector can be tried instead.
+- `scan_objects` (DimOS's pick skills no longer have it) and `detect`: one look from where the arm is. A scan asks
+  localize for the last moments of its memory and takes what was seen once (DimOS's own flow looks from two arm
+  poses), tells the planner and the agent's position tool (`objects`), and answers with names and ids; `pick_object`
+  takes such an id.
+- The Perception panel's tries: a word against the camera's picture as it is now, with the boxes and masks on that
+  very picture, how long it took, another detector or threshold for one try, and no trace left in the run. A try with
+  the project's own detector runs on the models localize already holds: nothing is loaded a second time (in Camera
+  only the project's detector is Moondream with EdgeTAM, about 5 GB of an 8 GB card: a second copy could never fit).
+- A try with another detector (or another threshold where the model fixes it when it is made, or other masks) loads
+  that one model beside the project's, one at a time, and lets it go after a while. When it does not fit, the answer
+  says which model is in the way and that the project's own detector can be tried instead.
 - "Describe the picture" uses the project's Moondream when that is the project's detector (the same model answers
   questions), else DimOS's local Moondream if it fits, else, with a key, the way DimOS's VLMAgent asks a chat model
   (its default model, DimOS's Image.agent_encode()). The answer says which.
+- A camera whose place in the world is not known (not calibrated, or a camera without depth) has nothing localize
+  could remember: the module then only looks at single pictures, and loads no embedding model.
 
 The page calls `try_words` or `describe`, gets a job number, and asks `tried(job)` until the answer is there (a
 first load can take longer than a request may wait).
@@ -37,12 +39,21 @@ from typing import Any
 import numpy as np
 
 from dimos.agents.annotation import skill
+from dimos.agents.skill_result import SkillResult
 from dimos.core.core import rpc
+from dimos.core.module import Module
 from dimos.core.stream import Out
+from dimos.manipulation.manipulation_localize import ManipulationLocalize, ManipulationLocalizeConfig
+from dimos.msgs.geometry_msgs.PoseStamped import PoseStamped
+from dimos.msgs.geometry_msgs.Quaternion import Quaternion
+from dimos.msgs.geometry_msgs.Vector3 import Vector3
+from dimos.msgs.sensor_msgs.CameraInfo import CameraInfo
 from dimos.msgs.sensor_msgs.Image import Image, ImageFormat
-from dimos.perception.experimental.object_scene_registration import ObjectSceneRegistrationConfig
-from dimos.perception.experimental.object_scene_registration import ObjectSceneRegistrationModule as StockSceneRegistration
-from tulipulation import answered, seeing
+from dimos.perception.experimental.object import Object as DetObject
+from dimos.utils.logging_config import setup_logger
+from tulipulation import answered, localize_models, seeing
+
+logger = setup_logger()
 
 #: What the local model is asked for a free description, and for words to put on the list.
 DESCRIBE = "Describe what is in this picture in two or three sentences: the things on the table or desk, their colours, and where they are."
@@ -162,6 +173,39 @@ def _plain_value(value: Any) -> Any:
     return value.value if hasattr(value, "value") else value
 
 
+def peeked(name: str, confidence: float, box: list[float], mask: np.ndarray | None, depth_m: np.ndarray, K: list[float],
+           to_world: np.ndarray, table_z: float | None, max_distance: float = 0.0) -> dict[str, Any] | None:
+    """One detection placed in the world, for the 3D view's live layer: with the project's table height, the shape its
+    whole outline fits standing on the table (standing_shape.py, as a scan stands things up): where it stands, its
+    width and height; else the median depth inside its mask (as the panel's tries). None when it has no depth, or
+    stands further than `max_distance` from the world's origin (0: no limit)."""
+    from tulipulation import standing_shape
+
+    thing: dict[str, Any] = {"name": name, "score": round(float(confidence), 3), "foot": None, "width": None, "height": None, "fitted": False}
+    if table_z is not None and mask is not None:
+        flat = standing_shape.outline_points(mask, depth_m, K, to_world)
+        shape = standing_shape.standing(flat, to_world[:3, 3], table_z) if flat is not None else None
+        if shape is not None:
+            x, y = (float(v) for v in shape["foot_xy"])
+            height = float(shape["height"])
+            thing.update(position=[x, y, table_z + height / 2.0], foot=[x, y, float(table_z)], width=2.0 * float(shape["foot_r"]),
+                         height=height, fitted=True)
+    if not thing["fitted"]:
+        at = point_in_camera(box, mask, depth_m, K)
+        if at is None:
+            return None
+        thing["position"] = [float(v) for v in (to_world @ np.array([*at, 1.0]))[:3]]
+    if max_distance and float(np.linalg.norm(thing["position"])) > max_distance:
+        return None
+    for key in ("position", "foot"):
+        if thing[key] is not None:
+            thing[key] = [round(v, 4) for v in thing[key]]
+    for key in ("width", "height"):
+        if thing[key] is not None:
+            thing[key] = round(thing[key], 4)
+    return thing
+
+
 class CameraBusy(Exception):
     """A look that got no answer in its time, or was given up: the message is for the person or the agent."""
 
@@ -255,7 +299,11 @@ class OneAtATime:
 
 #: How long each kind of asker waits for its answer, seconds. The agent's tools answer well before the MCP
 #: server's own limit (120 s), so the agent always gets words back, never silence.
-WAIT_S = {"detect": 60.0, "scan": 75.0, "describe": 90.0}
+WAIT_S = {"detect": 60.0, "scan": 75.0, "describe": 90.0, "peek": 8.0}
+#: how long a look waits for localize's memory while it starts (its models load once, at the start: 5 to 40 s here)
+READY_WAIT_S = 45.0
+#: how long a scan waits for a picture newer than its asking to reach localize's memory
+FRESH_WAIT_S = 3.0
 #: A job that has run this long is stuck: new asks are refused at once with the reason.
 STUCK_S = 150.0
 
@@ -263,10 +311,11 @@ STUCK_S = 150.0
 NAMES = {"owlv2": "OWLv2", "moondream": "Moondream", "yoloe": "YOLO-E", "yolo": "the YOLO-E masks", "edgetam": "the EdgeTAM masks"}
 
 
-class SceneRegistrationConfig(ObjectSceneRegistrationConfig):
+class SceneRegistrationConfig(ManipulationLocalizeConfig):
     #: the run is on real hardware (or Camera only)
     real: bool = False
-    #: the camera's place is known: `target_frame` is the world, and a try also says where a thing is
+    #: the camera's place is known: `target_frame` is the world, the module remembers what the camera saw (DimOS's
+    #: localize), and a try also says where a thing is
     knows_pose: bool = False
     #: who describes the picture: "auto", "local" or "openai" (the project's setting)
     describe_with: str = "auto"
@@ -275,25 +324,41 @@ class SceneRegistrationConfig(ObjectSceneRegistrationConfig):
     #: the newest results kept for `tried`
     keep_jobs: int = 12
     #: the camera has no depth (a USB camera such as the OpenYAM's own wrist camera): the panel's tries and the
-    #: description use the newest colour picture alone, with no positions. DimOS's own pass, which registers things in
-    #: 3D, waits for colour and depth together and so never runs.
+    #: description use the newest colour picture alone, with no positions, and nothing is remembered.
     color_only: bool = False
+    #: the project's detector and masks, under this app's names (seeing.PRESETS, seeing.REAL_DEFAULT)
+    detector_backend: str = "owlv2"
+    segmentation_backend: str = "yolo"
+    detector_confidence: float | None = None
+    segmentation_confidence: float | None = None
+    prompt_mode: str | None = None
+    #: the frame a look answers in: the world when the camera's place is known, else the camera's own
+    target_frame: str = "world"
+    #: nothing whose centre is further than this from the frame's origin is an object, metres (0: no limit)
+    max_distance: float = 0.8
+    #: how far back in the camera's memory a scan reads at most, seconds. A scan reads the pictures taken since it
+    #: was asked (`_fresh_window`); this is what it reads when no such picture reaches the memory in time
+    scan_window_s: float = 2.0
+    #: the table's height when the depth is the table's (table_depth.py): a round thing standing on it gets its own
+    #: shape from its whole outline (standing_shape.py) in place of the flat points. None: the points as they are
+    standing_table_z: float | None = None
 
 
-class ObjectSceneRegistrationModule(StockSceneRegistration):
-    """DimOS's scene registration, with tries that use its own models and leave no trace in it.
+class ObjectSceneRegistrationModule(ManipulationLocalize):
+    """DimOS's localize for manipulation, with this app's scans, tries and descriptions.
 
-    It carries the stock module's own name on purpose. DimOS's MCP server calls a skill at "<class name>/<skill>"
-    while a module answers at its instance name: a subclass under another class name, deployed with the stock
-    name as its instance name, serves its RPCs (the page reaches them) and none of its skills (the agent's detect
-    and describe_picture timed out after 120 s, 2026-11-20). With the same class name the two agree, and whatever
-    refers to scene registration by name finds this module."""
+    It keeps the name of the DimOS module this app extended until DimOS #5204 removed it, so that what refers to the
+    project's perception by name still finds it: the page and the checks call `objectsceneregistrationmodule`, and
+    DimOS's MCP server calls a skill at "<class name>/<skill>" while a module answers at its instance name (a class
+    and an instance of different names served the RPCs and none of the skills: the agent's detect and
+    describe_picture timed out after 120 s, 2026-11-20)."""
 
     config: SceneRegistrationConfig
 
+    #: What the last look found, for the planner (its obstacles) and the agent's position tools (scene_facts.py).
+    objects: Out[list[DetObject]]
     #: Who answered each look of this module, as it ran ("Perception module · OWLv2 + YOLOE"): the chat labels the
-    #: detection with it also when the look came through DimOS's own pick skills (scan_objects), whose result this
-    #: module does not write.
+    #: detection with it.
     answered_by: Out[str]
 
     def __init__(self, **kwargs: Any) -> None:
@@ -301,7 +366,7 @@ class ObjectSceneRegistrationModule(StockSceneRegistration):
         self._init_tries()
 
     def _init_tries(self) -> None:
-        self._camera = OneAtATime()
+        self._turns = OneAtATime()
         self._jobs_lock = threading.Lock()
         self._jobs: dict[int, dict[str, Any]] = {}
         self._numbers = itertools.count(1)
@@ -312,26 +377,368 @@ class ObjectSceneRegistrationModule(StockSceneRegistration):
         self._local_failed_at = 0.0
         self._idle_stop = threading.Event()
         self._latest_color: Image | None = None
+        self._latest_depth: Image | None = None
+        self._latest_aligned_frames: tuple[Image, Image] | None = None
+        self._camera_info: CameraInfo | None = None
+        self._processing_lock = threading.Lock()
+        self._found: list[dict[str, Any]] = []   # the last look's objects, as plain data
+
+    # ───────── the project's models: localize holds them ─────────
+    def _remembers(self) -> bool:
+        """The camera has a place in the world and depth: DimOS's localize runs, and scans read its memory."""
+        return bool(self.config.knows_pose and not self.config.color_only)
+
+    def _held(self, part: str) -> Any:
+        return getattr(getattr(self, "detector", None), part, None) if self._loaded.is_set() else None
+
+    @property
+    def _detector(self) -> Any:
+        return self._held("detector")
+
+    @property
+    def _segmenter(self) -> Any:
+        held = self._held("segmenter")
+        return None if held is None or type(held).__name__ == "NoSegmenter" else held
+
+    @property
+    def _detector_backend(self) -> str:
+        return self.config.detector_backend
+
+    @property
+    def _segmentation_backend(self) -> str:
+        return self.config.segmentation_backend
+
+    @property
+    def _detector_confidence(self) -> float | None:
+        return self.config.detector_confidence
+
+    @property
+    def _segmentation_confidence(self) -> float | None:
+        return self.config.segmentation_confidence
+
+    @property
+    def _prompt_mode(self) -> str | None:
+        return self.config.prompt_mode
+
+    @property
+    def _target_frame(self) -> str:
+        return self.config.target_frame
+
+    def _register_models(self) -> None:
+        """The project's detector and masks, by the names localize's config carries (seeing.localize_settings): made
+        here with the project's own settings when localize asks for them."""
+        from dimos.perception.localize import dandetect
+
+        config = self.config
+        dandetect.DETECTORS[seeing.PROJECT_MODEL] = dandetect.Option(lambda: localize_models.detector(config.detector_backend, config.detector_confidence))
+        dandetect.SEGMENTERS[seeing.PROJECT_MODEL] = dandetect.Option(lambda: localize_models.segmenter(config.segmentation_backend, config.segmentation_confidence))
 
     @rpc
     def start(self) -> None:
-        super().start()
-        # start keeping transforms now: the buffer starts at its first use, and a try's first lookup of the camera's
-        # place then found nothing ("no transform ... yet", seen live with the table depth on 2026-11-26)
-        self.tfbuffer
-        if self.config.color_only:
-            self.color_image.subscribe(lambda image: setattr(self, "_latest_color", image))
-        self._camera.start()
+        self._register_models()
+        if self._remembers():
+            super().start()   # DimOS's localize: its memory of the camera, its models, its transforms
+        else:
+            # Nothing to remember without a place in the world: DimOS's localize is not started (it would wait for
+            # depth and for transforms that never come). Only the models are loaded, for looks at single pictures;
+            # localize's own skills answer that they cannot.
+            Module.start(self)
+            self._stop, self._ready, self._loaded = threading.Event(), threading.Event(), threading.Event()
+            self._recording_lock = threading.Lock()
+            self._stage = "loading the models"
+            self._thread = threading.Thread(target=self._warm_for_pictures, name="perception-models", daemon=True)
+            self._thread.start()
+        self.color_image.subscribe(self._on_color)
+        self.camera_info.subscribe(self._on_info)
+        if not self.config.color_only and self.depth_image.transport is not None:
+            self.depth_image.subscribe(self._on_depth)
+        self._turns.start()
         threading.Thread(target=self._let_go_when_idle, name="perception-tester-idle", daemon=True).start()
+
+    def _warm_for_pictures(self) -> None:
+        from dimos.perception.localize.dandetect import DanDetector
+
+        try:
+            self.detector = self.register_disposable(DanDetector(localize_models.NoMemory(), self.config.detector, self.config.segmenter))
+            self.detector.start()
+            # as the stock module did when it started: the models in memory before the first look
+            getattr(getattr(self.detector.detector, "model", self.detector.detector), "_model", None)
+        except Exception as error:
+            self._stage = f"the models did not load: {type(error).__name__}: {error}"[:300]
+            logger.error("Perception models did not load", error=str(error))
+            return
+        self._loaded.set()
+        self._stage = "the camera's place in the world is not known: single pictures only, nothing is remembered"
+        logger.info("Perception module started: detector loaded", detector=self.config.detector_backend, masks=self.config.segmentation_backend)
+
+    def _warm(self) -> None:
+        try:
+            super()._warm()
+        except Exception as error:
+            # localize's warm-up runs on a thread of its own: without this, a model that cannot be made (a missing
+            # package, no memory left on the GPU) leaves the module "loading" for ever and every look waiting
+            self._stage = f"the models did not load: {type(error).__name__}: {error}"[:300]
+            logger.error("Perception models did not load", error=str(error))
+            return
+        if self._loaded.is_set() and not self._stop.is_set():
+            try:   # the detector in memory before the first scan asks for it (DimOS's models load at their first use)
+                getattr(getattr(self.detector.detector, "model", self.detector.detector), "_model", None)
+            except Exception as error:
+                logger.warning("Detector not loaded ahead of the first scan", error=str(error))
+        if self._ready.is_set():
+            logger.info("Perception module started: detector loaded", detector=self.config.detector_backend, masks=self.config.segmentation_backend)
+
+    def _on_color(self, image: Image) -> None:
+        self._latest_color = image
+        depth = self._latest_depth
+        if depth is not None and abs(float(depth.ts) - float(image.ts)) < 0.2:
+            self._latest_aligned_frames = (image, depth)
+
+    def _on_depth(self, image: Image) -> None:
+        self._latest_depth = image
+
+    def _on_info(self, info: CameraInfo) -> None:
+        self._camera_info = info
 
     @rpc
     def stop(self) -> None:
         self._idle_stop.set()
-        self._camera.stop()
+        self._turns.stop()
         self._unload()
-        super().stop()
+        if self._remembers():
+            super().stop()
+        else:
+            self._stop.set()
+            Module.stop(self)
 
     # ───────── the module's own looks, in the same queue ─────────
+    def _localize(self, queries: list[str], start: float, duration: float, overrides: dict[str, Any] | None) -> Any:
+        """DimOS's localize call (its `scan` and its `localize` skill both come here), in its turn in the queue, and
+        told on: to the planner and the position tools what it found, to the chat who answered."""
+        if threading.current_thread() is self._turns._thread:
+            return self._localize_now(queries, start, duration, overrides)
+        try:
+            return self._turns.ask("scan", lambda: self._localize_now(queries, start, duration, overrides), WAIT_S["scan"])
+        except CameraBusy as busy:
+            raise RuntimeError(str(busy)) from None
+
+    def _localize_now(self, queries: list[str], start: float, duration: float, overrides: dict[str, Any] | None) -> Any:
+        results, window = ManipulationLocalize._localize(self, queries, start, duration, overrides)
+        far = float(self.config.max_distance)
+        if far > 0:
+            # DimOS's old filter, kept: at a low threshold the detector sometimes boxes a part of the whole picture
+            kept = [[hit for hit in hits if float(np.linalg.norm(hit.position_world_xyz)) <= far] for hits in results]
+            near = {hit.instance_id for hits in kept for hit in hits}
+            for hits in results:
+                for hit in hits:
+                    if hit.instance_id not in near:
+                        self._objects.pop(hit.instance_id, None)   # not an object: not kept for a pick either
+            results = kept
+        if self.config.standing_table_z is not None:
+            results = self._stand_up(queries, results)
+        self._tell([(label, hit.instance_id, float(hit.semantic_score), hit.point_cloud) for label, hits in zip(queries, results, strict=True) for hit in hits], queries)
+        return results, window
+
+    _shapes: dict[str, dict[str, Any]] = {}
+
+    def _stand_up(self, queries: list[str], results: Any) -> Any:
+        """Each round thing standing on the table with its own shape in place of its flat points (standing_shape.py):
+        its outlines in the newest picture, from the project's detector and masks, each cast whole onto the table
+        depth's plane and fitted; a scanned thing takes the fitted shape whose outline holds its points. A thing
+        nothing fits keeps its points; and when the picture, the camera's place or the models are missing, all do."""
+        import dataclasses
+
+        from dimos.msgs.sensor_msgs.PointCloud2 import PointCloud2
+
+        from tulipulation import standing_shape
+
+        self._shapes = {}
+        table_z = float(self.config.standing_table_z or 0.0)
+        try:
+            shapes = self._outline_shapes(queries, table_z)
+        except Exception as error:   # the flat points stand
+            logger.warning("Standing shapes not fitted", error=f"{type(error).__name__}: {error}")
+            return results
+        if not shapes:
+            return results
+        out = []
+        for query, hits in zip(queries, results, strict=True):
+            mine = [s for s in shapes if s["label"].lower() == query.lower()]
+            kept = []
+            for hit in hits:
+                flat = hit.point_cloud.points_f32()
+                shape = standing_shape.match(flat, mine) if len(flat) else None
+                if shape is None:
+                    kept.append(hit)
+                    continue
+                points = standing_shape.points(shape, table_z)
+                x, y = shape["foot_xy"]
+                stood = dataclasses.replace(
+                    hit, point_cloud=PointCloud2.from_numpy(points, frame_id=hit.point_cloud.frame_id or self.config.target_frame, timestamp=hit.point_cloud.ts),
+                    position_world_xyz=(float(x), float(y), table_z + shape["height"] / 2.0),
+                )
+                self._objects[hit.instance_id] = (query, stood)   # what a pick reads (get_pointcloud)
+                self._shapes[hit.instance_id] = standing_shape.told(shape)
+                logger.info("Standing shape", thing=query, **self._shapes[hit.instance_id])
+                kept.append(stood)
+            out.append(kept)
+        return out
+
+    def _outline_shapes(self, queries: list[str], table_z: float) -> list[dict[str, Any]]:
+        """The fitted shapes of the outlines the project's models find for these words in the newest picture."""
+        from tulipulation import standing_shape
+
+        frames = self._frames()
+        if frames is None or frames[1] is None or self._camera_info is None or self._detector is None:
+            return []
+        color, depth = frames
+        to_world = self._camera_to_world(color)
+        if to_world is None:
+            return []
+        raw = depth.to_opencv()
+        depth_m = raw.astype(np.float32) / 1000.0 if depth.format == ImageFormat.DEPTH16 else raw.astype(np.float32)
+        with self._processing_lock:
+            found = localize_models.look(self._detector, color, queries, self.config.detector_confidence)
+            if self._segmenter is None or not found.detections:
+                return []
+            found = self._segmenter.segment(found)
+        shapes = []
+        for detection in found.detections:
+            mask = getattr(detection, "mask", None)
+            flat = standing_shape.outline_points(mask, depth_m, list(self._camera_info.K), to_world) if mask is not None else None
+            if flat is None:
+                continue
+            shape = standing_shape.standing(flat, to_world[:3, 3], table_z)
+            if shape is not None:
+                shape["label"] = str(detection.name)
+                shapes.append(shape)
+        return shapes
+
+    def _tell(self, found: list[tuple[str, str, float, Any]], asked: list[str]) -> None:
+        """What a look found, onto `objects` and kept for `get_detected_objects`: each with its points' box. As with
+        the module this replaces, the list is the newest look's: what an earlier look found is not carried over."""
+        now = time.time()
+        lowered = [word.lower() for word in asked]
+        things: list[dict[str, Any]] = []
+        out: list[DetObject] = []
+        picture = self._latest_color if self._latest_color is not None else Image(data=np.zeros((2, 2, 3), dtype=np.uint8))
+        for label, object_id, score, cloud in found:
+            points = cloud.points_f32()
+            if not len(points):
+                continue
+            low, high = points.min(axis=0).astype(float), points.max(axis=0).astype(float)
+            centre, size = Vector3(*((low + high) / 2.0)), Vector3(*(high - low))
+            frame = cloud.frame_id or self.config.target_frame
+            obj = DetObject(
+                bbox=(0.0, 0.0, 1.0, 1.0), track_id=len(out), class_id=lowered.index(label.lower()) if label.lower() in lowered else 0, confidence=score, name=label,
+                ts=now, image=picture, frame_id=frame, pointcloud=cloud, center=centre, size=size,
+                pose=PoseStamped(ts=now, frame_id=frame, position=centre, orientation=Quaternion(0.0, 0.0, 0.0, 1.0)),
+                object_id=object_id, last_seen_ts=now,
+            )
+            out.append(obj)
+            things.append({"object_id": object_id, "name": label, "score": round(score, 3), "frame": frame,
+                           "position": [round(float(v), 4) for v in (low + high) / 2.0], "size": [round(float(v), 4) for v in high - low], "object": obj,
+                           **({"standing": self._shapes[object_id]} if object_id in self._shapes else {})})
+        self._found = things
+        try:
+            if self.objects.transport is not None:
+                self.objects.publish(out)
+        except Exception as error:   # telling on never fails a look
+            logger.warning("Scanned objects not published", error=str(error))
+        self._say_who()
+
+    def _stage_said(self) -> str:
+        """Where localize's start is, with the project's models by their names (DimOS names them as it was given them)."""
+        stage = str(self._stage)
+        both = f"{seeing.PROJECT_MODEL}, {seeing.PROJECT_MODEL}"
+        return stage.replace(both, f"{self._detector_backend}, {self._segmentation_backend}") if both in stage else stage
+
+    def _wait_ready(self, seconds: float = READY_WAIT_S) -> bool:
+        """A look that comes while the memory starts waits for it, as the first scan after a start always waited for
+        its models; it does not wait for models that failed to load, nor past `seconds`."""
+        end = time.monotonic() + seconds
+        while not self._ready.is_set() and time.monotonic() < end:
+            if self._stop.is_set() or str(self._stage).startswith("the models did not load"):
+                break
+            self._ready.wait(0.5)
+        return self._ready.is_set()
+
+    def _fresh_window(self) -> tuple[float, float]:
+        """The part of the camera's memory a scan reads, as localize's `start` and `duration`: the pictures taken
+        from the moment the scan was asked. Localize answers from its memory, where a thing moved a second ago is
+        still at its old place (seen 2026-12-10: a can moved 1 s before a scan was reported where it had stood). So a
+        scan waits for the memory's next picture (half a second apart, `embed_hz`) and reads from there. If none
+        comes in time it reads the last `scan_window_s` seconds."""
+        wide = float(self.config.scan_window_s)
+        newest = self._latest_color
+        asked = float(newest.ts) if newest is not None and newest.ts else None
+        if asked is None:
+            return -wide, wide
+        end = time.monotonic() + FRESH_WAIT_S
+        head = float(self.index.get_time_range()[1])
+        while head < asked and time.monotonic() < end and not self._stop.is_set():
+            time.sleep(0.05)
+            head = float(self.index.get_time_range()[1])
+        if head < asked:
+            return -wide, wide
+        back = min(wide, head - asked + 0.01)
+        return -back, back + 1.0
+
+    def _look_now(self, words: list[str]) -> list[dict[str, Any]]:
+        """One look for these words from where the arm is: the things found, each {"object_id", "name", ...}."""
+        if self._remembers():
+            if not self._wait_ready():
+                raise CameraBusy(f"The camera's memory is not ready yet ({self._stage_said()}). Look again in a few seconds.")
+            asked = {word.lower() for word in words}
+            start, duration = self._fresh_window()
+            self._localize_now(words, start, duration, None)
+            return [thing for thing in self._found if thing["name"].lower() in asked]
+        return self._picture_look(words)
+
+    def _picture_look(self, words: list[str]) -> list[dict[str, Any]]:
+        """A camera without a place in the world: what is in its newest picture, in the camera's own frame (with
+        depth), or by name alone (without)."""
+        if self._detector is None:
+            raise CameraBusy(f"The camera's models are not loaded yet ({self._stage}).")
+        frames = self._frames()
+        if frames is None:
+            raise CameraBusy("No picture from the camera yet.")
+        color, depth = frames
+        with self._processing_lock:
+            found = localize_models.look(self._detector, color, words, self.config.detector_confidence)
+            if self._segmenter is not None and found.detections:
+                found = self._segmenter.segment(found)
+        if depth is None or self._camera_info is None:
+            # no depth: names only; nothing goes to the planner or the position tools
+            self._found = [{"object_id": f"picture-{n}", "name": str(d.name), "score": round(float(d.confidence), 3), "frame": color.frame_id or "", "position": None, "size": None, "object": None}
+                           for n, d in enumerate(found.detections, 1)]
+            self._say_who()
+            return list(self._found)
+        # as the module this replaces lifted a picture's detections: DimOS's own Object.from_2d_to_list (boxes along the
+        # axes: this module keeps the points and their extent only, and a flat patch of points has no oriented box)
+        objects = DetObject.from_2d_to_list(found, color, depth, self._camera_info, camera_transform=None, max_distance=float(self.config.max_distance), use_aabb=True)
+        self._tell([(str(obj.name), str(obj.object_id), float(obj.confidence), obj.pointcloud) for obj in objects], words)
+        return list(self._found)
+
+    @skill
+    def scan_objects(self, prompts: list[str]) -> SkillResult:
+        """Scan what the camera sees now for prompted objects.
+
+        Args:
+            prompts: Object labels to detect. Use an ID from this scan with pick_object.
+        """
+        prompts = [prompt.strip() for prompt in prompts if prompt.strip()]
+        if not prompts:
+            raise ValueError("At least one object prompt is required")
+        try:
+            found = self._turns.ask("scan", lambda: self._look_now(prompts), WAIT_S["scan"])
+        except CameraBusy as busy:
+            return SkillResult(f"Detected 0 object(s): {busy}", metadata={"prompts": prompts, "objects": []})
+        return SkillResult(
+            f"Detected {len(found)} object(s)",
+            metadata={"prompts": prompts, "objects": [{"object_id": thing["object_id"], "name": thing["name"]} for thing in found]},
+        )
+
     @skill
     def detect(self, prompts: list[str]) -> str:
         """Detect objects matching the given text prompts.
@@ -349,34 +756,82 @@ class ObjectSceneRegistrationModule(StockSceneRegistration):
             detect(["person", "car", "dog"])
             detect(["cup"])
         """
+        prompts = [prompt.strip() for prompt in prompts if prompt.strip()]
+        if not prompts:
+            return "No prompts provided."
         try:
             # the answer says who gave it, read from the models as they run now (answered.py)
-            return self._camera.ask("detect", lambda: answered.signed(self._by(), self._stock_detect(prompts)), WAIT_S["detect"])
+            return self._turns.ask("detect", lambda: answered.signed(self._by(), self._listed(self._look_now(prompts))), WAIT_S["detect"])
         except CameraBusy as busy:
             return f"No detection: {busy}"
+
+    @staticmethod
+    def _listed(found: list[dict[str, Any]]) -> str:
+        if not found:
+            return "No objects detected."
+        return f"Detected {len(found)} object(s):\n" + "\n".join(f"  - {thing['name']} (object_id='{thing['object_id']}')" for thing in found)
 
     def _by(self, detector: Any = None, segmenter: Any = "project") -> str:
         """The label of a detection made now: the perception module and the models it runs."""
         return answered.detected_by(detector if detector is not None else (self._detector if self._detector is not None else self._detector_backend),
                                     self._segmenter if segmenter == "project" else segmenter)
 
-    def _stock_detect(self, prompts: list[str]) -> str:
-        said = StockSceneRegistration.detect(self, prompts)
-        self._say_who()
-        return said
-
     @rpc
-    def scan_scene(self, text: list[str] | None = None) -> Any:
-        """DimOS's own scan (the pick skills call it), in its turn in the queue."""
+    def scan_scene(self, text: list[str] | None = None) -> list[dict[str, Any]]:
+        """One look for these words, in its turn in the queue: the things found as plain data."""
         try:
-            return self._camera.ask("scan", lambda: self._stock_scan(text), WAIT_S["scan"])
+            return [{k: v for k, v in thing.items() if k != "object"} for thing in self._turns.ask("scan", lambda: self._look_now(seeing.clean(text or [])), WAIT_S["scan"])]
         except CameraBusy as busy:
             raise RuntimeError(str(busy)) from None
 
-    def _stock_scan(self, text: list[str] | None) -> Any:
-        found = StockSceneRegistration.scan_scene(self, text)
-        self._say_who()
-        return found
+    @rpc
+    def get_detected_objects(self) -> list[dict[str, Any]]:
+        """The things of the last look: id, name, score, and (with depth) the centre and size of their points."""
+        return [{k: v for k, v in thing.items() if k != "object"} for thing in self._found]
+
+    @rpc
+    def peek(self, words: list[str]) -> dict[str, Any]:
+        """Where the things of these words are now, for the 3D view's live layer (asked about once a second while it
+        is on): the project's detector and masks on the newest picture, each thing placed in the world (`peeked`).
+        Read only: nothing is remembered, nothing goes to the planner or the agent, no id is made for a pick. In its
+        turn with every other look, so it never runs beside the agent's; a look that waits too long says so."""
+        words = seeing.clean(words or [])
+        if not words:
+            return {"ok": True, "things": [], "words": []}
+        try:
+            return self._turns.ask("peek", lambda: self._peek(words), WAIT_S["peek"])
+        except CameraBusy as busy:
+            return {"ok": False, "busy": True, "why": str(busy), "things": [], "words": words}
+
+    def _peek(self, words: list[str]) -> dict[str, Any]:
+        began = time.time()
+        frames = self._frames()
+        if frames is None or self._detector is None:
+            why = "no picture from the camera yet" if frames is None else f"the camera's models are not loaded yet ({self._stage})"
+            return {"ok": False, "why": why, "things": [], "words": words}
+        color, depth = frames
+        if depth is None or getattr(self, "_camera_info", None) is None or not self.config.knows_pose:
+            return {"ok": False, "why": "this camera gives no positions (no depth, or its place on the arm is not known)", "things": [], "words": words}
+        to_world = self._camera_to_world(color)
+        if to_world is None:
+            return {"ok": False, "why": f"the camera's place in the world is not known yet ({self._no_place})", "things": [], "words": words}
+        raw = depth.to_opencv()
+        depth_m = raw.astype(np.float32) / 1000.0 if depth.format == ImageFormat.DEPTH16 else raw.astype(np.float32)
+        K = list(self._camera_info.K)
+        with self._processing_lock:
+            found = localize_models.look(self._detector, color, words, self.config.detector_confidence)
+            if self._segmenter is not None and found.detections:
+                found = self._segmenter.segment(found)
+        table_z = self.config.standing_table_z
+        things = []
+        for detection in found.detections:
+            thing = peeked(str(detection.name), float(detection.confidence), [float(v) for v in detection.bbox], getattr(detection, "mask", None),
+                           depth_m, K, to_world, table_z, float(self.config.max_distance))
+            if thing is not None:
+                things.append(thing)
+        things.sort(key=lambda t: -t["score"])
+        return {"ok": True, "words": words, "things": things, "frame": self._target_frame, "ts": float(color.ts),
+                "ms": round((time.time() - began) * 1000), "by": self._by()}
 
     def _say_who(self) -> None:
         """Tell who answered the look that was just made (never a reason for a look to fail)."""
@@ -390,7 +845,7 @@ class ObjectSceneRegistrationModule(StockSceneRegistration):
     def give_up(self) -> dict[str, Any]:
         """Stop waiting for the camera: every look that is waiting for an answer answers "stopped" now. For the
         chat's Stop, and for a new message sent while a turn hangs on a tool."""
-        return self._camera.give_up()
+        return self._turns.give_up()
 
     # ───────── what the page calls ─────────
     @rpc
@@ -427,7 +882,7 @@ class ObjectSceneRegistrationModule(StockSceneRegistration):
         this says what the picture shows, the detector says which of the listed things it found.
         """
         try:
-            said = self._camera.ask("describe", lambda: self._describe(None, self.config.describe_with, ""), WAIT_S["describe"])
+            said = self._turns.ask("describe", lambda: self._describe(None, self.config.describe_with, ""), WAIT_S["describe"])
         except CameraBusy as busy:
             return f"No description: {busy}"
         if said.get("error"):
@@ -454,7 +909,9 @@ class ObjectSceneRegistrationModule(StockSceneRegistration):
             "describes_with_its_own": project["detector_backend"] == "moondream",
             "by": self._by(), "extra": self._extra.get("key"), "gpu": self._gpu(), "has_key": bool(os.environ.get("OPENAI_API_KEY")), "local_failed": self._local_failed,
             "has_picture": self._frames() is not None, "color_only": bool(self.config.color_only), "knows_pose": bool(self.config.knows_pose), "idle_unload_s": self.config.idle_unload_s,
-            "camera": self._camera.state(), "wait_s": dict(WAIT_S),
+            "camera": self._turns.state(), "wait_s": dict(WAIT_S),
+            # DimOS's localize under it: whether it remembers what the camera saw, and whether it can answer yet
+            "remembers": self._remembers(), "memory": "ready" if self._ready.is_set() else self._stage_said(), "models_loaded": self._loaded.is_set(),
         }
 
     def _project(self) -> dict[str, Any]:
@@ -470,7 +927,7 @@ class ObjectSceneRegistrationModule(StockSceneRegistration):
         """A try of the panel: it takes its turn in the queue and is asked for with `tried`."""
         if self._frames() is None:
             return {"error": "No picture from the camera yet."}
-        now = self._camera.state()
+        now = self._turns.state()
         if now["doing"] and now["for_s"] > STUCK_S:
             return {"error": f"The camera's models have not answered for {now['for_s']:.0f} seconds (they are stuck on '{now['doing']}'). Restart the project."}
         number = next(self._numbers)
@@ -491,7 +948,7 @@ class ObjectSceneRegistrationModule(StockSceneRegistration):
             with self._jobs_lock:
                 self._jobs[number] = {**self._jobs.get(number, {}), **result, "done": True, "step": "Done", "total_ms": round((time.time() - began) * 1000)}
 
-        self._camera.submit(kind, run)
+        self._turns.submit(kind, run)
         return {"job": number}
 
     def _step(self, job: int | None, words: str) -> None:
@@ -597,31 +1054,22 @@ class ObjectSceneRegistrationModule(StockSceneRegistration):
         }
 
     def _ask(self, detector: Any, backend: str, color: Image, words: list[str], settings: dict[str, Any], own: bool) -> Any:
-        """As this module's own pass asks each of its detectors (_process_images), and no further."""
-        from dimos.perception.detection.type.detection2d.imageDetections2D import ImageDetections2D
-
-        if backend == "owlv2":
-            return detector.query_detections(color, words, threshold=float(settings.get("detector_confidence") or 0.1))
-        if backend == "moondream":
-            found = ImageDetections2D(color, [])
-            for class_id, word in enumerate(words):
-                asked = detector.query_detections(color, word)
-                for detection in asked.detections:
-                    detection.track_id = -1
-                    detection.class_id = class_id
-                found.detections.extend(asked.detections)
-            return found
-        # YOLO-E keeps its words: the module's next scan sets its own again (every scan names them)
-        detector.set_prompts(text=words)
-        return detector.process_image(color)
+        """One picture asked for these words, as each detector is asked (localize_models.py), and no further."""
+        if detector is None:
+            raise RuntimeError(f"The project's models are not loaded yet ({self._stage}).")
+        return localize_models.look(detector, color, words, float(settings.get("detector_confidence") or 0.1) if backend == "owlv2" else None)
 
     def _camera_to_world(self, color: Image) -> np.ndarray | None:
         if self._target_frame == (color.frame_id or ""):
             return np.eye(4)
+        buffer = getattr(self, "_tf_buffer", None)   # localize's transforms; none when nothing is remembered
+        if buffer is None:
+            self._no_place = "the camera's place in the world is not known in this run"
+            return None
         try:
-            found = self.tfbuffer.get(self._target_frame, color.frame_id, color.ts, 0.5)
+            found = buffer.get(self._target_frame, color.frame_id, color.ts, 0.5)
             if found is None:
-                found = self.tfbuffer.get(self._target_frame, color.frame_id)
+                found = buffer.get(self._target_frame, color.frame_id)
         except Exception as error:
             self._no_place = f"{type(error).__name__}: {error}"[:200]
             return None
@@ -639,29 +1087,11 @@ class ObjectSceneRegistrationModule(StockSceneRegistration):
         self._unload()
         held: dict[str, Any] = {"key": key, "detector": None, "segmenter": None}
         try:
-            if backend == "owlv2":
-                from dimos.perception.detection.detectors.owlv2 import Owlv2Detector
-
-                held["detector"] = Owlv2Detector()
-                held["detector"].start()
-            elif backend == "moondream":
-                from dimos.models.vl.moondream import MoondreamVlModel
-
-                held["detector"] = MoondreamVlModel()
-                held["detector"].start()
-            elif backend == "yoloe":
-                from dimos.perception.detection.detectors.yoloe import Yoloe2DDetector, YoloePromptMode
-
+            if backend:
                 # asked by text here, whatever the project's mode: a try is a word
-                held["detector"] = Yoloe2DDetector(model_name="yoloe-11l-seg.pt", prompt_mode=YoloePromptMode.PROMPT, conf=float(settings.get("detector_confidence") or 0.25))
-            if masks == "yolo":
-                from dimos.models.segmentation.yoloe import YoloeBoxSegmenter
-
-                held["segmenter"] = YoloeBoxSegmenter(confidence=float(settings.get("segmentation_confidence") or 0.05))
-            elif masks == "edgetam":
-                from dimos.models.segmentation.edge_tam import EdgeTAMImageSegmenter
-
-                held["segmenter"] = EdgeTAMImageSegmenter()
+                held["detector"] = localize_models.detector(backend, float(settings.get("detector_confidence") or 0.25))
+            if masks in ("yolo", "edgetam"):
+                held["segmenter"] = localize_models.segmenter(masks, float(settings.get("segmentation_confidence") or 0.05))
         except BaseException:
             # a model that did not fit (or did not load) leaves nothing behind: its half is let go before the error goes on
             self._extra = held
@@ -693,8 +1123,8 @@ class ObjectSceneRegistrationModule(StockSceneRegistration):
 
     def _let_go_when_idle(self) -> None:
         while not self._idle_stop.wait(5.0):
-            if self._extra and time.time() - self._last_use > self.config.idle_unload_s and not self._camera.state()["doing"]:
-                self._camera.submit("letting a model go", self._unload)   # in the queue too: models are only touched there
+            if self._extra and time.time() - self._last_use > self.config.idle_unload_s and not self._turns.state()["doing"]:
+                self._turns.submit("letting a model go", self._unload)   # in the queue too: models are only touched there
 
     @staticmethod
     def _gpu() -> dict[str, Any] | None:

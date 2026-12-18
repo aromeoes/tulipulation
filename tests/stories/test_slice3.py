@@ -434,7 +434,8 @@ def test_A4_stock_skills_only(agent_project, dimos):
 
 
 #: The stock skills of the blueprint (A5 lists 17; query, look_out_for and stop_looking_out are not in it).
-A5_SKILLS = ["get_robot_state", "close_gripper", "open_gripper", "set_gripper", "move_to_joints", "move_to_pose", "go_home", "scan_objects", "detect", "select", "pick_object", "place_at", "go_init", "cancel"]
+# DimOS's localize has no `select` (a skill of the scene registration module it replaced, DimOS #5204)
+A5_SKILLS = ["get_robot_state", "close_gripper", "open_gripper", "set_gripper", "move_to_joints", "move_to_pose", "go_home", "scan_objects", "detect", "pick_object", "place_at", "go_init", "cancel"]
 
 
 def test_A5_every_skill_once(agent_project, dimos):
@@ -447,7 +448,7 @@ def test_A5_every_skill_once(agent_project, dimos):
     steps = [
         "Call get_robot_state and tell me the gripper state. Then call close_gripper, then open_gripper, then set_gripper to half open (0.5), then open_gripper again.",
         "Call get_robot_state, then call move_to_joints with exactly the current joint values but the first joint 0.2 radians larger. Then call move_to_pose to move the end effector 3 cm lower than it is now (same x, y and orientation).",
-        "Call go_home, then scan_objects for the bench's things, then call the tool named detect with the prompt list ['cube'], then call the tool named select with track_id 0 (do call select once, whatever it answers: it is one of the tools this check must see run). Tell me what each returned.",
+        "Call go_home, then scan_objects for the bench's things, then call the tool named detect with the prompt list ['cube']. Tell me what each returned.",
         "Pick up the cube with pick_object and put it in the bin with place_at. Then call go_init, and finally call cancel once (nothing is running: just report what it answers).",
     ]
     for text in steps:

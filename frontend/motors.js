@@ -10,6 +10,9 @@
   'use strict';
   var tulip = window.tulip, C = tulip.ctx, $ = C.$, el = C.el, rpc = tulip.rpc;
   var EVERY_MS = 500, busy = false;
+  //: a motor this warm (MOS or rotor, °C) lights the header's yellow circle: the owner's line, 2026-11-30 (on the real
+  //: OpenYAM folded at rest joint 4's rotor reached 48 °C in 8 minutes); the rows keep Damiao's amber and red limits
+  var WARM_DOT_C = 60;
   var M = tulip.motors = { last: null, error: null, reads: 0 };
 
   function shown() {
@@ -72,6 +75,12 @@
       cell(tr, m.answering ? age(m.age_s) : 'no answer', 'age', !m.answering && heard ? age(m.age_s) + ' ago' : '');
       body.appendChild(tr);
     });
+    // the yellow circle in the header (seen with the panel minimised, its default): a motor above WARM_DOT_C, MOS or rotor
+    var warm = ms.filter(function (m) { return m.answering && Math.max(m.mos_c || 0, m.rotor_c || 0) > WARM_DOT_C; }), dot = $('motors-hot');
+    dot.hidden = !warm.length;
+    dot.title = warm.length ? 'Above ' + WARM_DOT_C + ' °C: ' + warm.map(function (m) { return m.label + ' (MOS ' + m.mos_c + ' °C, rotor ' + m.rotor_c + ' °C)'; }).join(', ') : '';
+    dot.setAttribute('aria-label', dot.title || 'No motor above ' + WARM_DOT_C + ' °C');
+    M.warm = warm.map(function (m) { return m.joint; });
     var said = ms.length ? summary(r, ms) : { text: r && r.why ? 'not listening' : '', alert: r && r.why ? 'fault' : '' };
     sub.textContent = said.text; sub.hidden = !said.text;
     if (said.alert) sub.dataset.alert = said.alert; else delete sub.dataset.alert;
